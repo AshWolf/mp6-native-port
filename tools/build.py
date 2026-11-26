@@ -2375,8 +2375,8 @@ def collect_units(headless, coro_fibers=False, android=False):
         abs_path = resolve_source(rel)
         units.append((abs_path, flags, obj_name, "common"))
     if not android:  # local mod: MP4 modules ("mp4" flavor, see tools/native_mp4.py)
-        for abs_path, flags, obj_name in native_mp4.units():
-            units.append((abs_path, flags, obj_name, "mp4"))
+        for abs_path, flags, obj_name, flavor in native_mp4.units():
+            units.append((abs_path, flags, obj_name, flavor))
 
     # Platform sources: mode-suffixed obj names (NOT shared with the other
     # mode's build) since their CONTENT depends on which flags/macros this

@@ -56,7 +56,8 @@ static int supported(OMOVL overlay)
 static int board_overlay(OMOVL overlay)
 {
     return (overlay >= DLL_w01dll && overlay <= DLL_w06dll) || overlay == DLL_w10dll ||
-           overlay == DLL_w11dll || (overlay >= DLL_s01dll && overlay <= DLL_s03dll);
+           overlay == DLL_w11dll || (overlay >= DLL_s01dll && overlay <= DLL_s03dll) ||
+           overlay == DLL_mp4w01dll; /* MP4: rebuilt Mario Party 4 board */
 }
 
 /* Called from a board: some history entry above the current one is a board

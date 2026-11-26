@@ -64,11 +64,20 @@ def _module_headers(module):
     return out
 
 
+# MP4 boards rebuilt on MP6's board engine: MP6-side code ("common" flavor, no MP4 layer).
+# Board dir under mp4/boards -> its units.
+BOARDS = {
+    "w01": ("board.c",),
+}
+# MP6-side support code for those boards (src/mp4).
+BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c",)
+
+
 def units():
-    """[(abs_src, extra_flags, obj_name)] for every MP4 translation unit."""
+    """[(abs_src, extra_flags, obj_name, flavor)] for every MP4 translation unit."""
     out = []
     for name in LAYER_SOURCES:
-        out.append((os.path.join(MP4_ROOT, "src", name), [], "mp4_" + name[:-2] + ".o"))
+        out.append((os.path.join(MP4_ROOT, "src", name), [], "mp4_" + name[:-2] + ".o", "mp4"))
     executor = os.path.join(MP4_ROOT, "rel", "executor.c")
     for module, sources in MODULES.items():
         mod_dir = os.path.join(MP4_ROOT, "rel", module)
@@ -78,5 +87,12 @@ def units():
         flags = ns + REL_FLAGS
         for path in paths + [executor]:
             base = os.path.basename(path)[:-2]
-            out.append((path, flags, f"mp4_{module}_{base}.o"))
+            out.append((path, flags, f"mp4_{module}_{base}.o", "mp4"))
+    for rel in BOARD_SUPPORT_SOURCES:
+        path = os.path.join(NATIVE_ROOT, *rel.split("/"))
+        out.append((path, [], "mp4_" + os.path.basename(rel)[:-2] + ".o", "common"))
+    for board, sources in BOARDS.items():
+        for name in sources:
+            path = os.path.join(MP4_ROOT, "boards", board, name)
+            out.append((path, [], f"mp4board_{board}_{name[:-2]}.o", "common"))
     return out

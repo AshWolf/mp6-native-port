@@ -1,0 +1,23 @@
+/* MP4: shared definitions for Mario Party 4 boards rebuilt on MP6's board engine. */
+#ifndef MP4_BOARD_H
+#define MP4_BOARD_H
+
+/* MP4 space flag: the start space. */
+#define MP4_MASU_FLAG_START 0x80000000u
+
+/* Tags the space converter puts in mAttr. These are the only flag bits no MP4 board uses
+ * (union over w01-w06 is 0xBE7FFFFF). */
+#define MP4_MASU_TAG_STAR 0x40000000u     /* star candidate (stored as a blue space) */
+#define MP4_MASU_TAG_MUSHROOM 0x01000000u /* mushroom space (stored blue; board sets custom type) */
+#define MP4_MASU_TAG_WARP 0x00800000u     /* warp space (stored as a happening space) */
+
+/* MP4 star slot number (0-7) of a star candidate: MP4 flag bits 16-18, kept in mAttr. */
+#define MP4_MASU_STAR_SLOT(mAttr) (((mAttr) >> 16) & 7)
+
+/* board/masu.c (MP4 patch): the custom space type and its land hook. */
+#define MASU_TYPE_MP4_CUSTOM 11
+
+/* MP4 space file -> MP6 layout; frees mp4Data and returns a new HEAP_MODEL buffer. */
+void *Mp4MasuDataConvert(void *mp4Data);
+
+#endif

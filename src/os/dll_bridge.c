@@ -260,8 +260,12 @@ extern void mp6_mgmfree_reset(void);
  * module's globals and starts the MP4 runtime (mp4/rel/<Module>/module.c, mp4/src/mp4_runtime.c). */
 extern void mp4_m412_enter(void);
 #define MP4_M412_CTORS { mp4_m412_enter, 0 }
+/* MP4 boards rebuilt on MP6's board engine (mp4/boards/<board>/board.c, MP6-side code). */
+extern void mp4w01_reset(void);
+#define MP4_W01_CTORS { mp4w01_reset, 0 }
 #define MP4_MODULE_DLLS(X) \
-    X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS)
+    X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS) \
+    X(mp4w01, "dll/mp4w01dll.rel", mp4w01_prolog, mp4w01_epilog, "mp4w01dll", MP4W01, MP4_W01_CTORS)
 #define MP6_COVERAGE_DLLS(X) \
     X(mdmic, "dll/mdmicdll.rel", mdmic_prolog, mdmic_epilog, "mdmicdll", MDMIC, MP6_OWNER_CTORS(mdmic)) \
     X(mdsing, "dll/mdsingdll.rel", mdsing_prolog, mdsing_epilog, "mdsingdll", MDSING, MP6_OWNER_CTORS(mdsing)) \
@@ -923,6 +927,7 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
     case DLL_s03dll: board = 8; break;
     case DLL_w10dll: board = 9; break;
     case DLL_w11dll: board = 10; break;
+    case DLL_mp4w01dll: board = 0; break; /* MP4: rebuilt board, uses slot 0's tables for now */
     default: return;
     }
     mbSavePartyInit(FALSE, TRUE, 0, 20, 0, 0, 0, 0);

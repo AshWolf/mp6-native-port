@@ -7,24 +7,43 @@
 +#include "mp6_boot.h"
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
 +
-@@ -135 +139 @@
+@@ -21,0 +28 @@
++#include "mp4_data.h" /* MP4: boards rebuilt from Mario Party 4 data */
+@@ -61,0 +69,8 @@
++/* MP4: land hook for MASU_TYPE_MP4_CUSTOM spaces (e.g. Mushroom spaces on rebuilt MP4 boards). */
++#define MASU_TYPE_MP4_CUSTOM 11
++static MASUEVENTHOOK masuev_Mp4CustomHook;
++void *Mp4MasuDataConvert(void *mp4Data);
++void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook)
++{
++    masuev_Mp4CustomHook = hook;
++}
+@@ -127,0 +143 @@
++    8, /* MP4: MASU_TYPE_MP4_CUSTOM, drawn with the orb-space cell for now */
+@@ -135 +151 @@
 -    (dst) = *(u16 *)(ptr); \
 +    (dst) = be16(ptr); /* native port: masu blob is big-endian disc data */ \
-@@ -140 +144 @@
+@@ -140 +156 @@
 -    (dst) = *(u16 *)(ptr) + 1; \
 +    (dst) = be16(ptr) + 1; /* native port: big-endian link index */ \
-@@ -145 +149 @@
+@@ -145 +161 @@
 -    (dst) = *(u32 *)(ptr); \
 +    (dst) = be32(ptr); /* native port: big-endian attribute word */ \
-@@ -150 +154 @@
+@@ -150 +166 @@
 -    (dst) = *(s32 *)(data); \
 +    (dst) = (s32)be32(data); /* native port: big-endian tile count */ \
-@@ -155 +159,3 @@
+@@ -155 +171,3 @@
 -    memcpy(&(dst), (ptr), sizeof(HuVecF)); \
 +    (dst).x = bef32((const u8 *)(ptr) + 0); /* native port: 3 big-endian floats */ \
 +    (dst).y = bef32((const u8 *)(ptr) + 4); \
 +    (dst).z = bef32((const u8 *)(ptr) + 8); \
-@@ -213,0 +220,7 @@
+@@ -174,0 +193 @@
++    masuev_Mp4CustomHook = NULL; /* MP4 */
+@@ -212,0 +232,3 @@
++    if (MP4_DATANUM_IS_MP4(dataNum)) {
++        data = Mp4MasuDataConvert(data); /* MP4: MP4 space file -> MP6 layout (src/mp4/mp4_board.c) */
++    }
+@@ -213,0 +236,7 @@
 +    {
 +        const unsigned char *mp6DiagB = (const unsigned char *)data;
 +        OSReport("[MASU-DIAG] mbMasuDataRead(dataNum=%08x): buf=%p masuNum=%d bytes=%02x %02x %02x %02x %02x %02x %02x %02x%c",
@@ -32,7 +51,7 @@
 +                 mp6DiagB[0], mp6DiagB[1], mp6DiagB[2], mp6DiagB[3],
 +                 mp6DiagB[4], mp6DiagB[5], mp6DiagB[6], mp6DiagB[7], 10);
 +    }
-@@ -237,0 +251,11 @@
+@@ -237,0 +267,11 @@
 +    }
 +    {
 +        int mp6DiagI;
@@ -44,9 +63,9 @@
 +                     masuData[masuLayer][mp6DiagI].pos.y, masuData[masuLayer][mp6DiagI].pos.z, 10);
 +        }
 +        OSReport("[MASU-DIAG] star-tile (mAttr&0x80) count=%d%c", mbMasuMAttrListGet(0x80, NULL), 10);
-@@ -372,0 +397 @@
+@@ -372,0 +413 @@
 +    int mp6StableSpaceDraw = FALSE;
-@@ -377,0 +403,10 @@
+@@ -377,0 +419,10 @@
 +    /* These matrices share one hook-model identity. Camera culling shifts
 +     * their ordinals and snaps the whole space group while the terrain keeps
 +     * interpolating. Keep membership stable during paced replay; the GPU
@@ -57,15 +76,15 @@
 +#endif
 +
 +    mp6_ao_decals(Hu3DCameraNo, FALSE);
-@@ -425 +460 @@
+@@ -425 +476 @@
 -        if (!mbCameraCullCheck(&pos, 200.0f)) {
 +        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
-@@ -477,0 +513 @@
+@@ -477,0 +529 @@
 +    mp6_ao_decals(Hu3DCameraNo, TRUE);
-@@ -493 +529 @@
+@@ -493 +545 @@
 -        if (!mbCameraCullCheck(&pos, 200.0f)) {
 +        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
-@@ -886,0 +924,25 @@
+@@ -886,0 +939,27 @@
 +/* Test-only: MP6_TEST_HATENA_ATTR=<mask> runs a ? space event as if on the
 + * next space (cycling the board) whose attributes match mask, with the
 + * player moved there first. Boards pick their ? event from the space's
@@ -93,27 +112,34 @@
 +    return id;
 +}
 +
-@@ -902 +939 @@
+@@ -902 +981 @@
 -        switch (mbMasuTypeGet(id)) {
 +        switch (mp6_test_masu_type(mbMasuTypeGet(id))) {
-@@ -919 +956 @@
+@@ -919 +998 @@
 -                result = ev_MasuHatena(playerNo, id);
 +                result = ev_MasuHatena(playerNo, mp6_test_hatena_masu(playerNo, id));
-@@ -1001 +1001,6 @@
--        result = masuev_MasuEnd(playerNo, GwPlayer[playerNo].masuId);
+@@ -932,0 +1012,5 @@
++                }
++                break;
++            case MASU_TYPE_MP4_CUSTOM: /* MP4 */
++                if (masuev_Mp4CustomHook != NULL && !_CheckFlag(FLAG_BOARD_TUTORIAL)) {
++                    result = masuev_Mp4CustomHook(playerNo, id);
+@@ -973,0 +1058 @@
++    { MASU_TYPE_MP4_CUSTOM, TRUE }, /* MP4; also gives the 12-entry search in mbMasuDispCheck a real 12th row */
+@@ -1000,0 +1086,4 @@
 +        /* [MP6] Quick Party: each board hook call is one board event (its
 +         * timed challenges and what to watch around them keep normal
 +         * speed, include/mp6_quick_play.h). */
 +        mp6_quick_play_event_begin(playerNo);
-+        result = masuev_MasuEnd(playerNo, GwPlayer[playerNo].masuId);
+@@ -1001,0 +1091 @@
 +        mp6_quick_play_event_end();
-@@ -1039 +1039,3 @@
--        result = masuev_MasuStart(playerNo, id);
+@@ -1038,0 +1129 @@
 +        mp6_quick_play_event_begin(playerNo);
-+        result = masuev_MasuStart(playerNo, id);
+@@ -1039,0 +1131 @@
 +        mp6_quick_play_event_end();
-@@ -1075 +1075,3 @@
--        result = masuev_HatenaHook(playerNo, id);
+@@ -1074,0 +1167 @@
 +        mp6_quick_play_event_begin(playerNo);
-+        result = masuev_HatenaHook(playerNo, id);
+@@ -1075,0 +1169 @@
 +        mp6_quick_play_event_end();
+@@ -2178,0 +2273 @@
++        { MASU_TYPE_MP4_CUSTOM, STATUS_COLOR_GREEN }, /* MP4 */
