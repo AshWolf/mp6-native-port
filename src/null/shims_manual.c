@@ -27,6 +27,7 @@
 #include "mp6_load_trace.h"
 #include "mp6_gameplay_trace.h"
 #include "mp6_decode_ahead.h"
+#include "mp4_data.h" /* MP4: mp4_probe_tick (MP6_TEST_MP4_PROBE) */
 #include "mp6_parse.h"
 #include "mp6_events.h" /* OSReport tap -> the game-event bus, see OSReport below */
 #ifdef MP6_LEAKHUNT_DEBUG
@@ -508,6 +509,7 @@ int mp6_tick_advance(void)
     mp6_alloc_census_tick_check(); /* leak hunt -- see mp6_boot.h/malloc_direct.c */
     mp6_motion_leaktest_tick(); /* motion-bank ownership probe -- see mp6_boot.h;
                                  * no-op unless MP6_MOTION_LEAKTEST is set */
+    mp4_probe_tick(); /* MP4: disc/data probe -- no-op unless MP6_TEST_MP4_PROBE is set */
     /* The one per-tick hook BOTH build modes
      * already call, so the scripted MP6_SAVESTATE_*_AT_TICK levers behave
      * identically headless (where the regression gate runs -- it needs a

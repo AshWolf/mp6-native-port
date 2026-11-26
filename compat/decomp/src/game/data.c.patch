@@ -1,80 +1,144 @@
 --- a/src/game/data.c
 +++ b/src/game/data.c
-@@ -4,0 +5 @@
+@@ -4,0 +5,2 @@
 +#include "be.h"
-@@ -130 +131 @@
++#include "mp4_data.h" /* MP4: MP4_DIR_BASE directory range */
+@@ -34,0 +37,11 @@
++/* MP4: Mario Party 4's directory list at IDs MP4_DIR_BASE + index, read from
++ * the MP4 disc ("mp4:" paths, src/mp4/mp4_dvd.c). Entry numbers resolve on
++ * first use, so a missing MP4 disc only fails MP4 reads. */
++#define MP4_DATADIR(name, file) { "mp4:/data/" file, -1 },
++static DATADIRSTAT Mp4DataDirStat[] = {
++    #include "mp4_datadir_table.h"
++    { NULL, -1 }
++};
++#undef MP4_DATADIR
++typedef char Mp4DataDirCountCheck[(sizeof(Mp4DataDirStat) / sizeof(Mp4DataDirStat[0]) - 1 == MP4_DIR_COUNT) ? 1 : -1];
++
+@@ -42,0 +56,22 @@
++/* MP4: the directory record for a directory ID in either table, or NULL for
++ * an invalid ID (or an MP4 directory whose archive is not on an MP4 disc). */
++static DATADIRSTAT *HuDataDirStatGet(s32 dirId)
++{
++    DATADIRSTAT *dirStat;
++    if(dirId >= 0 && (u32)dirId < DataDirMax) {
++        return &DataDirStat[dirId];
++    }
++    if(!MP4_DIRID_IS_MP4(dirId)) {
++        return NULL;
++    }
++    dirStat = &Mp4DataDirStat[dirId - MP4_DIR_BASE];
++    if(dirStat->dvdEntryNumber == -1) {
++        dirStat->dvdEntryNumber = DVDConvertPathToEntrynum(dirStat->archivePath);
++        if(dirStat->dvdEntryNumber == -1) {
++            OSReport("data.c: MP4 Data File Error(%s)\n", dirStat->archivePath);
++            return NULL;
++        }
++    }
++    return dirStat;
++}
++
+@@ -126,0 +162 @@
++    DATADIRSTAT *dirStat;
+@@ -130 +166 @@
 -    if(DataDirMax <= dirId) {
-+    if(dirId < 0 || DataDirMax <= dirId) {
-@@ -137,2 +138,4 @@
++    if((dirStat = HuDataDirStatGet(dirId)) == NULL) { /* MP4: both tables */
+@@ -137,2 +173,4 @@
 -        if(aramArchiveAddress = HuARDirCheck(dataNum)) {
 -            HuAR_ARAMtoMRAM(aramArchiveAddress);
 +        if((aramArchiveAddress = HuARDirCheck(dataNum)) != 0) {
 +            if(HuAR_ARAMtoMRAM(aramArchiveAddress) == NULL) {
 +                return NULL;
 +            }
-@@ -140,0 +144,3 @@
+@@ -140,0 +179,3 @@
 +            if(statId < 0) {
 +                return NULL;
 +            }
-@@ -169 +175 @@
+@@ -148 +189 @@
+-            readStat->dirP = HuDvdDataFastRead(DataDirStat[dirId].dvdEntryNumber);
++            readStat->dirP = HuDvdDataFastRead(dirStat->dvdEntryNumber);
+@@ -165,0 +207 @@
++    DATADIRSTAT *dirStat;
+@@ -169 +211 @@
 -    if(DataDirMax <= dirId) {
-+    if(dirId < 0 || DataDirMax <= dirId) {
-@@ -295 +301 @@
++    if((dirStat = HuDataDirStatGet(dirId)) == NULL) { /* MP4: both tables */
+@@ -191 +233 @@
+-            readStat->dirP = HuDvdDataFastReadNum(DataDirStat[dirId].dvdEntryNumber, memoryTag);
++            readStat->dirP = HuDvdDataFastReadNum(dirStat->dvdEntryNumber, memoryTag);
+@@ -291,0 +334 @@
++    DATADIRSTAT *dirStat;
+@@ -295 +338 @@
 -    if(DataDirMax <= dirId) {
-+    if(dirId < 0 || DataDirMax <= dirId) {
-@@ -301 +307 @@
++    if((dirStat = HuDataDirStatGet(dirId)) == NULL) { /* MP4: both tables */
+@@ -301 +344 @@
 -        if(aramArchiveAddress = HuARDirCheck(dataNum)) {
 +        if((aramArchiveAddress = HuARDirCheck(dataNum)) != 0) {
-@@ -303 +309,3 @@
+@@ -303 +346,3 @@
 -            HuAR_ARAMtoMRAM(aramArchiveAddress);
 +            if(HuAR_ARAMtoMRAM(aramArchiveAddress) == NULL) {
 +                return HU_DATA_STAT_NONE;
 +            }
-@@ -330 +338 @@
+@@ -314 +359 @@
+-            readStat->dirP = HuDvdDataFastReadAsync(DataDirStat[dirId].dvdEntryNumber, readStat);
++            readStat->dirP = HuDvdDataFastReadAsync(dirStat->dvdEntryNumber, readStat);
+@@ -326,0 +372 @@
++    DATADIRSTAT *dirStat;
+@@ -330 +376 @@
 -    if(DataDirMax <= dirId) {
-+    if(dirId < 0 || DataDirMax <= dirId) {
-@@ -365,0 +374,3 @@
++    if((dirStat = HuDataDirStatGet(dirId)) == NULL) { /* MP4: both tables */
+@@ -345 +391 @@
+-        readStat->dirP = HuDvdDataFastReadAsync(DataDirStat[dirId].dvdEntryNumber, readStat);
++        readStat->dirP = HuDvdDataFastReadAsync(dirStat->dvdEntryNumber, readStat);
+@@ -365,0 +412,3 @@
 +    /* dirP's own directory/index table and the per-file rawLen/decodeType
 +     * header are both big-endian-packed -- read via be32() rather than a
 +     * native u32 dereference. */
-@@ -368 +379 @@
+@@ -368 +417 @@
 -    readStat->fileDataP = PTR_OFFSET(readStat->dirP, *entryOffset);
 +    readStat->fileDataP = PTR_OFFSET(readStat->dirP, be32(entryOffset));
-@@ -370,2 +381,2 @@
+@@ -370,2 +419,2 @@
 -    readStat->rawLen = *entryOffset++;
 -    readStat->decodeType = *entryOffset++;
 +    readStat->rawLen = be32(entryOffset); entryOffset++;
 +    readStat->decodeType = be32(entryOffset); entryOffset++;
-@@ -518 +529 @@
+@@ -518 +567 @@
 -        if(DataDirMax <= archiveId) {
-+        if(archiveId < 0 || DataDirMax <= archiveId) {
-@@ -681 +692 @@
++        if(HuDataDirStatGet(archiveId) == NULL) { /* MP4: both tables */
+@@ -545 +594 @@
+-                archivePaths[missingArchiveCount++] = DataDirStat[archiveId].archivePath;
++                archivePaths[missingArchiveCount++] = HuDataDirStatGet(archiveId)->archivePath; /* MP4 */
+@@ -549,0 +599 @@
++    archivePaths[missingArchiveCount] = NULL; /* MP4: terminate it (the slot is allocated) */
+@@ -681 +731,2 @@
 -	if(archiveId >= (s32)DataDirMax) {
-+	if(archiveId < 0 || archiveId >= (s32)DataDirMax) {
-@@ -686,2 +697,2 @@
++	DATADIRSTAT *dirStat = HuDataDirStatGet(archiveId); /* MP4: both tables */
++	if(dirStat == NULL) {
+@@ -685,3 +736,3 @@
+-	if(!DVDFastOpen(DataDirStat[archiveId].dvdEntryNumber, fileInfo)) {
 -		char panicMessage[48];
 -		sprintf(panicMessage, "HuDataDVDdirDirectOpen: File Open Error(%08x)", dataNum);
++	if(!DVDFastOpen(dirStat->dvdEntryNumber, fileInfo)) {
 +		char panicMessage[64];
 +		snprintf(panicMessage, sizeof(panicMessage), "HuDataDVDdirDirectOpen: File Open Error(%08x)", dataNum);
-@@ -722 +733 @@
+@@ -722 +773 @@
 -    if((u32)entryHeader & 0x3) {
 +    if((uintptr_t)entryHeader & 0x3) {
-@@ -735,2 +746,2 @@
+@@ -735,2 +786,2 @@
 -        decodedSize = *headerWord++;
 -        decodeType = *headerWord++;
 +        decodedSize = (s32)be32(headerWord); headerWord++;
 +        decodeType = (s32)be32(headerWord); headerWord++;
-@@ -798 +809,3 @@
+@@ -798 +849,3 @@
 -	archiveFileCount = *archiveHeader;
 +	/* The direct/short reader sees the same big-endian archive index as
 +	 * HuDataFileRead. Native word loads corrupt counts and DVD offsets. */
 +	archiveFileCount = (s32)be32(archiveHeader);
-@@ -807 +820 @@
+@@ -807 +860 @@
 -	entryOffsetBytes = *entryOffset;
 +	entryOffsetBytes = (s32)be32(entryOffset);
-@@ -809 +821,0 @@
+@@ -809 +861,0 @@
 -	// DVD reads begin at a 32-byte boundary and extend to the next entry or archive end.
-@@ -815,2 +827 @@
+@@ -815,2 +867 @@
 -		entrySpanOrOffsetBytes = (*entryOffset)-dvdReadOffsetBytes;
 -		// This file-length assignment is overwritten by the rounded span below.
 +		entrySpanOrOffsetBytes = (s32)be32(entryOffset)-dvdReadOffsetBytes;

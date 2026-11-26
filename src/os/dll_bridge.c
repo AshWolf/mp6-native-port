@@ -253,6 +253,19 @@ extern void mp6_mgmfree_reset(void);
 #define MP6_W03_CTORS { mp6_w03_reset, 0 }
 #define MP6_W04_CTORS { mp6_w04_reset, 0 }
 #define MP6_OWNER_CTORS(prefix) { mp6_##prefix##_reset, 0 }
+
+/* MP4: Mario Party 4 minigame modules compiled from MP4 source (starlit-src/mp4, tools/native_mp4.py).
+ * Each is appended to ovl_table.h (compat/decomp/include/ovl_table.h.patch) so existing overlay IDs
+ * keep their values. The constructor runs right before the module's ObjectSetup: it resets the
+ * module's globals and prepares MP4 runtime state (see mp4/src/mp4_module.c). */
+#ifdef MP4_MODULES_ENABLED /* defined by tools/build.py once MP4 module sources are in the build */
+extern void mp4_m412_enter(void);
+#define MP4_M412_CTORS { mp4_m412_enter, 0 }
+#define MP4_MODULE_DLLS(X) \
+    X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS)
+#else
+#define MP4_MODULE_DLLS(X)
+#endif
 #define MP6_COVERAGE_DLLS(X) \
     X(mdmic, "dll/mdmicdll.rel", mdmic_prolog, mdmic_epilog, "mdmicdll", MDMIC, MP6_OWNER_CTORS(mdmic)) \
     X(mdsing, "dll/mdsingdll.rel", mdsing_prolog, mdsing_epilog, "mdsingdll", MDSING, MP6_OWNER_CTORS(mdsing)) \
@@ -342,6 +355,7 @@ MP6_COVERAGE_DLLS(MP6_DECLARE_COVERAGE_RESET)
     X(mgmrensho, "dll/mgmrenshodll.rel", mgmrensho_prolog, mgmrensho_epilog, "mgmrenshodll", MGMRENSHO, MP6_MGMRENSHO_CTORS) \
     X(mgmtournament, "dll/mgmtournamentdll.rel", mgmtournament_prolog, mgmtournament_epilog, "mgmtournamentdll", MGMTOURNAMENT, MP6_MGMTOURNAMENT_CTORS) \
     X(inst, "dll/instdll.rel", inst_prolog, inst_epilog, "instdll", INST, MP6_INST_CTORS) \
+    MP4_MODULE_DLLS(X) \
     MP6_COVERAGE_DLLS(X)
 
 #define MP6_ENUM_RECOVERED_DLL(prefix, path, prolog, epilog, name, id, ctor_init) MP6_DLL_##id,

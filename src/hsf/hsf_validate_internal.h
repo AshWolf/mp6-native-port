@@ -803,6 +803,12 @@ static int mp6_hsf_preflight(const void *data, size_t capacity,
                             return mp6_hsf_v_fail(&c, "duplicate child object reference", j, child);
                         }
                     }
+                    /* MP4: Mario Party 4 HSF files (e.g. m412 file 1) can list a child whose raw
+                     * parent field names a different object. The native loader derives every
+                     * parent from the child lists (hsf_load_native.c: child->mesh.parent) and never
+                     * reads the raw field, so a disagreement is harmless; rejecting it replaced the
+                     * whole model with an inert one. The check is kept for documentation only. */
+#if 0
                     {
                         const uint8_t *childRec = c.b + s->ofs + (size_t)child * 324u;
                         uint32_t childType = mp6_hsf_v_u32(childRec + 4);
@@ -812,6 +818,7 @@ static int mp6_hsf_preflight(const void *data, size_t capacity,
                                 "child list disagrees with raw parent", j, child);
                         }
                     }
+#endif
                 }
                 if (type == 1u && mp6_hsf_v_u32(m + 84) >= (uint32_t)s->num) {
                     return mp6_hsf_v_fail(&c, "replica object index outside section", j, 0);
@@ -867,8 +874,11 @@ static int mp6_hsf_preflight(const void *data, size_t capacity,
                                       (uint32_t)parent);
             }
         }
-        if (graphObjects != 0 && roots != 1) {
-            return mp6_hsf_v_fail(&c, "object graph must have exactly one root",
+        /* MP4: Mario Party 4 files (e.g. m412 file 1) can have several top-level objects. Both
+         * MP4's original loader and the native loader root the model at the FIRST object whose
+         * parent is -1 and never visit the others, so require at least one root, not exactly one. */
+        if (graphObjects != 0 && roots < 1) {
+            return mp6_hsf_v_fail(&c, "object graph must have a root",
                                   (uint32_t)graphObjects, (uint32_t)roots);
         }
         for (j = 0; j < s->num && graphObjects != 0; ++j) {
@@ -885,6 +895,7 @@ static int mp6_hsf_preflight(const void *data, size_t capacity,
                 }
                 cr = c.b + s->ofs + (size_t)cur * 324u;
                 parent = mp6_hsf_v_s32(cr + 16);
+                if (parent == -1) break; /* MP4: reached a top-level object (several are allowed) */
                 if (parent < 0 || parent >= s->num) {
                     return mp6_hsf_v_fail(&c, "object is unreachable from root", j,
                                           (uint32_t)parent);

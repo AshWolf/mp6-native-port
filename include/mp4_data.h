@@ -1,0 +1,77 @@
+/* MP4: Mario Party 4 (GMPE01) disc access inside Starlit Party.
+ *
+ * Shared constants for the second disc. Two ID spaces are involved:
+ *
+ *   - Data numbers. MP6's game/data.c keeps its own directory table at IDs
+ *     0..DataDirMax-1; MP4's directory list (include/mp4_datadir_table.h,
+ *     MP4 DATADIR order) sits at directory IDs MP4_DIR_BASE + mp4DirIndex.
+ *     An MP4 data number is therefore
+ *         ((MP4_DIR_BASE + mp4DirIndex) << 16) | file
+ *     and every HuData* entry point (sync, numbered, async, multi, direct)
+ *     accepts it. MP4's own DATA_MAKE_NUM(DATADIR_X, file) values convert
+ *     with MP4_DATANUM_FROM_MP4(num).
+ *
+ *   - DVD entry numbers. Paths spelled "mp4:/data/m412.bin" (prefix
+ *     MP4_DVD_PATH_PREFIX, then an ordinary disc path) resolve against the
+ *     MP4 disc's sys/fst.bin through the normal DVDConvertPathToEntrynum/
+ *     DVDOpen. The MP4 FST entry i becomes entry number
+ *     MP4_DVD_ENTRY_BASE + i, which DVDFastOpen accepts; MP6's FST is
+ *     capped far below that (MP6_CONTENT_FST_MAX_ENTRIES), so they never
+ *     collide.
+ *
+ * The MP4 disc root (the directory holding sys/ and files/) comes from the
+ * MP4_DISC_ROOT environment variable, else <parent of starlit-src>/
+ * mp4-disc/GMPE01 (src/mp4/mp4_dvd.c). It is only looked at when MP4
+ * content is first requested; without it, MP4 paths and IDs report "not
+ * found" and Starlit runs normally.
+ *
+ * Plain C, no game headers: the decomp's game/data.c includes this. */
+#ifndef MP4_DATA_H
+#define MP4_DATA_H
+
+/* First Starlit data directory ID used by MP4 directories. Kept at 0x400:
+ * the MP4 compatibility layer depends on this value. */
+#define MP4_DIR_BASE 0x400
+
+/* Number of MP4 data directories (entries in mp4_datadir_table.h). */
+#define MP4_DIR_COUNT 140
+
+/* Offset added to MP4 FST entry indices to form DVD entry numbers. */
+#define MP4_DVD_ENTRY_BASE 0x00100000
+
+/* Path prefix that selects the MP4 disc in the DVD layer. */
+#define MP4_DVD_PATH_PREFIX "mp4:"
+#define MP4_DVD_PATH_PREFIX_LEN 4
+
+/* Starlit data number of file `file` in MP4 data directory index `dir`
+ * (MP4 DATADIR order: 43 is m412). */
+#define MP4_DATANUM(dir, file) \
+    ((int)((((unsigned int)(MP4_DIR_BASE + (dir))) << 16) | ((unsigned int)(file) & 0xFFFFu)))
+
+/* Converts an MP4-native data number (DATADIR_X + file, dir index in the
+ * upper half) to the Starlit data number. */
+#define MP4_DATANUM_FROM_MP4(num) \
+    MP4_DATANUM(((unsigned int)(num) >> 16) & 0xFFFFu, (unsigned int)(num) & 0xFFFFu)
+
+/* 1 when a Starlit data number / directory ID / DVD entry belongs to MP4. */
+#define MP4_DIRID_IS_MP4(dirId) ((dirId) >= MP4_DIR_BASE && (dirId) < MP4_DIR_BASE + MP4_DIR_COUNT)
+#define MP4_DATANUM_IS_MP4(num) MP4_DIRID_IS_MP4((int)((unsigned int)(num) >> 16))
+#define MP4_DVD_IS_ENTRY(entry) ((entry) >= MP4_DVD_ENTRY_BASE)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* 1 when the MP4 disc's FST loads (attempts the lazy load on first call). */
+int mp4_dvd_available(void);
+
+/* MP6_TEST_MP4_PROBE="dir:file,dir:file[,@tick]" test hook
+ * (src/mp4/mp4_probe.c), called once per tick from mp6_tick_advance(); a
+ * no-op unless the variable is set. */
+void mp4_probe_tick(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* MP4_DATA_H */
