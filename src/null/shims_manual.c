@@ -1210,3 +1210,13 @@ __attribute__((weak)) void PSMTXTransApply(const Mtx src, Mtx dst, f32 xT, f32 y
     MP6_LOG_ONCE("MTX", "PSMTXTransApply");
 }
 #endif /* MP6_HEADLESS_BUILD */
+
+#ifdef MP6_HEADLESS_BUILD
+/* Local fix: heap_index.c notifies Aurora when game memory is released; the headless link has no
+ * Aurora, so this is a no-op there. */
+void aurora_texture_sources_released(const void *begin, const void *end)
+{
+    (void)begin;
+    (void)end;
+}
+#endif /* MP6_HEADLESS_BUILD */

@@ -29,6 +29,9 @@ DEP_PATCHES = {
 WEB_DEP_PATCHES = {
     "imgui-emdawnwebgpu.patch": "imgui-src",
 }
+# Trees that only exist in some build trees (RmlUi is fetched only when AURORA_ENABLE_RMLUI=ON, so
+# the plain build/aurora-debug tree has no rmlui-src). Local fix: skip their patches where absent.
+OPTIONAL_TREES = {"rmlui-src"}
 
 
 def _sections(patch):
@@ -54,6 +57,8 @@ def problems(deps_dir, web=False):
     for patch, tree in table.items():
         root = os.path.join(deps_dir, tree)
         if not os.path.isdir(root):
+            if tree in OPTIONAL_TREES:
+                continue
             out.append(f"{tree} is missing from {deps_dir}")
         elif not _applied(root, patch):
             out.append(f"{patch} is not applied in {root}")
@@ -66,6 +71,8 @@ def apply(deps_dir, web=False):
     for patch, tree in table.items():
         root = os.path.join(deps_dir, tree)
         if not os.path.isdir(root):
+            if tree in OPTIONAL_TREES:
+                continue
             raise RuntimeError(f"{tree} is missing from {deps_dir}")
         if _applied(root, patch):
             continue
