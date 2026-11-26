@@ -41,6 +41,7 @@ import native_support  # noqa: E402 -- explicit recovered system/support invento
 import native_inst  # noqa: E402 -- recovered minigame instruction screen
 import host_cpus  # noqa: E402 -- MP6_CPU_EXCLUDE affinity + default job count
 import native_namespace  # noqa: E402 -- shared REL-local namespace scanner
+import native_mp4  # noqa: E402 -- local mod: Mario Party 4 modules (starlit-src/mp4)
 
 NATIVE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # .../mp6-native
 PORT_ROOT = os.path.dirname(NATIVE_ROOT)                                    # .../port
@@ -2373,6 +2374,9 @@ def collect_units(headless, coro_fibers=False, android=False):
     for (rel, flags), obj_name in zip(rel_sources, rel_object_names(rel_sources)):
         abs_path = resolve_source(rel)
         units.append((abs_path, flags, obj_name, "common"))
+    if not android:  # local mod: MP4 modules ("mp4" flavor, see tools/native_mp4.py)
+        for abs_path, flags, obj_name in native_mp4.units():
+            units.append((abs_path, flags, obj_name, "mp4"))
 
     # Platform sources: mode-suffixed obj names (NOT shared with the other
     # mode's build) since their CONTENT depends on which flags/macros this
@@ -2942,6 +2946,8 @@ def compile_one(unit):
             cmd = [_ANDROID_CC["clang"]] + base_flags + flags + ["-c", src, "-o", obj]
     else:
         base_flags = AURORA_FLAGS if flavor == "aurora" else COMMON_FLAGS
+        if flavor == "mp4":
+            base_flags = native_mp4.base_flags(COMMON_FLAGS)
         zig_lang = "cc"
         if src.endswith(".cpp"):
             # Every .cpp TU is part of the ripped RmlUi launcher UI

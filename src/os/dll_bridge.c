@@ -257,15 +257,11 @@ extern void mp6_mgmfree_reset(void);
 /* MP4: Mario Party 4 minigame modules compiled from MP4 source (starlit-src/mp4, tools/native_mp4.py).
  * Each is appended to ovl_table.h (compat/decomp/include/ovl_table.h.patch) so existing overlay IDs
  * keep their values. The constructor runs right before the module's ObjectSetup: it resets the
- * module's globals and prepares MP4 runtime state (see mp4/src/mp4_module.c). */
-#ifdef MP4_MODULES_ENABLED /* defined by tools/build.py once MP4 module sources are in the build */
+ * module's globals and starts the MP4 runtime (mp4/rel/<Module>/module.c, mp4/src/mp4_runtime.c). */
 extern void mp4_m412_enter(void);
 #define MP4_M412_CTORS { mp4_m412_enter, 0 }
 #define MP4_MODULE_DLLS(X) \
     X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS)
-#else
-#define MP4_MODULE_DLLS(X)
-#endif
 #define MP6_COVERAGE_DLLS(X) \
     X(mdmic, "dll/mdmicdll.rel", mdmic_prolog, mdmic_epilog, "mdmicdll", MDMIC, MP6_OWNER_CTORS(mdmic)) \
     X(mdsing, "dll/mdsingdll.rel", mdsing_prolog, mdsing_epilog, "mdsingdll", MDSING, MP6_OWNER_CTORS(mdsing)) \
