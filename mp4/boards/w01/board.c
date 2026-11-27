@@ -345,8 +345,8 @@ static void W01Create(void)
     /* MP4's junction mask (BoardJunctionMaskSet 0xC000 | 0x3000) closes the exits of the two
      * teacup turntables (the only spaces with those bits); MP4's cup walk event then carries the
      * player out along the exit the arrow points to. Until that event is ported, no mask: the
-     * turntables act as ordinary branches. */
-    mbBranchMAttrSet(0);
+     * turntables act as ordinary branches. Walking still skips MP4's non-walkable spaces. */
+    mbBranchMAttrSet(MP4_MASU_NOWALK_MASK);
 
     bgMdl = mbObjCreate(MP4_DATANUM(MP4_DIR_W01, 1), NULL, FALSE);
     mbObjAttrSet(bgMdl, HU3D_MOTATTR_LOOP);

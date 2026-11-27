@@ -11,6 +11,11 @@
 #define MP4_MASU_TAG_MUSHROOM 0x01000000u /* mushroom space (stored blue; board sets custom type) */
 #define MP4_MASU_TAG_WARP 0x00800000u     /* warp space (stored as a happening space) */
 
+/* MP4 spaces that normal walking never enters (MP4 board/player.c, com_path.c): standing spots
+ * for players and hosts during events (0x02000000, 0x04000000) and Mini Mushroom pipes
+ * (0x20000000; MP6 has no Mini Mushroom). Use as the board's mbBranchMAttrSet mask. */
+#define MP4_MASU_NOWALK_MASK 0x26000000u
+
 /* MP4 star slot number (0-7) of a star candidate: MP4 flag bits 16-18, kept in mAttr. */
 #define MP4_MASU_STAR_SLOT(mAttr) (((mAttr) >> 16) & 7)
 
