@@ -15,6 +15,16 @@
 #include "dolphin.h"
 #include "game/memory.h"
 #include "game/data.h"
+#include "game/board/camera.h"
+#include "game/board/capsule.h"
+#include "game/board/main.h"
+#include "game/board/object.h"
+#include "game/board/player.h"
+#include "game/board/window.h"
+#include "game/gamework.h"
+#include "game/process.h"
+#include "messdir_enum.h"
+#include "msm_se.h"
 #include "mp4_board.h"
 
 #include <string.h>
@@ -90,3 +100,137 @@ void *Mp4MasuDataConvert(void *mp4Data)
     HuDataClose(mp4Data);
     return out;
 }
+
+/* ---- Board helpers shared by rebuilt and custom boards ---- */
+
+extern int mbCapMasuNextGet(int playerNo);
+extern void mbCapCapsuleGet(int playerNo, int capsuleNo);
+extern int mbCapDelete(int capsuleNo, BOOL repeatF);
+extern void mbCapNumInc(int capsuleNo, int mode);
+extern int mbCapUseMesGet(int capsuleNo);
+extern void mbev_Scroll(int playerNo, BOOL mapF);
+
+void Mp4TextEncode(char *out, const char *s)
+{
+    for (; *s; s++) {
+        char c = *s;
+
+        switch (c) {
+        case ' ': c = 0x10; break;         /* word space */
+        case '_': c = ' '; break;          /* fixed space (choice padding) */
+        case '.': c = (char)0x85; break;
+        case ',': c = (char)0x82; break;
+        case '!': c = (char)0xC2; break;
+        case '?': c = (char)0xC3; break;
+        case '\'': c = '\\'; break;
+        case '-': c = '='; break;
+        case '{': c = 13; break;           /* default choice */
+        case '|': c = 15; break;           /* choice */
+        case '#': c = (char)0xFF; break;   /* wait for a button, then continue */
+        default: break;
+        }
+        *out++ = c;
+    }
+    *out = 0;
+}
+
+/* ---- Orb gift space (MP4 Mushroom space): land on it to get an orb ----
+ * A trimmed copy of board/capselect.c mbCapMasuExec (MP6's orb-space handler) without the orb
+ * dispenser object: the same orb choice (mbCapMasuNextGet), "orb received" animation,
+ * full-hand discard menu and messages. Like orb spaces, it does nothing on the last turn. */
+int Mp4OrbGiftMasuExec(int playerNo, s16 masuId)
+{
+    int capsuleNo;
+    int deleteCapsuleNo = -1;
+    int deleteIndex = -1;
+    int winId;
+    int i;
+    BOOL cameraChangedF = FALSE;
+
+    if (GwSystem.turnNo >= GwSystem.turnMax) {
+        return TRUE;
+    }
+    capsuleNo = mbCapMasuNextGet(playerNo);
+    OSReport("[MP4-BOARD] orb gift space %d: player %d gets orb %d (holding %d)\n", masuId, playerNo,
+        capsuleNo, mbPlayerCapsuleNumGet(playerNo));
+    mbMoveNumDispSet(playerNo, FALSE);
+    mbPlayerMotionShiftSet(playerNo, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+    mbPlayerRotateStart(playerNo, 0, 15);
+    while (!mbPlayerRotateCheck(playerNo)) {
+        HuPrcVSleep();
+    }
+    mbCapCapsuleGet(playerNo, capsuleNo);
+    if (mbPlayerCapsuleNumGet(playerNo) >= mbPlayerCapsuleMaxGet()) {
+        winId = mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 0), -1);
+        mbWinTopInsertMesSet(mbCapUseMesGet(capsuleNo), 0);
+        mbWinWait(winId);
+        mbCameraPlayerViewSet(playerNo, 0);
+        cameraChangedF = TRUE;
+        winId = mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 1), -1);
+        mbWinTopInsertMesSet(mbCapUseMesGet(capsuleNo), 0);
+        mbWinWait(winId);
+        do {
+            deleteCapsuleNo = mbCapDelete(capsuleNo, TRUE);
+            switch (deleteCapsuleNo) {
+            default:
+                if (deleteCapsuleNo != capsuleNo) {
+                    for (i = 0; i < mbPlayerCapsuleMaxGet(); i++) {
+                        if (deleteCapsuleNo == mbPlayerCapsuleGet(playerNo, i)) {
+                            deleteIndex = i;
+                        }
+                    }
+                    if (deleteIndex != -1) {
+                        mbPlayerCapsuleRemove(playerNo, deleteIndex);
+                    }
+                } else {
+                    deleteCapsuleNo = -1;
+                    deleteIndex = -2;
+                }
+                break;
+            case -3:
+                mbev_Scroll(playerNo, FALSE);
+                deleteIndex = -1;
+                break;
+            case -4:
+                mbev_Scroll(playerNo, TRUE);
+                deleteIndex = -1;
+                break;
+            case -7:
+                deleteIndex = -2;
+                break;
+            }
+        } while (deleteIndex == -1);
+        if (deleteIndex >= 0) {
+            mbPlayerCapsuleAdd(playerNo, capsuleNo);
+            mbCapNumInc(capsuleNo, FALSE);
+            mbPlayerWinLoseVoicePlay(playerNo, 12, MSM_SE_CHARVOICE_MARIO + 6);
+            mbPlayerMotionShiftSet(playerNo, 12, 0.0f, 8.0f, 0);
+            winId = mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 3), -1);
+            mbWinTopInsertMesSet(mbCapUseMesGet(deleteCapsuleNo), 0);
+            mbWinTopInsertMesSet(mbCapUseMesGet(capsuleNo), 1);
+            mbWinWait(winId);
+        } else {
+            winId = mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 4), -1);
+            mbWinTopInsertMesSet(mbCapUseMesGet(capsuleNo), 0);
+            mbWinWait(winId);
+        }
+    } else {
+        mbPlayerCapsuleAdd(playerNo, capsuleNo);
+        mbCapNumInc(capsuleNo, FALSE);
+        mbPlayerWinLoseVoicePlay(playerNo, 12, MSM_SE_CHARVOICE_MARIO + 6);
+        mbPlayerMotionShiftSet(playerNo, 12, 0.0f, 8.0f, 0);
+        winId = mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 0), -1);
+        mbWinTopInsertMesSet(mbCapUseMesGet(capsuleNo), 0);
+        mbWinWait(winId);
+        while (!mbPlayerMotionEndCheck(playerNo)
+            || mbObjMotionShiftIDGet(mbPlayerObjIDGet(playerNo)) != -1) {
+            HuPrcVSleep();
+        }
+    }
+    mbMoveNumDispSet(playerNo, TRUE);
+    if (cameraChangedF) {
+        mbCameraPlayerViewSet(playerNo, 2);
+    }
+    return TRUE;
+}
+

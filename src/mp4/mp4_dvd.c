@@ -220,6 +220,108 @@ static void mp4_load_once(void)
     fflush(stdout);
 }
 
+/* ---- Mod folder ("mod:" paths) --------------------------------------------
+ * Loose files under <mod root>/files, for custom boards built by the Blender
+ * board plugin. Each distinct path that exists gets a slot; its entry number
+ * is MOD_DVD_ENTRY_BASE + slot + 1. The file size is taken when the slot is
+ * made, so rebuild the board before starting the game. */
+#define MOD_SLOT_CAP 32
+
+typedef struct {
+    char *relPath;
+    uint32_t length;
+    Mp4DiscFile disc;
+} ModFile;
+
+static char g_modFilesRoot[MP4_PATH_CAP];
+static int g_modRootResolved;
+static ModFile g_modFiles[MOD_SLOT_CAP];
+static int g_modFileCount;
+
+static int mod_resolve_root(void)
+{
+    const char *env = getenv("MP6_MOD_ROOT");
+    char guess[MP4_PATH_CAP];
+
+    if (g_modRootResolved) return g_modFilesRoot[0] != '\0';
+    g_modRootResolved = 1;
+    if (env != NULL && env[0] != '\0') {
+        if (mp6_path_join_checked(g_modFilesRoot, sizeof(g_modFilesRoot), env, "files") != 0) g_modFilesRoot[0] = '\0';
+    } else if (mp6_path_copy_checked(guess, sizeof(guess), __FILE__) == 0) {
+        mp4_strip_components(guess, 4); /* mp4_dvd.c, mp4/, src/, starlit-src/ */
+        if (mp6_path_join_checked(g_modFilesRoot, sizeof(g_modFilesRoot), guess,
+                                  "mods/blender/mod_root/mod/files") != 0) {
+            g_modFilesRoot[0] = '\0';
+        }
+    }
+    printf("[MOD] mod files root: \"%s\"\n", g_modFilesRoot);
+    fflush(stdout);
+    return g_modFilesRoot[0] != '\0';
+}
+
+static ModFile *mod_file_get(int32_t entry)
+{
+    uint32_t i;
+    if (!MOD_DVD_IS_ENTRY(entry)) return NULL;
+    i = (uint32_t)entry - MOD_DVD_ENTRY_BASE;
+    if (i == 0 || i > (uint32_t)g_modFileCount) return NULL;
+    return &g_modFiles[i - 1];
+}
+
+int32_t mod_dvd_path_to_entrynum(const char *path)
+{
+    char hostPath[MP4_PATH_CAP];
+    Mp6HostFile *file;
+    int64_t size;
+    int i;
+    size_t len;
+
+    if (path == NULL || !mod_resolve_root()) return -1;
+    while (*path == '/') path++;
+    for (i = 0; i < g_modFileCount; i++) {
+        if (strcmp(g_modFiles[i].relPath, path) == 0) return (int32_t)(MOD_DVD_ENTRY_BASE + i + 1);
+    }
+    if (g_modFileCount >= MOD_SLOT_CAP) return -1;
+    if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_modFilesRoot, path) != 0) return -1;
+    file = mp6_host_file_open(hostPath);
+    if (file == NULL) {
+        printf("[MOD] \"%s\" not found (looked for \"%s\")\n", path, hostPath);
+        fflush(stdout);
+        return -1;
+    }
+    size = mp6_host_file_size(file);
+    mp6_host_file_close(file);
+    if (size <= 0 || size > 0x7FFFFFFF) return -1;
+    len = strlen(path);
+    g_modFiles[g_modFileCount].relPath = (char *)malloc(len + 1);
+    if (g_modFiles[g_modFileCount].relPath == NULL) return -1;
+    memcpy(g_modFiles[g_modFileCount].relPath, path, len + 1);
+    g_modFiles[g_modFileCount].length = (uint32_t)size;
+    memset(&g_modFiles[g_modFileCount].disc, 0, sizeof(Mp4DiscFile));
+    g_modFileCount++;
+    printf("[MOD] \"%s\": %u bytes (entry 0x%X)\n", path, (unsigned)size,
+           (unsigned)(MOD_DVD_ENTRY_BASE + g_modFileCount));
+    fflush(stdout);
+    return (int32_t)(MOD_DVD_ENTRY_BASE + g_modFileCount);
+}
+
+static Mp6HostFile *mod_acquire(ModFile *m)
+{
+    char hostPath[MP4_PATH_CAP];
+    if (m->disc.file == NULL) {
+        if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_modFilesRoot, m->relPath) != 0) return NULL;
+        m->disc.file = mp6_host_file_open(hostPath);
+        if (m->disc.file == NULL) return NULL;
+    }
+    m->disc.users++;
+    return m->disc.file;
+}
+
+static void mod_release(ModFile *m)
+{
+    if (m->disc.users > 0) m->disc.users--;
+}
+
 int mp4_dvd_available(void)
 {
     mp4_load_once();
@@ -290,12 +392,14 @@ static int32_t mp4_file_index(int32_t entry)
 
 const char *mp4_dvd_entry_relpath(int32_t entry)
 {
+    if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? m->relPath : NULL; }
     int32_t i = mp4_file_index(entry);
     return i < 0 ? NULL : g_mp4Paths[i];
 }
 
 uint32_t mp4_dvd_entry_length(int32_t entry)
 {
+    if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? m->length : 0; }
     int32_t i = mp4_file_index(entry);
     return i < 0 ? 0 : mp4_fst_field2((uint32_t)i);
 }
@@ -320,6 +424,7 @@ Mp6HostFile *mp4_dvd_acquire(int32_t entry)
     char hostPath[MP4_PATH_CAP];
     int32_t i = mp4_file_index(entry);
     Mp4DiscFile *d;
+    if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? mod_acquire(m) : NULL; }
     if (i < 0) return NULL;
     d = &g_mp4Files[i];
     if (d->file == NULL) {
@@ -350,12 +455,14 @@ Mp6HostFile *mp4_dvd_acquire(int32_t entry)
 
 Mp6HostFile *mp4_dvd_entry_file(int32_t entry)
 {
+    if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? m->disc.file : NULL; }
     int32_t i = mp4_file_index(entry);
     return i < 0 ? NULL : g_mp4Files[i].file;
 }
 
 void mp4_dvd_release(int32_t entry)
 {
+    if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); if (m) mod_release(m); return; }
     int32_t i = mp4_file_index(entry);
     if (i < 0) return;
     if (g_mp4Files[i].users > 0) g_mp4Files[i].users--;

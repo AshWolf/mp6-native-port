@@ -662,6 +662,10 @@ s32 mp6_dvd_path_to_entrynum(const char *path)
     if (strncmp(path, MP4_DVD_PATH_PREFIX, MP4_DVD_PATH_PREFIX_LEN) == 0) {
         return mp4_dvd_path_to_entrynum(path + MP4_DVD_PATH_PREFIX_LEN);
     }
+    /* Mod folder: "mod:<path>" resolves under the mod root's files/. */
+    if (strncmp(path, MOD_DVD_PATH_PREFIX, MOD_DVD_PATH_PREFIX_LEN) == 0) {
+        return mod_dvd_path_to_entrynum(path + MOD_DVD_PATH_PREFIX_LEN);
+    }
     fst_load_once();
     if (!g_fstOk) return -1;
 

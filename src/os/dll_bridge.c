@@ -263,9 +263,13 @@ extern void mp4_m412_enter(void);
 /* MP4 boards rebuilt on MP6's board engine (mp4/boards/<board>/board.c, MP6-side code). */
 extern void mp4w01_reset(void);
 #define MP4_W01_CTORS { mp4w01_reset, 0 }
+/* Custom board w30, built in Blender (mp4/boards/custom/board.c). */
+extern void modw30_reset(void);
+#define MOD_W30_CTORS { modw30_reset, 0 }
 #define MP4_MODULE_DLLS(X) \
     X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS) \
-    X(mp4w01, "dll/mp4w01dll.rel", mp4w01_prolog, mp4w01_epilog, "mp4w01dll", MP4W01, MP4_W01_CTORS)
+    X(mp4w01, "dll/mp4w01dll.rel", mp4w01_prolog, mp4w01_epilog, "mp4w01dll", MP4W01, MP4_W01_CTORS) \
+    X(modw30, "dll/modw30dll.rel", modw30_prolog, modw30_epilog, "modw30dll", MODW30, MOD_W30_CTORS)
 #define MP6_COVERAGE_DLLS(X) \
     X(mdmic, "dll/mdmicdll.rel", mdmic_prolog, mdmic_epilog, "mdmicdll", MDMIC, MP6_OWNER_CTORS(mdmic)) \
     X(mdsing, "dll/mdsingdll.rel", mdsing_prolog, mdsing_epilog, "mdsingdll", MDSING, MP6_OWNER_CTORS(mdsing)) \
@@ -928,6 +932,7 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
     case DLL_w10dll: board = 9; break;
     case DLL_w11dll: board = 10; break;
     case DLL_mp4w01dll: board = 0; break; /* MP4: rebuilt board, uses slot 0's tables for now */
+    case DLL_modw30dll: board = 0; break; /* custom board, slot 0's tables too */
     default: return;
     }
     mbSavePartyInit(FALSE, TRUE, 0, 20, 0, 0, 0, 0);

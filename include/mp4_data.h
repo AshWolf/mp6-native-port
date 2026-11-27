@@ -58,6 +58,26 @@
 #define MP4_DATANUM_IS_MP4(num) MP4_DIRID_IS_MP4((int)((unsigned int)(num) >> 16))
 #define MP4_DVD_IS_ENTRY(entry) ((entry) >= MP4_DVD_ENTRY_BASE)
 
+/* Mod data: custom boards' archives in a loose mod folder (src/mp4/mp4_dvd.c).
+ *
+ *   - Directory IDs MOD_DIR_BASE + n are the archives data/w3n.bin (n = 0..9),
+ *     the files the Blender board plugin builds (board id w30..w39).
+ *   - Paths spelled "mod:/data/w30.bin" resolve under the mod root's files/
+ *     directory: MP6_MOD_ROOT, else <parent of starlit-src>/mods/blender/mod_root/mod
+ *     (the plugin's layout with its game folder set to mods/blender).
+ *   - Their DVD entry numbers start at MOD_DVD_ENTRY_BASE (inside the
+ *     MP4_DVD_IS_ENTRY range, so dvd_files.c routes them to mp4_dvd.c). */
+#define MOD_DIR_BASE 0x500
+#define MOD_DIR_COUNT 10
+#define MOD_DVD_ENTRY_BASE 0x00200000
+#define MOD_DVD_PATH_PREFIX "mod:"
+#define MOD_DVD_PATH_PREFIX_LEN 4
+#define MOD_DATANUM(dir, file) \
+    ((int)((((unsigned int)(MOD_DIR_BASE + (dir))) << 16) | ((unsigned int)(file) & 0xFFFFu)))
+#define MOD_DIRID_IS_MOD(dirId) ((dirId) >= MOD_DIR_BASE && (dirId) < MOD_DIR_BASE + MOD_DIR_COUNT)
+#define MOD_DATANUM_IS_MOD(num) MOD_DIRID_IS_MOD((int)((unsigned int)(num) >> 16))
+#define MOD_DVD_IS_ENTRY(entry) ((entry) >= MOD_DVD_ENTRY_BASE)
+
 #ifdef __cplusplus
 extern "C" {
 #endif

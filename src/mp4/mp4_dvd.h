@@ -20,6 +20,10 @@ extern "C" {
  * the path is not on it. Directories resolve too (like the SDK call). */
 int32_t mp4_dvd_path_to_entrynum(const char *path);
 
+/* Mod folder ("mod:" paths, MOD_DVD_ENTRY_BASE entries; see mp4_data.h). The
+ * other mp4_dvd_* calls accept these entry numbers too. */
+int32_t mod_dvd_path_to_entrynum(const char *path);
+
 /* Disc-relative path ("data/m412.bin") of an MP4 FILE entry, else NULL. */
 const char *mp4_dvd_entry_relpath(int32_t entry);
 

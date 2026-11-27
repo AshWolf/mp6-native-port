@@ -25,4 +25,13 @@
 /* MP4 space file -> MP6 layout; frees mp4Data and returns a new HEAP_MODEL buffer. */
 void *Mp4MasuDataConvert(void *mp4Data);
 
+/* ASCII -> MP6 message bytes: ' ' word space, '_' fixed space, '{' default choice, '|' choice,
+ * '#' wait for a button, newline for a new line. Pass the buffer's address as a window message
+ * number. */
+void Mp4TextEncode(char *out, const char *s);
+
+/* Landing hook for MASU_TYPE_MP4_CUSTOM spaces that give an orb (MP4 Mushroom space, custom
+ * boards' Orb Gift space). Set with mbev_MasuMp4CustomSet. Returns TRUE. */
+int Mp4OrbGiftMasuExec(int playerNo, s16 masuId);
+
 #endif
