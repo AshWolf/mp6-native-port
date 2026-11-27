@@ -169,6 +169,11 @@ void mp6_event_post(const char *key, long nval, const char *sval)
         snprintf(triggerText, sizeof(triggerText), "%s=%s", key,
                  (sval != NULL && sval[0] != '\0') ? sval : "-");
         mp6_frame_dump_trigger(triggerText);
+        {
+            /* Test harness control channel's "until" (src/gx/test_harness.c). */
+            extern void mp6_test_harness_event(const char *text);
+            mp6_test_harness_event(triggerText);
+        }
     }
 }
 

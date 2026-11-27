@@ -3247,6 +3247,12 @@ void VIWaitForRetrace(void)
             extern void mp6_frame_dump_present(int replayFrame);
             mp6_frame_dump_present(0);
         }
+        { /* Test harness (src/gx/test_harness.c, mods branch): MP6_RECORD
+           * video, MP6_CONTROL commands, pause/step. Same hook point: the
+           * frame it reads back is the one just presented. */
+            extern void mp6_test_harness_tick(void);
+            mp6_test_harness_tick();
+        }
         { /* MP6_SHADOW_DUMP (include/mp6_shadow_dump.h): right after
            * aurora_end_frame(), same hook point as framescope right above --
            * any shadow copy THIS tick made is guaranteed already resolved. */

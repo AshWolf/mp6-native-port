@@ -1858,6 +1858,10 @@ HOST_STATE_SECTION_SOURCES = {
     # process's buffer pointer into the loading one is the exact heap-
     # corruption class this carve-out exists to prevent.
     "src/gx/frame_dump.c",
+    # Test harness (mods branch): recorder pipe, control-file position, readback
+    # buffer; and the board telemetry file handle. Same category as frame_dump.c.
+    "src/gx/test_harness.c",
+    "src/os/board_telemetry.c",
     # The developer console (include/mp6_console.h). Same category as
     # framescope.c/frame_dump.c right above: an availability/open latch, ring
     # positions, and -- worse -- the command table's registered FUNCTION
@@ -1992,6 +1996,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/os/board_mgcall_abi.c",  # caller-typed mgcall.c exports (see
                                   # BOARD_NATIVE_ABI_FLAGS["src/board/mgcall.c"])
     "src/os/board_runtime.c",  # board lifecycle marker/state bridge used by W01
+    "src/os/board_telemetry.c",  # MP6_BOARD_LOG board state for tests (mods branch)
     "src/os/board_placeholders.c",  # stable empty board-seam diagnostic ABI;
                                           # latest pinned decomp owns the routines
     "src/os/log.c",
@@ -2104,6 +2109,7 @@ PLATFORM_SOURCES_COMMON = [
                                      # its src/gx/framescope.c and src/hsf/ neighbors;
                                      # links into BOTH modes, internally #ifdef MP6_HEADLESS_BUILD
                                      # (headless has no renderer/GPU -- standing no-op there).
+    "src/gx/test_harness.c",  # MP6_RECORD / MP6_CONTROL test harness (mods branch)
     "src/gx/frame_dump.c",  # MP6_FRAME_DUMP debug lever (include/
                                     # mp6_frame_dump.h): per-present GPU->CPU capture of
                                     # aurora's present source (aurora-patches/0025). In COMMON

@@ -26,6 +26,12 @@ void mp6_board_runtime_reset(s32 boardNo)
 
 void mp6_board_runtime_tick(void)
 {
+    {
+        /* MP6_BOARD_LOG board telemetry (src/os/board_telemetry.c, mods
+         * branch): every board, every frame; no-op unless the env is set. */
+        extern void mp6_board_telemetry_tick(void);
+        mp6_board_telemetry_tick();
+    }
     if (s_boardNo != MP6_W01_BOARD_NO) {
         return;
     }
