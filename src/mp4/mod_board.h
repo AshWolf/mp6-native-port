@@ -39,6 +39,12 @@ typedef struct {
     unsigned char sun[2][3];           /* day/night sun colour */
     float sunDir[3];                   /* sun direction */
     char welcome[MOD_BOARD_WELCOME_MAX]; /* opening greeting (plain text, newlines kept) */
+    int cameraOrbit;                   /* camera = orbit: view from outside, round the centre */
+    float cameraZoom;                  /* camera_zoom: distance multiplier (1 = MP6's) */
+    float cameraPitch;                 /* camera_pitch: degrees added to MP6's -35 (negative = steeper) */
+    int orbitCentreSet;                /* orbit_centre given (else the spaces' centre) */
+    float orbitCentre[2];              /* orbit_centre: Blender x y (game x, -z) */
+    float orbitRadius[2];              /* orbit_radius: inner, outer; 0 0 = from the board size */
 } MODBOARDINFO;
 
 /* Looks for data/w30.bin .. w39.bin and (re)reads their settings files. Returns how many exist. */

@@ -38,6 +38,7 @@
 #include "msm_grp.h"
 #include "msm_se.h"
 #include "string.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -81,11 +82,19 @@ static HuVecF boardCenter;
 static HuVecF openingRot = { -45.0f, 0.0f, 0.0f };
 static char hatenaMes[2][160];
 static char welcomeMes[MOD_BOARD_WELCOME_MAX + MOD_BOARD_NAME_MAX + 32];
+static MBCAMERALOOKATFUNC cameraLookAtOrig;
+static float orbitCentre[2]; /* game x, z */
+static float orbitRadius[2];
+static float orbitYaw;
+static BOOL orbitYawSet;
 
 void modw30_reset(void)
 {
     int i;
 
+    cameraLookAtOrig = NULL;
+    orbitYaw = 0.0f;
+    orbitYawSet = FALSE;
     work = NULL;
     boardIndex = 0;
     boardInfo = NULL;
@@ -449,6 +458,83 @@ static void WelcomeSet(void)
     mbOpeningWelcomeSet((u32)(uintptr_t)welcomeMes);
 }
 
+/* ---- Camera ----
+ * MP6's board camera always looks from the front (+z) at a fixed tilt and distance, so on a board
+ * with something tall in the middle players behind it are hidden. With "camera = orbit" the camera
+ * swings round the orbit centre to look at its focus from outside: its yaw follows the focus's
+ * direction from the centre, fading back to MP6's front view near the centre. camera_zoom and
+ * camera_pitch scale the distance and add tilt. The hook wraps the engine's own look-at (which
+ * builds the eye from rot and zoom) and puts rot and zoom back afterwards, so the camera's own
+ * motion code never sees the change. */
+
+static float AngleWrap(float a)
+{
+    while (a > 180.0f) a -= 360.0f;
+    while (a < -180.0f) a += 360.0f;
+    return a;
+}
+
+static void CustomCameraLookAt(MBCAMERA *cameraP)
+{
+    float rotX = cameraP->rot.x;
+    float rotY = cameraP->rot.y;
+    float zoom = cameraP->zoom;
+
+    if (boardInfo->cameraOrbit) {
+        float dx = cameraP->center.x - orbitCentre[0];
+        float dz = cameraP->center.z - orbitCentre[1];
+        float r = sqrtf(dx * dx + dz * dz);
+        float w = (r - orbitRadius[0]) / (orbitRadius[1] - orbitRadius[0]);
+        float target;
+
+        if (w < 0.0f) w = 0.0f;
+        if (w > 1.0f) w = 1.0f;
+        w = w * w * (3.0f - 2.0f * w);
+        target = w > 0.0f ? AngleWrap(atan2f(dx, dz) * 57.29578f) * w : 0.0f;
+        if (!orbitYawSet) {
+            orbitYaw = target;
+            orbitYawSet = TRUE;
+        } else {
+            orbitYaw = AngleWrap(orbitYaw + AngleWrap(target - orbitYaw) * 0.12f);
+        }
+        cameraP->rot.y = rotY + orbitYaw;
+    }
+    cameraP->rot.x = rotX + boardInfo->cameraPitch;
+    if (cameraP->rot.x < -85.0f) cameraP->rot.x = -85.0f;
+    cameraP->zoom = zoom * boardInfo->cameraZoom;
+    cameraLookAtOrig(cameraP);
+    cameraP->rot.x = rotX;
+    cameraP->rot.y = rotY;
+    cameraP->zoom = zoom;
+}
+
+static void CameraSetup(float size)
+{
+    if (!boardInfo->cameraOrbit && boardInfo->cameraZoom == 1.0f && boardInfo->cameraPitch == 0.0f) {
+        return;
+    }
+    if (boardInfo->orbitCentreSet) {
+        orbitCentre[0] = boardInfo->orbitCentre[0];
+        orbitCentre[1] = -boardInfo->orbitCentre[1]; /* Blender y is game -z */
+    } else {
+        orbitCentre[0] = boardCenter.x;
+        orbitCentre[1] = boardCenter.z;
+    }
+    if (boardInfo->orbitRadius[1] > 0.0f) {
+        orbitRadius[0] = boardInfo->orbitRadius[0];
+        orbitRadius[1] = boardInfo->orbitRadius[1];
+    } else {
+        orbitRadius[0] = size * 0.2f;
+        orbitRadius[1] = size * 0.4f;
+    }
+    orbitYawSet = FALSE;
+    cameraLookAtOrig = mbCameraGet()->lookAtFunc;
+    mbCameraLookAtFuncSet(CustomCameraLookAt);
+    OSReport("[CUSTOM] camera %s: centre (%.0f, %.0f), orbit radius %.0f-%.0f, zoom x%.2f, pitch %+.0f\n",
+        boardInfo->cameraOrbit ? "orbit" : "fixed", orbitCentre[0], orbitCentre[1], orbitRadius[0],
+        orbitRadius[1], boardInfo->cameraZoom, boardInfo->cameraPitch);
+}
+
 /* ---- Board setup ---- */
 
 static void CustomCreate(void)
@@ -494,6 +580,7 @@ static void CustomCreate(void)
     mbOpeningStarInstHookSet(NULL);
     mbOpeningViewSet(&openingRot, &boardCenter, dist);
     mbMapCameraSet(NULL, &boardCenter, dist * 1.3f);
+    CameraSetup(size);
     HuDataDirClose(CUSTOM_DIR);
 }
 

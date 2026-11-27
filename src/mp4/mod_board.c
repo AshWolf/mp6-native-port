@@ -14,6 +14,16 @@
  *   night_sun   = 120 130 190
  *   sun_dir     = 0.35 -1 -0.55         ; direction the sunlight travels
  *   welcome     = Welcome to my board!\nHave fun!   ; opening greeting; \n = new line
+ *   camera      = orbit                 ; orbit: the board camera swings round to look at the
+ *                                       ; player from outside the board's centre (for boards
+ *                                       ; with something tall in the middle); fixed (default):
+ *                                       ; MP6's camera, always looking from the front (+z)
+ *   camera_zoom = 1.2                   ; camera distance multiplier (default 1)
+ *   camera_pitch = -10                  ; degrees added to the camera's tilt; negative looks
+ *                                       ; down more steeply (default 0, MP6's -35)
+ *   orbit_centre = 0 0                  ; orbit centre in Blender x y (default: the spaces' centre)
+ *   orbit_radius = 600 1400             ; the orbit fades in between these distances from the
+ *                                       ; centre (default: 20% and 40% of the board's size)
  *
  * MP6 board names: treetop, garage, faire, snowflake, castaway, clockwork. */
 #include "dolphin.h"
@@ -140,6 +150,7 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->sunDir[0] = 0.35f;
     info->sunDir[1] = -1.0f;
     info->sunDir[2] = -0.55f;
+    info->cameraZoom = 1.0f;
 }
 
 static void IniRead(MODBOARDINFO *info)
@@ -217,6 +228,27 @@ static void IniRead(MODBOARDINFO *info)
             }
         } else if (strcmp(key, "welcome") == 0) {
             TextCopy(info->welcome, sizeof(info->welcome), value);
+        } else if (strcmp(key, "camera") == 0) {
+            info->cameraOrbit = tolower((unsigned char)value[0]) == 'o';
+        } else if (strcmp(key, "camera_zoom") == 0) {
+            float zoom = (float)atof(value);
+            if (zoom >= 0.3f && zoom <= 4.0f) info->cameraZoom = zoom;
+        } else if (strcmp(key, "camera_pitch") == 0) {
+            float pitch = (float)atof(value);
+            if (pitch >= -50.0f && pitch <= 30.0f) info->cameraPitch = pitch;
+        } else if (strcmp(key, "orbit_centre") == 0 || strcmp(key, "orbit_center") == 0) {
+            float x, y;
+            if (sscanf(value, "%f %f", &x, &y) == 2) {
+                info->orbitCentre[0] = x;
+                info->orbitCentre[1] = y;
+                info->orbitCentreSet = 1;
+            }
+        } else if (strcmp(key, "orbit_radius") == 0) {
+            float inner, outer;
+            if (sscanf(value, "%f %f", &inner, &outer) == 2 && inner >= 0.0f && outer > inner) {
+                info->orbitRadius[0] = inner;
+                info->orbitRadius[1] = outer;
+            }
         } else {
             OSReport("[CUSTOM] %s.ini: unknown setting \"%s\"\n", info->id, key);
         }
@@ -225,6 +257,10 @@ static void IniRead(MODBOARDINFO *info)
     if (info->music[1] < 0) info->music[1] = mp6BoardMusic[info->base][1];
     OSReport("[CUSTOM] %s.ini: \"%s\", base %s, music %d/%d, shop %s\n", info->id, info->name,
         mp6BoardNames[info->base], info->music[0], info->music[1], mp6BoardNames[info->shop]);
+    if (info->cameraOrbit || info->cameraZoom != 1.0f || info->cameraPitch != 0.0f) {
+        OSReport("[CUSTOM] %s.ini: camera %s, zoom x%.2f, pitch %+.0f\n", info->id,
+            info->cameraOrbit ? "orbit" : "fixed", info->cameraZoom, info->cameraPitch);
+    }
 }
 
 int ModBoardScan(void)
