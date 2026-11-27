@@ -68,10 +68,10 @@ def _module_headers(module):
 # Board dir under mp4/boards -> its units.
 BOARDS = {
     "w01": ("board.c",),
-    "custom": ("board.c",),  # custom board w30 (Blender plugin output from the mod folder)
+    "custom": ("board.c",),  # custom boards w30-w39 (Blender plugin output from the mod folder)
 }
 # MP6-side support code for those boards (src/mp4).
-BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c",)
+BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mod_board.c")
 
 
 def units():

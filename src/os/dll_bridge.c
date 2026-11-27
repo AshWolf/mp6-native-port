@@ -265,6 +265,7 @@ extern void mp4w01_reset(void);
 #define MP4_W01_CTORS { mp4w01_reset, 0 }
 /* Custom board w30, built in Blender (mp4/boards/custom/board.c). */
 extern void modw30_reset(void);
+#include "../mp4/mod_board.h" /* custom boards w30-w39 */
 #define MOD_W30_CTORS { modw30_reset, 0 }
 #define MP4_MODULE_DLLS(X) \
     X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS) \
@@ -932,10 +933,21 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
     case DLL_w10dll: board = 9; break;
     case DLL_w11dll: board = 10; break;
     case DLL_mp4w01dll: board = 0; break; /* MP4: rebuilt board, uses slot 0's tables for now */
-    case DLL_modw30dll: board = 0; break; /* custom board, slot 0's tables too */
+    case DLL_modw30dll: board = -1; break; /* custom board: its settings name the slot */
     default: return;
     }
     mbSavePartyInit(FALSE, TRUE, 0, 20, 0, 0, 0, 0);
+    if (board < 0) {
+        /* Custom board: MP6_MOD_BOARD=n (or 3n) picks w3n, else the first one found. The
+         * board module falls back the same way when n does not exist. */
+        const char *env = getenv("MP6_MOD_BOARD");
+        int n = env != NULL && env[0] != 0 ? atoi(env) : -1;
+        if (n >= 30) n -= 30;
+        if (ModBoardInfoGet(n) == NULL) n = ModBoardListBoard(0);
+        memset(GwSystem.boardWork, 0, sizeof(GwSystem.boardWork));
+        ModBoardActiveSet(n);
+        board = ModBoardBaseGet(n);
+    }
     GwSystem.boardNo = board;
     _ClearFlag(FLAG_BOARD_SAVEINIT);
     /* MP6_TEST_BOARD_QUICK=1: skip the board's opening (star intro, turn

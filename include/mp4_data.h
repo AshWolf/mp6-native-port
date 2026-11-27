@@ -78,6 +78,12 @@
 #define MOD_DATANUM_IS_MOD(num) MOD_DIRID_IS_MOD((int)((unsigned int)(num) >> 16))
 #define MOD_DVD_IS_ENTRY(entry) ((entry) >= MOD_DVD_ENTRY_BASE)
 
+/* Reads up to cap bytes of a mod-folder file ("data/w30.ini", relative to files/) into dst and
+ * returns the count, or -1 when it is missing. With dst NULL, returns the file's size instead.
+ * mod_file_exists: 1 when the file exists and is not empty. (src/mp4/mp4_dvd.c) */
+int mod_file_read(const char *relPath, void *dst, int cap);
+int mod_file_exists(const char *relPath);
+
 #ifdef __cplusplus
 extern "C" {
 #endif

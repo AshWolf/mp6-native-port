@@ -1,0 +1,358 @@
+/* Custom boards w30-w39: settings files and the active board. See mod_board.h.
+ *
+ * A settings file is plain text, one "key = value" per line; ';' or '#' starts a comment.
+ *
+ *   name        = Sample Board          ; shown in the board picker (default: w30)
+ *   base        = treetop               ; MP6 board whose engine tables the board uses:
+ *                                       ; orb list, shop stock, CPU timings (default treetop)
+ *   music       = faire                 ; day music: an MP6 board name or a stream number
+ *   night_music = faire                 ; night music (default: the night version of music)
+ *   shop        = faire                 ; shop model: treetop, faire, castaway or clockwork
+ *   sky         = 110 170 235           ; day background colour (r g b)
+ *   night_sky   = 20 26 60
+ *   sun         = 255 250 235           ; day sun colour
+ *   night_sun   = 120 130 190
+ *   sun_dir     = 0.35 -1 -0.55         ; direction the sunlight travels
+ *   welcome     = Welcome to my board!\nHave fun!   ; opening greeting; \n = new line
+ *
+ * MP6 board names: treetop, garage, faire, snowflake, castaway, clockwork. */
+#include "dolphin.h"
+#include "game/gamework.h"
+#include "mp4_data.h"
+#include "mod_board.h"
+#include "mp4_board.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MOD_BOARD_INI_MAX 4096
+
+static const char *const mp6BoardNames[MOD_MP6_BOARD_NUM] = {
+    "treetop", "garage", "faire", "snowflake", "castaway", "clockwork"
+};
+
+/* Board music streams (board/audio.c boardMusData): day, night. */
+static const int mp6BoardMusic[MOD_MP6_BOARD_NUM][2] = {
+    { 13, 14 }, { 15, 16 }, { 17, 18 }, { 19, 20 }, { 21, 22 }, { 23, 24 }
+};
+
+static MODBOARDINFO boardInfo[MOD_BOARD_MAX];
+static int boardPresent[MOD_BOARD_MAX];
+static int boardScanned;
+
+static int boardPending = -1;
+static char pickerText[2][MOD_BOARD_NAME_MAX + 96];
+static int pickerTextNo;
+
+static const unsigned char modTag[3] = { 'M', 'O', 'D' };
+
+static char *Trim(char *s)
+{
+    char *end;
+
+    while (*s && isspace((unsigned char)*s)) {
+        s++;
+    }
+    end = s + strlen(s);
+    while (end > s && isspace((unsigned char)end[-1])) {
+        *--end = '\0';
+    }
+    return s;
+}
+
+/* An MP6 board name (or a slot number 0-5) -> slot, else -1. */
+static int BoardNameParse(const char *value)
+{
+    char lower[64];
+    size_t i;
+    int n;
+
+    for (i = 0; value[i] && i < sizeof(lower) - 1; i++) {
+        lower[i] = (char)tolower((unsigned char)value[i]);
+    }
+    lower[i] = '\0';
+    for (n = 0; n < MOD_MP6_BOARD_NUM; n++) {
+        if (strstr(lower, mp6BoardNames[n]) != NULL) {
+            return n;
+        }
+    }
+    if (isdigit((unsigned char)lower[0])) {
+        n = atoi(lower);
+        if (n >= 0 && n < MOD_MP6_BOARD_NUM) {
+            return n;
+        }
+    }
+    return -1;
+}
+
+/* Music: a board name -> that board's stream for the given time of day; a number -> that stream. */
+static int MusicParse(const char *value, int night)
+{
+    int board;
+
+    if (isdigit((unsigned char)value[0])) {
+        return atoi(value);
+    }
+    board = BoardNameParse(value);
+    return board < 0 ? -1 : mp6BoardMusic[board][night];
+}
+
+static void ColorParse(const char *value, unsigned char *rgb)
+{
+    int r, g, b;
+
+    if (sscanf(value, "%d %d %d", &r, &g, &b) == 3 || sscanf(value, "%d,%d,%d", &r, &g, &b) == 3) {
+        rgb[0] = (unsigned char)(r < 0 ? 0 : r > 255 ? 255 : r);
+        rgb[1] = (unsigned char)(g < 0 ? 0 : g > 255 ? 255 : g);
+        rgb[2] = (unsigned char)(b < 0 ? 0 : b > 255 ? 255 : b);
+    }
+}
+
+static void TextCopy(char *dst, size_t cap, const char *src)
+{
+    size_t n = 0;
+
+    while (*src && n + 1 < cap) {
+        if (src[0] == '\\' && src[1] == 'n') {
+            dst[n++] = '\n';
+            src += 2;
+            continue;
+        }
+        dst[n++] = *src++;
+    }
+    dst[n] = '\0';
+}
+
+static void InfoDefaults(MODBOARDINFO *info, int n)
+{
+    memset(info, 0, sizeof(*info));
+    sprintf(info->id, "w3%d", n);
+    sprintf(info->name, "Custom board %s", info->id);
+    info->base = MOD_MP6_TREETOP;
+    info->music[0] = info->music[1] = -1;
+    info->shop = MOD_MP6_TREETOP;
+    info->sky[0][0] = 110; info->sky[0][1] = 170; info->sky[0][2] = 235;
+    info->sky[1][0] = 20;  info->sky[1][1] = 26;  info->sky[1][2] = 60;
+    info->sun[0][0] = 255; info->sun[0][1] = 250; info->sun[0][2] = 235;
+    info->sun[1][0] = 120; info->sun[1][1] = 130; info->sun[1][2] = 190;
+    info->sunDir[0] = 0.35f;
+    info->sunDir[1] = -1.0f;
+    info->sunDir[2] = -0.55f;
+}
+
+static void IniRead(MODBOARDINFO *info)
+{
+    static char text[MOD_BOARD_INI_MAX + 1]; /* static: board processes have small stacks */
+    char path[32];
+    char *line;
+    char *next;
+    int nightMusicSet = 0;
+    int len;
+
+    sprintf(path, "data/%s.ini", info->id);
+    len = mod_file_read(path, text, MOD_BOARD_INI_MAX);
+    if (len < 0) {
+        OSReport("[CUSTOM] %s: no settings file (data/%s.ini), using defaults\n", info->id, info->id);
+        info->music[0] = mp6BoardMusic[info->base][0];
+        info->music[1] = mp6BoardMusic[info->base][1];
+        return;
+    }
+    text[len] = '\0';
+    for (line = text; line != NULL; line = next) {
+        char *eq;
+        char *key;
+        char *value;
+        char *comment;
+
+        next = strchr(line, '\n');
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        comment = strpbrk(line, ";#");
+        if (comment != NULL) {
+            *comment = '\0';
+        }
+        eq = strchr(line, '=');
+        if (eq == NULL) {
+            continue;
+        }
+        *eq = '\0';
+        key = Trim(line);
+        value = Trim(eq + 1);
+        for (comment = key; *comment; comment++) {
+            *comment = (char)tolower((unsigned char)*comment);
+        }
+        if (strcmp(key, "name") == 0) {
+            if (value[0]) {
+                TextCopy(info->name, sizeof(info->name), value);
+            }
+        } else if (strcmp(key, "base") == 0) {
+            int board = BoardNameParse(value);
+            if (board >= 0) info->base = board;
+        } else if (strcmp(key, "music") == 0) {
+            info->music[0] = MusicParse(value, 0);
+            if (!nightMusicSet) info->music[1] = MusicParse(value, 1);
+        } else if (strcmp(key, "night_music") == 0) {
+            info->music[1] = MusicParse(value, 1);
+            nightMusicSet = 1;
+        } else if (strcmp(key, "shop") == 0) {
+            int board = BoardNameParse(value);
+            if (board >= 0) info->shop = board;
+        } else if (strcmp(key, "sky") == 0) {
+            ColorParse(value, info->sky[0]);
+        } else if (strcmp(key, "night_sky") == 0) {
+            ColorParse(value, info->sky[1]);
+        } else if (strcmp(key, "sun") == 0) {
+            ColorParse(value, info->sun[0]);
+        } else if (strcmp(key, "night_sun") == 0) {
+            ColorParse(value, info->sun[1]);
+        } else if (strcmp(key, "sun_dir") == 0) {
+            float x, y, z;
+            if (sscanf(value, "%f %f %f", &x, &y, &z) == 3 && (x != 0.0f || y != 0.0f || z != 0.0f)) {
+                info->sunDir[0] = x;
+                info->sunDir[1] = y;
+                info->sunDir[2] = z;
+            }
+        } else if (strcmp(key, "welcome") == 0) {
+            TextCopy(info->welcome, sizeof(info->welcome), value);
+        } else {
+            OSReport("[CUSTOM] %s.ini: unknown setting \"%s\"\n", info->id, key);
+        }
+    }
+    if (info->music[0] < 0) info->music[0] = mp6BoardMusic[info->base][0];
+    if (info->music[1] < 0) info->music[1] = mp6BoardMusic[info->base][1];
+    OSReport("[CUSTOM] %s.ini: \"%s\", base %s, music %d/%d, shop %s\n", info->id, info->name,
+        mp6BoardNames[info->base], info->music[0], info->music[1], mp6BoardNames[info->shop]);
+}
+
+int ModBoardScan(void)
+{
+    char path[32];
+    int count = 0;
+    int n;
+
+    boardScanned = 1;
+    for (n = 0; n < MOD_BOARD_MAX; n++) {
+        sprintf(path, "data/w3%d.bin", n);
+        boardPresent[n] = mod_file_exists(path);
+        InfoDefaults(&boardInfo[n], n);
+        if (boardPresent[n]) {
+            IniRead(&boardInfo[n]);
+            count++;
+        }
+    }
+    OSReport("[CUSTOM] %d custom board(s) in the mod folder\n", count);
+    return count;
+}
+
+const MODBOARDINFO *ModBoardInfoGet(int n)
+{
+    if (!boardScanned) {
+        ModBoardScan();
+    }
+    if (n < 0 || n >= MOD_BOARD_MAX || !boardPresent[n]) {
+        return NULL;
+    }
+    return &boardInfo[n];
+}
+
+int ModBoardListIndex(int n)
+{
+    int i;
+    int listIndex = 0;
+
+    if (!boardScanned) {
+        ModBoardScan();
+    }
+    if (n < 0 || n >= MOD_BOARD_MAX || !boardPresent[n]) {
+        return -1;
+    }
+    for (i = 0; i < n; i++) {
+        listIndex += boardPresent[i];
+    }
+    return listIndex;
+}
+
+int ModBoardListBoard(int listIndex)
+{
+    int n;
+
+    if (!boardScanned) {
+        ModBoardScan();
+    }
+    for (n = 0; n < MOD_BOARD_MAX; n++) {
+        if (boardPresent[n] && listIndex-- == 0) {
+            return n;
+        }
+    }
+    return -1;
+}
+
+int ModBoardActiveGet(void)
+{
+    const unsigned char *tag = (const unsigned char *)GwSystem.boardWork;
+
+    if (memcmp(tag, modTag, sizeof(modTag)) != 0 || tag[3] >= MOD_BOARD_MAX) {
+        return -1;
+    }
+    return tag[3];
+}
+
+void ModBoardActiveSet(int n)
+{
+    unsigned char *tag = (unsigned char *)GwSystem.boardWork;
+
+    if (n < 0 || n >= MOD_BOARD_MAX) {
+        if (memcmp(tag, modTag, sizeof(modTag)) == 0) {
+            memset(tag, 0, MOD_BOARD_WORK_OFS);
+        }
+        return;
+    }
+    memcpy(tag, modTag, sizeof(modTag));
+    tag[3] = (unsigned char)n;
+}
+
+void ModBoardPendingSet(int n)
+{
+    boardPending = (n >= 0 && n < MOD_BOARD_MAX) ? n : -1;
+}
+
+int ModBoardPendingGet(void)
+{
+    return boardPending;
+}
+
+unsigned int ModBoardPickerMes(int listIndex)
+{
+    char plain[MOD_BOARD_NAME_MAX + 96];
+    const MODBOARDINFO *info = ModBoardInfoGet(ModBoardListBoard(listIndex));
+    int count = 0;
+    int n;
+    char *out;
+
+    for (n = 0; n < MOD_BOARD_MAX; n++) {
+        count += ModBoardInfoGet(n) != NULL;
+    }
+    sprintf(plain, "%s\nCustom board %d of %d. A to play, B to go back.",
+        info != NULL ? info->name : "?", listIndex + 1, count);
+    pickerTextNo ^= 1;
+    out = pickerText[pickerTextNo];
+    Mp4TextEncode(out, plain);
+    return (unsigned int)(uintptr_t)out;
+}
+
+int ModBoardDataDirGet(void)
+{
+    int n = ModBoardActiveGet();
+
+    return n < 0 ? -1 : MOD_DATANUM(n, 0);
+}
+
+int ModBoardBaseGet(int n)
+{
+    const MODBOARDINFO *info = ModBoardInfoGet(n);
+
+    return info != NULL ? info->base : 0;
+}

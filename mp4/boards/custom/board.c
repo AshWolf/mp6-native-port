@@ -1,9 +1,13 @@
-/* Custom board w30: a board built in Blender with the Blender GCN Mario Party plugin, played on
+/* Custom boards w30-w39: boards built in Blender with the Blender GCN Mario Party plugin, played on
  * MP6's board engine.
  *
- * The plugin's Build writes data/w30.bin (a HuData archive) into the mod folder; Starlit reads it
- * through the "mod:" disc source (src/mp4/mp4_dvd.c) as data directory MOD_DIR_BASE + 0. This module
- * needs no per-board code: it scans the archive and
+ * The plugin's Build writes data/w3n.bin (a HuData archive) into the mod folder; Starlit reads it
+ * through the "mod:" disc source (src/mp4/mp4_dvd.c) as data directory MOD_DIR_BASE + n. This one
+ * overlay (modw30dll) plays whichever board is active (src/mp4/mod_board.h: picked from Party
+ * Mode's board picker with Y, else MP6_MOD_BOARD=n, else the first board found). Its settings
+ * file data/w3n.ini gives the name, music, sky and sun, shop model and the MP6 board whose engine
+ * tables are used (src/mp4/mod_board.c lists the keys). It needs no per-board code: it scans the
+ * archive and
  *   - creates every HSF model in it as a board model (the first one is the main board model);
  *   - reads the space file (the non-HSF file in MP6 space layout) as the board's spaces.
  *
@@ -35,12 +39,15 @@
 #include "msm_se.h"
 #include "string.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "mp4_data.h"
 #include "../../../src/mp4/mp4_board.h"
+#include "../../../src/mp4/mod_board.h"
 
-#define CUSTOM_BOARD_ID "w30"
-#define CUSTOM_DIR MOD_DATANUM(0, 0) /* data/w30.bin in the mod folder */
+#define CUSTOM_BOARD_ID (boardInfo->id)
+#define CUSTOM_DIR MOD_DATANUM(boardIndex, 0) /* data/w3n.bin in the mod folder */
+#define CUSTOM_FILE(i) MOD_DATANUM(boardIndex, (i))
 #define CUSTOM_FILE_MAX 64
 #define CUSTOM_MODEL_MAX 16
 #define CUSTOM_STAR_MAX 12
@@ -50,16 +57,20 @@ extern void mbStarMasuNextSet(int masuId);
 extern void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook); /* board/masu.c MP4 patch */
 extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */
 extern BOOL mbSaveNewF;                               /* board/board.c */
+extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.c MOD patch */
+extern void mbOpeningWelcomeSet(u32 mess);                       /* board/opening.c MOD patch */
 typedef void (*VoidFunc)(void);
 
-/* Saved across overlays (minigames) in GwSystem.boardWork. */
+/* Saved across overlays (minigames) in GwSystem.boardWork, after the active-board tag. */
 typedef struct {
     u8 starIndex;
     u8 starCount;
     u8 starOrder[CUSTOM_STAR_MAX];
 } CUSTOMWORK;
-typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE ? 1 : -1];
+typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MOD_BOARD_WORK_OFS ? 1 : -1];
 
+static int boardIndex;                  /* n of data/w3n.bin */
+static const MODBOARDINFO *boardInfo;   /* its settings */
 static CUSTOMWORK *work;
 static s16 modelMdl[CUSTOM_MODEL_MAX];
 static int modelNum;
@@ -69,12 +80,15 @@ static s16 starMasuId;
 static HuVecF boardCenter;
 static HuVecF openingRot = { -45.0f, 0.0f, 0.0f };
 static char hatenaMes[2][160];
+static char welcomeMes[MOD_BOARD_WELCOME_MAX + MOD_BOARD_NAME_MAX + 32];
 
 void modw30_reset(void)
 {
     int i;
 
     work = NULL;
+    boardIndex = 0;
+    boardInfo = NULL;
     for (i = 0; i < CUSTOM_MODEL_MAX; i++) {
         modelMdl[i] = MB_MODEL_NONE;
     }
@@ -183,7 +197,7 @@ static int ArchiveScan(void)
     }
     OSReport("[CUSTOM] data/%s.bin: %d files\n", CUSTOM_BOARD_ID, fileNum);
     for (i = 0; i < fileNum; i++) {
-        int num = MOD_DATANUM(0, i);
+        int num = CUSTOM_FILE(i);
         s32 size = HuDataGetSize(num);
         u8 *data = HuDataSelHeapReadNum(num, HU_MEMNUM_OVL, HEAP_MODEL);
         int check;
@@ -326,7 +340,7 @@ static int CustomMasuHatena(int playerNo, s16 masuId)
     mbMoveNumDispSet(playerNo, FALSE);
     if (gainF) {
         coins = 5 + mbRandMod(11);
-        sprintf(hatenaMes[0], "A lucky breeze!\nYou found %d coins!", coins);
+        sprintf(hatenaMes[0], "A lucky breeze!\nYou found %d coins!#", coins);
         Mp4TextEncode(hatenaMes[1], hatenaMes[0]);
         mbPlayerMotionShiftSet(playerNo, 12, 0.0f, 8.0f, 0);
         mbPlayerWinLoseVoicePlay(playerNo, 12, MSM_SE_CHARVOICE_MARIO + 6);
@@ -335,7 +349,7 @@ static int CustomMasuHatena(int playerNo, s16 masuId)
         if (coins > 5) {
             coins = 5;
         }
-        sprintf(hatenaMes[0], "Oh no, a hole in your pocket!\nYou dropped %d coins.", coins);
+        sprintf(hatenaMes[0], "Oh no, a hole in your pocket!\nYou dropped %d coins.#", coins);
         Mp4TextEncode(hatenaMes[1], hatenaMes[0]);
         coins = -coins;
     }
@@ -358,18 +372,81 @@ extern void mbLightFuncSet(void (*lightSetHook)(void), void (*lightResetHook)(vo
 static void CustomLightSet(void)
 {
     HU3D_LIGHTID lightId;
+    int night = GwSystem.curTime != FALSE;
+    const u8 *sky = boardInfo->sky[night];
+    const u8 *sun = boardInfo->sun[night];
 
-    Hu3DBGColorSet(110, 170, 235);
+    Hu3DBGColorSet(sky[0], sky[1], sky[2]);
     if (modelNum > 0 && Hu3DModelLightInfoSet(mbObjModelIDGet(modelMdl[0]), TRUE) > 0) {
         return;
     }
-    lightId = Hu3DGLightCreate(0.0f, 5000.0f, 3000.0f, 0.35f, -1.0f, -0.55f, 255, 250, 235);
+    lightId = Hu3DGLightCreate(0.0f, 5000.0f, 3000.0f, boardInfo->sunDir[0], boardInfo->sunDir[1],
+        boardInfo->sunDir[2], sun[0], sun[1], sun[2]);
     Hu3DGLightStaticSet(lightId, TRUE);
     Hu3DGLightInfinitytSet(lightId);
 }
 
 static void CustomLightReset(void)
 {
+}
+
+/* ---- Shop ----
+ * The shop model comes from an MP6 board that sets its shop up with plain mbev_ShopInit (Faire
+ * Square, Castaway Bay, Clockwork Castle) or Towering Treetop's day model. E. Gadd's Garage and
+ * Snowflake Lake attach extra display objects to theirs, so they fall back to Faire Square. */
+
+static int ShopDataNumGet(int board)
+{
+    switch (board) {
+    case MOD_MP6_TREETOP:
+        return DATANUM(DATA_w01, 22);
+    case MOD_MP6_CASTAWAY:
+        return DATANUM(DATA_w05, 14);
+    case MOD_MP6_CLOCKWORK:
+        return DATANUM(DATA_w06, 2);
+    default:
+        return DATANUM(DATA_w03, 2);
+    }
+}
+
+/* ---- Opening greeting ---- */
+
+/* Laid out like MP6's own greeting (messdata BOARD_OPENING): the guide's portrait covers the start
+ * of each line, so every line begins with four fixed spaces, the board name is in colour 5, and
+ * the message ends by waiting for a button. */
+static void WelcomeSet(void)
+{
+    char plain[sizeof(welcomeMes)];
+    char *out = welcomeMes;
+
+    if (boardInfo->welcome[0] != '\0') {
+        const char *src = boardInfo->welcome;
+        size_t n = 0;
+
+        memcpy(plain, "____", 4);
+        n = 4;
+        for (; *src && n + 6 < sizeof(plain); src++) {
+            plain[n++] = *src;
+            if (*src == '\n') {
+                memcpy(plain + n, "____", 4);
+                n += 4;
+            }
+        }
+        plain[n++] = '#';
+        plain[n] = '\0';
+        Mp4TextEncode(welcomeMes, plain);
+    } else {
+        Mp4TextEncode(out, "____Welcome to ");
+        out += strlen(out);
+        *out++ = 0x1E; /* colour */
+        *out++ = 0x05;
+        Mp4TextEncode(out, boardInfo->name);
+        out += strlen(out);
+        *out++ = 0x1E;
+        *out++ = 0x08; /* back to the normal colour */
+        Mp4TextEncode(out, "!#");
+    }
+    mbOpeningWelcomeSet((u32)(uintptr_t)welcomeMes);
 }
 
 /* ---- Board setup ---- */
@@ -381,14 +458,14 @@ static void CustomCreate(void)
     float dist;
 
     HuAudSndGrpSetSet(MSM_GRP_BRD01);
-    work = (CUSTOMWORK *)GwSystem.boardWork;
+    work = (CUSTOMWORK *)((u8 *)GwSystem.boardWork + MOD_BOARD_WORK_OFS);
     if (mbSaveNewF) {
         memset(work, 0, sizeof(CUSTOMWORK));
     }
     mbObjDirSet(CUSTOM_DIR, CUSTOM_DIR); /* one model set for day and night */
     spaceNum = ArchiveScan();
     if (spaceNum < 0) {
-        OSPanic(__FILE__, __LINE__, "custom board: no space file in data/" CUSTOM_BOARD_ID ".bin");
+        OSPanic(__FILE__, __LINE__, "custom board: no space file in data/%s.bin", CUSTOM_BOARD_ID);
     }
     mbMasuInit(spaceNum);
     size = SpacesPrepare();
@@ -396,7 +473,7 @@ static void CustomCreate(void)
     mbScrollInit(0);                    /* free camera without collision bounds */
     mbCapThrowColCreate(MB_MODEL_NONE); /* orb throws skip the collision test */
     if (MasuTypeExists(9)) {
-        mbev_ShopInit(DATANUM(DATA_w01, 22)); /* Towering Treetop's day shop model */
+        mbev_ShopInit(ShopDataNumGet(boardInfo->shop));
     }
 
     if (mbSaveNewF) {
@@ -407,6 +484,8 @@ static void CustomCreate(void)
     mbev_MasuMp4CustomSet(Mp4OrbGiftMasuExec);
     mbev_MasuHatenaSet(CustomMasuHatena);
     mbLightFuncSet(CustomLightSet, CustomLightReset);
+    mbMusBoardOverrideSet(boardInfo->music[0], boardInfo->music[1]);
+    WelcomeSet();
 
     dist = size * 1.1f;
     if (dist < 4000.0f) dist = 4000.0f;
@@ -422,10 +501,42 @@ static void CustomKill(void)
 {
 }
 
+/* Picks the board to play: the party's active board, else MP6_MOD_BOARD=n, else the first one
+ * in the mod folder. It becomes the active board, so it stays the same after minigames. */
+static void BoardSelect(void)
+{
+    const char *env = getenv("MP6_MOD_BOARD");
+    int n = ModBoardActiveGet();
+
+    if (n < 0 && env != NULL && env[0] != '\0') {
+        n = atoi(env);
+        if (n >= 30) {
+            n -= 30; /* MP6_MOD_BOARD=31 means w31 */
+        }
+    }
+    if (ModBoardInfoGet(n) == NULL) {
+        int first = ModBoardListBoard(0);
+
+        if (n >= 0) {
+            OSReport("[CUSTOM] board w3%d not found in the mod folder\n", n);
+        }
+        n = first;
+    }
+    if (n < 0) {
+        OSPanic(__FILE__, __LINE__, "custom board: no data/w3n.bin boards in the mod folder");
+    }
+    boardIndex = n;
+    boardInfo = ModBoardInfoGet(n);
+    ModBoardActiveSet(n);
+    OSReport("[CUSTOM] playing %s \"%s\" (MP6 tables of board %d)\n", boardInfo->id, boardInfo->name,
+        boardInfo->base);
+}
+
 static void ObjectSetup(void)
 {
     GWPartySet(TRUE);
-    mbObjectSetup(0, CustomCreate, CustomKill); /* board slot 0's engine tables for now */
+    BoardSelect();
+    mbObjectSetup(boardInfo->base, CustomCreate, CustomKill);
 }
 
 /* Overlay entry points (src/os/dll_bridge.c MP4_MODULE_DLLS); the bridge defines modw30_ctors. */

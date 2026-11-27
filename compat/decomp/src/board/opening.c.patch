@@ -1,24 +1,23 @@
 --- a/src/board/opening.c
 +++ b/src/board/opening.c
-@@ -28,0 +29 @@
+@@ -28,0 +29,4 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -29,0 +30,3 @@
++
 +#include "mp6_events.h" /* board.diceseat / board.turnorder observability */
 +#include <stdio.h>
-+
-@@ -32 +35 @@
+@@ -32 +36 @@
 -extern s16 mbMasuFind_TypeListGet2(s16 id, s16 type, BOOL hookF, BOOL dispF, s16 *list);
 +extern int mbMasuFind_TypeListGet2(s16 id, s16 type, BOOL hookF, BOOL dispF, s16 *list);
-@@ -45 +48 @@
+@@ -45 +49 @@
 -extern MBMODELID mbGuideModelGet(OMOBJ *obj);
 +extern int mbGuideModelGet(OMOBJ *obj);
-@@ -182 +185,4 @@
+@@ -182 +186,4 @@
 -typedef float (*OPENINGCURVEEVALFUNC)();
 +/* Native ABI: preserve float arguments and full-width callback pointers. */
 +typedef float (*OPENINGCURVEEVALFUNC)(HuVecF *a, HuVecF *b, HuVecF *c,
 +    HuVecF *d, float t);
 +
-@@ -322 +328,46 @@
+@@ -322 +329,63 @@
 -// Runs as the child created by mbev_OpeningParty, presenting the guide, player order, and intro.
 +/* Turn-order observability (port-only; no behavioural effect).
 + *
@@ -66,20 +65,46 @@
 +        GwSystem.boardNo, buf);
 +}
 +
-@@ -474,0 +526 @@
++/* MOD: custom boards (mp4/boards/custom/board.c) greet with their own message and skip the
++ * board-name banner, which only has art for MP6's boards. Like the music override, it belongs to
++ * the overlay that set it. */
++static u32 openingWelcomeMes;
++static int openingWelcomeOvl = -1;
++
++void mbOpeningWelcomeSet(u32 mess)
++{
++    openingWelcomeMes = mess;
++    openingWelcomeOvl = omcurovl;
++}
++
++static BOOL OpeningWelcomeCustomF(void)
++{
++    return openingWelcomeOvl == omcurovl && openingWelcomeMes != 0;
++}
++
+@@ -386 +455,3 @@
+-        mbTelopCreate(-1, boardNo + 16, FALSE);
++        if (!OpeningWelcomeCustomF()) { /* MOD */
++            mbTelopCreate(-1, boardNo + 16, FALSE);
++        }
+@@ -419 +490,2 @@
+-        mbWinCreate(2, welcomeMesTbl[boardNo], 6);
++        mbWinCreate(2, OpeningWelcomeCustomF() ? openingWelcomeMes /* MOD */
++                                               : welcomeMesTbl[boardNo], 6);
+@@ -474,0 +547 @@
 +    OpeningTurnOrderReport("dice", orderTbl);
-@@ -475,0 +528 @@
+@@ -475,0 +549 @@
 +    OpeningTurnOrderReport("seated", NULL);
-@@ -804 +858,2 @@
+@@ -804 +878,2 @@
 -                if (!GwPlayer[playerNo].comF
 +                /* [MP6] Quick Party: skip the solo board guide as START would. */
 +                if (mp6_quick_play_scene() || (!GwPlayer[playerNo].comF
-@@ -806 +861 @@
+@@ -806 +881 @@
 -                        & PAD_BUTTON_START)) {
 +                        & PAD_BUTTON_START))) {
-@@ -980 +1033 @@
+@@ -980 +1055 @@
 -            distance = OpeningCurveLength((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            distance = OpeningCurveLength(OpeningCurveEval,
-@@ -992 +1045 @@
+@@ -992 +1067 @@
 -            t = OpeningCurveNewton((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            t = OpeningCurveNewton(OpeningCurveEval,

@@ -1,0 +1,76 @@
+/* Custom boards w30-w39 (Blender plugin output in the mod folder): their settings files and the
+ * board picked for the current party.
+ *
+ * Each board n is data/w3n.bin in the mod folder (see include/mp4_data.h), optionally with a
+ * settings file data/w3n.ini next to it. One overlay (modw30dll, mp4/boards/custom/board.c)
+ * plays whichever board is active. The active board is remembered in the first bytes of
+ * GwSystem.boardWork, so it survives minigames and saved parties.
+ *
+ * Plain types only: Party Mode's board picker (mdparty.c patch) includes this too. */
+#ifndef MOD_BOARD_H
+#define MOD_BOARD_H
+
+#define MOD_BOARD_MAX 10 /* w30..w39 */
+#define MOD_BOARD_NAME_MAX 40
+#define MOD_BOARD_WELCOME_MAX 200
+
+/* The custom board keeps its own save data in GwSystem.boardWork from this offset on; the bytes
+ * before it hold the active-board tag. */
+#define MOD_BOARD_WORK_OFS 4
+
+/* MP6 board slots, as used by the "base", "music" and "shop" settings. */
+enum {
+    MOD_MP6_TREETOP,   /* Towering Treetop */
+    MOD_MP6_GARAGE,    /* E. Gadd's Garage */
+    MOD_MP6_FAIRE,     /* Faire Square */
+    MOD_MP6_SNOWFLAKE, /* Snowflake Lake */
+    MOD_MP6_CASTAWAY,  /* Castaway Bay */
+    MOD_MP6_CLOCKWORK, /* Clockwork Castle */
+    MOD_MP6_BOARD_NUM
+};
+
+typedef struct {
+    char id[4];                        /* "w30" */
+    char name[MOD_BOARD_NAME_MAX];     /* shown in the board picker */
+    int base;                          /* MP6 board whose engine tables are used (orbs, ...) */
+    int music[2];                      /* day/night music stream numbers */
+    int shop;                          /* MP6 board whose shop model is used */
+    unsigned char sky[2][3];           /* day/night background colour */
+    unsigned char sun[2][3];           /* day/night sun colour */
+    float sunDir[3];                   /* sun direction */
+    char welcome[MOD_BOARD_WELCOME_MAX]; /* opening greeting (plain text, newlines kept) */
+} MODBOARDINFO;
+
+/* Looks for data/w30.bin .. w39.bin and (re)reads their settings files. Returns how many exist. */
+int ModBoardScan(void);
+
+/* Settings of board n (0-9), or NULL when data/w3n.bin was not found by the last scan. Scans
+ * once on first use. */
+const MODBOARDINFO *ModBoardInfoGet(int n);
+
+/* Board n's index in the list of existing boards, and the reverse. -1 when out of range. */
+int ModBoardListIndex(int n);
+int ModBoardListBoard(int listIndex);
+
+/* The custom board picked for the current party (0-9), or -1 when the party is on an MP6 board.
+ * ModBoardActiveSet(-1) clears it. Call it after mbSaveInit, which clears boardWork. */
+int ModBoardActiveGet(void);
+void ModBoardActiveSet(int n);
+
+/* Party Mode's board picker (mdparty.c patch). The board chosen from the custom list waits here
+ * until the party's save data is set up (-1 = an MP6 board). */
+void ModBoardPendingSet(int n);
+int ModBoardPendingGet(void);
+
+/* Window message (a pointer, as a message number) naming entry listIndex of the custom board
+ * list, with how to use the list. Alternates between two buffers so a cached message number
+ * always changes. */
+unsigned int ModBoardPickerMes(int listIndex);
+
+/* MP6 board slot whose tables board n uses (its "base" setting); 0 when there is no board n. */
+int ModBoardBaseGet(int n);
+
+/* Data directory number (MOD_DATANUM(n, 0)) of the active board, or -1. */
+int ModBoardDataDirGet(void);
+
+#endif

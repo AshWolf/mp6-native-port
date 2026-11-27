@@ -1,6 +1,37 @@
 --- a/src/board/audio.c
 +++ b/src/board/audio.c
-@@ -1117 +1117,10 @@
+@@ -8,0 +9 @@
++#include "game/object.h" /* MOD: omcurovl */
+@@ -113,0 +115,24 @@
++/* MOD: custom boards (mp4/boards/custom/board.c) choose their own music. The override belongs
++ * to the overlay that set it, so other boards never see a stale one. */
++static int musBoardOverride[2] = { -1, -1 };
++static int musBoardOverrideOvl = -1;
++
++void mbMusBoardOverrideSet(int dayMusId, int nightMusId)
++{
++    musBoardOverride[0] = dayMusId;
++    musBoardOverride[1] = nightMusId;
++    musBoardOverrideOvl = omcurovl;
++}
++
++static int MusBoardOverride(int musId)
++{
++    if (musBoardOverrideOvl != omcurovl) {
++        return musId;
++    }
++    if (GwSystem.curTime != FALSE && musBoardOverride[1] >= 0) {
++        return musBoardOverride[1];
++    }
++    return musBoardOverride[0] >= 0 ? musBoardOverride[0] : musId;
++}
++
++
+@@ -226,0 +252 @@
++    musId = MusBoardOverride(musId); /* MOD */
+@@ -653,0 +680 @@
++        musId = MusBoardOverride(musId); /* MOD */
+@@ -1117 +1144,10 @@
 -    pan = (int)((pos2D.x * (1.0f / HU_DISP_WIDTH)) * MSM_PAN_WIDTH) + MSM_PAN_LEFT;
 +    /* MP6_NATIVE_PORT: on Gekko this cast is `fctiwz`, which SATURATES; on
 +     * the host it is undefined behaviour and this build's

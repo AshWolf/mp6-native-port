@@ -322,6 +322,40 @@ static void mod_release(ModFile *m)
     if (m->disc.users > 0) m->disc.users--;
 }
 
+/* Plain reads of small mod-folder files (custom board settings, src/mp4/mod_board.c). These
+ * bypass the DVD slot table so checking for a file never uses up a slot. */
+int mod_file_read(const char *relPath, void *dst, int cap)
+{
+    char hostPath[MP4_PATH_CAP];
+    Mp6HostFile *file;
+    int64_t size;
+    int64_t got;
+
+    if (relPath == NULL || !mod_resolve_root()) return -1;
+    while (*relPath == '/') relPath++;
+    if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_modFilesRoot, relPath) != 0) return -1;
+    file = mp6_host_file_open(hostPath);
+    if (file == NULL) return -1;
+    size = mp6_host_file_size(file);
+    if (size < 0) {
+        mp6_host_file_close(file);
+        return -1;
+    }
+    if (dst == NULL || cap <= 0) {
+        mp6_host_file_close(file);
+        return size > 0x7FFFFFFF ? 0x7FFFFFFF : (int)size;
+    }
+    if (size > cap) size = cap;
+    got = size > 0 ? mp6_host_file_read_at(file, dst, (size_t)size, 0) : 0;
+    mp6_host_file_close(file);
+    return got < 0 ? -1 : (int)got;
+}
+
+int mod_file_exists(const char *relPath)
+{
+    return mod_file_read(relPath, NULL, 0) > 0;
+}
+
 int mp4_dvd_available(void)
 {
     mp4_load_once();
