@@ -160,34 +160,45 @@ static int mp6_hsf_v_bitmap_bytes(uint8_t fmt, uint8_t pix, uint16_t w,
                                   uint16_t h, uint64_t *naiveOut,
                                   uint64_t *tileOut)
 {
-    uint64_t naive = (uint64_t)w * (uint64_t)h * (uint64_t)pix / 8u;
+    uint64_t naive;
     uint32_t tw = 0, th = 0, tb = 0;
     uint64_t tile;
     if (w == 0u || h == 0u) return 0;
+    /* Formats 0-6 have one GX depth each, and GX sizes and decodes them by
+     * format alone; `pixSize` is never read for them. Retail always stores
+     * the matching depth, but modding tools don't (MP6DX's title.bin 20
+     * declares an RGB5A3 image as 8-bit with all 16-bit texels present), so
+     * size them by format, as the hardware does. */
+    switch (fmt) {
+    case 0: pix = 4u; break;
+    case 1: case 2: pix = 8u; break;
+    case 3: case 4: case 5: pix = 16u; break;
+    case 6: pix = 32u; break;
+    default: break;
+    }
+    naive = (uint64_t)w * (uint64_t)h * (uint64_t)pix / 8u;
     switch (fmt) {
     case 0:
-        if (pix != 4u) return 0;
         tw = 8; th = 8; tb = 32;
         break;
     case 1:
     case 2:
-        if (pix != 8u) return 0;
         tw = 8; th = 4; tb = 32;
         break;
     case 3:
     case 4:
     case 5:
-        if (pix != 16u) return 0;
         tw = 4; th = 4; tb = 32;
         break;
     case 6:
-        if (pix != 32u) return 0;
         tw = 4; th = 4; tb = 64;
         break;
     case 7:
         /* `pixSize` is retained authoring-source depth for CMPR, not the
-         * encoded GX depth.  Retail uses canonical 4 plus RGB24/RGBA32. */
-        if (pix != 4u && pix != 24u && pix != 32u) return 0;
+         * encoded GX depth.  Retail uses canonical 4 plus RGB24/RGBA32;
+         * modding tools also write 8 (MP6DX's title logo, title.bin 20).
+         * The GX size below never reads it. */
+        if (pix != 4u && pix != 8u && pix != 24u && pix != 32u) return 0;
         tw = 8; th = 8; tb = 32;
         break;
     case 9:
