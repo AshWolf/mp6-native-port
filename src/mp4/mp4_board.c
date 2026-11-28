@@ -27,6 +27,7 @@
 #include "msm_se.h"
 #include "mp4_board.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static u32 rd32(const u8 *p) { return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3]; }
@@ -141,11 +142,6 @@ void Mp4TextEncode(char *out, const char *s)
 int Mp4OrbGiftMasuExec(int playerNo, s16 masuId)
 {
     int capsuleNo;
-    int deleteCapsuleNo = -1;
-    int deleteIndex = -1;
-    int winId;
-    int i;
-    BOOL cameraChangedF = FALSE;
 
     if (GwSystem.turnNo >= GwSystem.turnMax) {
         return TRUE;
@@ -159,6 +155,19 @@ int Mp4OrbGiftMasuExec(int playerNo, s16 masuId)
     while (!mbPlayerRotateCheck(playerNo)) {
         HuPrcVSleep();
     }
+    Mp4OrbGive(playerNo, capsuleNo);
+    mbMoveNumDispSet(playerNo, TRUE);
+    return TRUE;
+}
+
+void Mp4OrbGive(int playerNo, int capsuleNo)
+{
+    int deleteCapsuleNo = -1;
+    int deleteIndex = -1;
+    int winId;
+    int i;
+    BOOL cameraChangedF = FALSE;
+
     mbCapCapsuleGet(playerNo, capsuleNo);
     if (mbPlayerCapsuleNumGet(playerNo) >= mbPlayerCapsuleMaxGet()) {
         winId = mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 0), -1);
@@ -227,10 +236,139 @@ int Mp4OrbGiftMasuExec(int playerNo, s16 masuId)
             HuPrcVSleep();
         }
     }
-    mbMoveNumDispSet(playerNo, TRUE);
     if (cameraChangedF) {
         mbCameraPlayerViewSet(playerNo, 2);
     }
+}
+
+/* ---- MP4's own board text (mess/board_e.dat on the MP4 disc) ----
+ * Layout: u32 groupCount, u32 groupOfs[]; each group: u32 count, u32 strOfs[] (relative to the
+ * group). Strings are zero-terminated in MP6's character set and control codes. Mp4MessGet makes
+ * a window-ready copy: it drops the leading 0x0B, MP4's speaker codes (0x1C n; MP6's speaker
+ * table has one entry, so they would read out of bounds) and, because rebuilt boards show no
+ * speaker portrait, the 4-space indent MP4 puts at the start of each line for the portrait. */
+
+#define MP4_MESS_CACHE_MAX 48
+#define MP4_MESS_TEXT_MAX 512
+
+static u8 *mp4MessData;
+static u32 mp4MessSize;
+static BOOL mp4MessTriedF;
+static struct {
+    s16 group;
+    s16 index;
+    char text[MP4_MESS_TEXT_MAX];
+} mp4MessCache[MP4_MESS_CACHE_MAX];
+static int mp4MessCacheNum;
+
+static BOOL Mp4MessLoad(void)
+{
+    DVDFileInfo fi;
+    u32 size;
+
+    if (mp4MessData != NULL) {
+        return TRUE;
+    }
+    if (mp4MessTriedF) {
+        return FALSE;
+    }
+    mp4MessTriedF = TRUE;
+    if (!DVDOpen("mp4:/mess/board_e.dat", &fi)) {
+        OSReport("[MP4-BOARD] mess/board_e.dat not found on the MP4 disc\n");
+        return FALSE;
+    }
+    size = fi.length;
+    mp4MessData = (u8 *)malloc(size + 1);
+    /* Starlit's DVDReadPrio returns TRUE/FALSE (src/os/dll_bridge.c), the SDK's a byte count. */
+    if (mp4MessData == NULL || DVDReadPrio(&fi, mp4MessData, (s32)size, 0, 2) <= 0) {
+        OSReport("[MP4-BOARD] couldn't read mess/board_e.dat (%u bytes)\n", (unsigned)size);
+        free(mp4MessData);
+        mp4MessData = NULL;
+        DVDClose(&fi);
+        return FALSE;
+    }
+    DVDClose(&fi);
+    mp4MessData[size] = 0;
+    mp4MessSize = size;
     return TRUE;
+}
+
+static const u8 *Mp4MessRaw(int group, int index)
+{
+    u32 groupNum;
+    u32 groupOfs;
+    u32 num;
+    u32 strOfs;
+
+    if (!Mp4MessLoad() || mp4MessSize < 4) {
+        return NULL;
+    }
+    groupNum = rd32(mp4MessData);
+    if (group < 0 || (u32)group >= groupNum || 4 + 4 * (groupNum) > mp4MessSize) {
+        return NULL;
+    }
+    groupOfs = rd32(mp4MessData + 4 + 4 * group);
+    if (groupOfs + 4 > mp4MessSize) {
+        return NULL;
+    }
+    num = rd32(mp4MessData + groupOfs);
+    if (index < 0 || (u32)index >= num || groupOfs + 4 + 4 * num > mp4MessSize) {
+        return NULL;
+    }
+    strOfs = groupOfs + rd32(mp4MessData + groupOfs + 4 + 4 * index);
+    if (strOfs >= mp4MessSize) {
+        return NULL;
+    }
+    return mp4MessData + strOfs;
+}
+
+u32 Mp4MessGet(int group, int index)
+{
+    const u8 *src;
+    char *dst;
+    char *end;
+    BOOL lineStartF = TRUE;
+    int i;
+
+    for (i = 0; i < mp4MessCacheNum; i++) {
+        if (mp4MessCache[i].group == group && mp4MessCache[i].index == index) {
+            return (u32)(uintptr_t)mp4MessCache[i].text;
+        }
+    }
+    if (mp4MessCacheNum >= MP4_MESS_CACHE_MAX) {
+        mp4MessCacheNum = 0; /* recycle; callers re-fetch per window */
+    }
+    i = mp4MessCacheNum++;
+    mp4MessCache[i].group = (s16)group;
+    mp4MessCache[i].index = (s16)index;
+    dst = mp4MessCache[i].text;
+    end = dst + MP4_MESS_TEXT_MAX - 1;
+    src = Mp4MessRaw(group, index);
+    if (src == NULL) {
+        Mp4TextEncode(dst, "...");
+        OSReport("[MP4-BOARD] missing MP4 message %d/%d\n", group, index);
+        return (u32)(uintptr_t)dst;
+    }
+    if (*src == 0x0B) {
+        src++;
+    }
+    while (*src != 0 && dst < end) {
+        u8 c = *src;
+
+        if (c == 0x1C) { /* speaker code + speaker number */
+            src += (src[1] != 0) ? 2 : 1;
+            continue;
+        }
+        if (lineStartF && src[0] == ' ' && src[1] == ' ' && src[2] == ' ' && src[3] == ' ') {
+            src += 4;
+            lineStartF = FALSE;
+            continue;
+        }
+        lineStartF = (c == '\n' || c == 0xFF);
+        *dst++ = (char)c;
+        src++;
+    }
+    *dst = 0;
+    return (u32)(uintptr_t)mp4MessCache[i].text;
 }
 

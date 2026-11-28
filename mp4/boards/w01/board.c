@@ -20,21 +20,29 @@
 #include "game/board/opening.h"
 #include "game/board/player.h"
 #include "game/board/window.h"
+#include "game/board/comchoice.h"
+#include "game/board/effect.h"
+#include "game/board/status.h" /* mbStatusDispSetAll */
 #include "game/data.h"
 #include "game/flag.h"
+#include "game/gamemes.h"
 #include "game/gamework.h"
 #include "game/hu3d.h"
+#include "game/memory.h"
 #include "game/object.h"
 #include "game/pad.h"
 #include "game/process.h"
+#include "game/sprite.h"
 #include "messdir_enum.h"
 #include "msm_grp.h"
 #include "msm_se.h"
 #include "string.h"
+#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 
 #include "mp4_data.h"
+#include "mp6_events.h" /* test harness events: w01.rocket, w01.merrygo */
 #include "../../../src/mp4/mp4_board.h"
 
 /* MP4 data directories (index in include/mp4_datadir_table.h). */
@@ -52,6 +60,16 @@ extern void mbCapNumInc(int capsuleNo, int mode);
 extern int mbCapUseMesGet(int capsuleNo);
 extern void mbev_Scroll(int playerNo, BOOL mapF);
 extern void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook); /* board/masu.c MP4 patch */
+extern int mbCapObjCreate(int capsuleNo, BOOL flag);
+extern void mbCapObjKill(int objId);
+/* game/board/guide.h declares this but clashes with object.h. It returns float, so calling it
+ * undeclared (implicit int) reads garbage: every arc and orbit used to get junk heights. */
+extern float mbSinDeg(float deg);
+typedef void (*MBHOOK)(void);
+extern void mbObjectSetup(s32 boardNo, MBHOOK boardInit, MBHOOK boardClose); /* board/board.c */
+extern int mbCapThrowColCreate(int dataNum);                                  /* board/capsule.c */
+extern void mbScrollInit(int dataNum);                                        /* board/scroll.c */
+extern void mbMapCameraSet(const HuVecF *rot, const HuVecF *pos, float zoom); /* board/scroll.c */
 extern BOOL mbSaveNewF; /* board/board.c */
 typedef void (*VoidFunc)(void);
 
@@ -431,20 +449,20 @@ static void CupSwitchExec(int playerNo, s16 masuId)
     HuPrcSleep(12);
 }
 
-/* ---- Text: MP6 windows accept a pointer to message text (src/game/window.c,
- * MP6_MESSNUM_ENCODED_MAX). MP6's English text is ASCII with these substitutions. ---- */
+/* ---- Text: MP4's own lines from the MP4 disc (Mp4MessGet, src/mp4/mp4_board.c). The group is
+ * the file's group index, one more than the MAKE_MESSID directory in MP4's w01 code. ---- */
 
+#define W01_MES_MERRYGO 11 /* MP4 MAKE_MESSID(10, n): Merry-Go-Round */
+#define W01_MES_ROCKET 12  /* MP4 MAKE_MESSID(11, n): Space Rocket */
+#define W01_MES_COASTER 14 /* MP4 MAKE_MESSID(13, n): Roller Coaster */
+
+/* Lines MP4 never needed: the fee for the attractions MP4 reserved for Mini Mushroom players. */
 #define W01_TEXT_MAX 160
-
-enum { W01_MES_COASTER_ASK, W01_MES_COASTER_PAY, W01_MES_COASTER_THANKS, W01_MES_COASTER_NOCOINS,
-    W01_MES_COASTER_BYE, W01_MES_MAX };
-
+enum { W01_MES_FEE_ROCKET, W01_MES_FEE_MERRYGO, W01_MES_FEE_SHORT, W01_MES_MAX };
 static const char *w01MesAscii[W01_MES_MAX] = {
-    "Welcome to the Midway Coaster!\nWant to take a ride?\n{Yes___|No",
-    "One ride costs 5 coins.\nHop on?\n{Yes___|No",
-    "Thanks! Hold on tight!",
-    "Sorry, a ride costs 5 coins.\nCome back when you have them!",
-    "Come back anytime!",
+    "One go costs 5 coins.\n{Play___|Don't play",
+    "One go costs 10 coins.\n{Play___|Don't play",
+    "Sorry, you're short on coins.\nPlease come again!#",
 };
 static char w01MesBuf[W01_MES_MAX][W01_TEXT_MAX];
 
@@ -454,6 +472,1195 @@ static u32 W01Mes(int no)
         Mp4TextEncode(w01MesBuf[no], w01MesAscii[no]);
     }
     return (u32)(uintptr_t)w01MesBuf[no]; /* image address: above MP6_MESSNUM_ENCODED_MAX */
+}
+
+/* Event music on board music channel 1. MP4 played MusyX sequences 0xE (merry-go-round) and 0xF
+ * (rocket) from sound/mpgcsnd.msm; Starlit has no sequence player (msmMusPlay is a stub), so the
+ * board music keeps playing instead. Set an MP6 stream id here to give an event its own track. */
+#define W01_MUS_MERRYGO -1
+#define W01_MUS_ROCKET -1
+
+static void W01MusPlay(int chan, int musId)
+{
+    if (musId >= 0) {
+        mbMusPauseFadeOut(0, TRUE, 1000);
+        mbMusPlay(chan, musId, 127, 0);
+    }
+}
+
+static void W01MusResume(int musId)
+{
+    if (musId >= 0) {
+        mbMusPauseFadeOut(0, FALSE, 1000);
+    }
+}
+
+static void W01MusFadeOut(int chan)
+{
+    if (mbMusCheck(chan)) {
+        mbMusFadeOut(chan);
+    }
+}
+
+/* Pays num coins one at a time, like MP4's coaster fee. */
+static void W01CoinsPay(int playerNo, int num)
+{
+    int i;
+
+    for (i = 0; i < num; i++) {
+        mbPlayerCoinAdd(playerNo, -1);
+        mbAudFXPlay(MSM_SE_CMN_15);
+        HuPrcSleep(6);
+    }
+}
+
+/* 2-choice fee prompt for the attractions. Returns TRUE once the player has paid. */
+static BOOL W01FeeAsk(int playerNo, int feeMes, int fee, int byeGroup, int byeNo, BOOL comWantsF)
+{
+    mbWinCreateChoice(2, W01Mes(feeMes), -1, 0);
+    if (GwPlayer[playerNo].comF) {
+        if (comWantsF && mbPlayerCoinGet(playerNo) >= fee) {
+            mbComChoiceLeftSet();
+        } else {
+            mbComChoiceRightSet();
+        }
+    }
+    mbWinTopWait();
+    if (mbWinTopChoiceGet() != 0) {
+        mbWinCreate(2, Mp4MessGet(byeGroup, byeNo), -1);
+        mbWinTopWait();
+        return FALSE;
+    }
+    if (mbPlayerCoinGet(playerNo) < fee) {
+        mbWinCreate(2, W01Mes(W01_MES_FEE_SHORT), -1);
+        mbWinTopWait();
+        return FALSE;
+    }
+    W01CoinsPay(playerNo, fee);
+    return TRUE;
+}
+
+/* The space linked from an event space that the player stands on during the event. */
+static s16 W01StandSpotGet(s16 masuId)
+{
+    MASU *masuP = mbMasuGet(masuId);
+    int i;
+
+    for (i = 0; i < masuP->linkNum; i++) {
+        if (mbMasuMAttrGet(masuP->linkTbl[i]) & 0x02000000) {
+            return masuP->linkTbl[i];
+        }
+    }
+    return 0;
+}
+
+/* MP4 SpaceAmidaAngleGet / RoundItemAngleGet: facing angle (degrees) of a direction. */
+static float W01AngleGet(const HuVecF *dir)
+{
+    float angle;
+
+    if (dir->x == 0.0f && dir->z == 0.0f) {
+        return -1.0f;
+    }
+    angle = HuAtan(dir->x, dir->z);
+    if (angle < 0.0f) {
+        angle += 360.0f;
+    }
+    if (angle >= 360.0f) {
+        angle -= 360.0f;
+    }
+    return angle;
+}
+
+/* ---- Space Rocket (MP4 w01 SpaceAmidaEvent + mg_coin.c) ----
+ * Walking past the rocket stand offers the game for 5 coins. Three rockets sit at the bottom of a
+ * ladder ("amida") board with one of three random maps. Within 5 seconds the player picks a rocket
+ * with left/right and A; it launches up the ladder and lands on 5 (left), 20 (centre) or 10 (right)
+ * coins, which rain down on the player. In MP4 only Mini Mushroom players could reach it. */
+
+#define W01_FLAG_ROCKET 0x00200000
+#define W01_FLAG_MERRYGO 0x00400000
+#define W01_ROCKET_FEE 5
+#define W01_MERRYGO_FEE 10
+
+typedef struct {
+    HuVecF pos; /* relative to the rocket board model */
+    float len;  /* length of the segment to the next point; 0 ends the path */
+} W01ROCKETPT;
+
+static const W01ROCKETPT rocketMap[3][3][15] = {
+    { { { { -50.0f, -12.0f, 0.0f }, 75.0f }, { { -50.0f, 63.0f, 0.0f }, 50.0f }, { { 0.0f, 63.0f, 0.0f }, 25.0f },
+          { { 0.0f, 88.0f, 0.0f }, 50.0f }, { { 50.0f, 88.0f, 0.0f }, 87.5f }, { { 50.0f, 175.5f, 0.0f }, 0.0f } },
+        { { { 0.0f, -12.0f, 0.0f }, 75.0f }, { { 0.0f, 63.0f, 0.0f }, 50.0f }, { { -50.0f, 63.0f, 0.0f }, 50.0f },
+            { { -50.0f, 113.0f, 0.0f }, 50.0f }, { { 0.0f, 113.0f, 0.0f }, 50.0f }, { { 0.0f, 163.0f, 0.0f }, 50.0f },
+            { { -50.0f, 163.0f, 0.0f }, 12.5f }, { { -50.0f, 175.5f, 0.0f }, 0.0f } },
+        { { { 50.0f, -12.0f, 0.0f }, 100.0f }, { { 50.0f, 88.0f, 0.0f }, 50.0f }, { { 0.0f, 88.0f, 0.0f }, 25.0f },
+            { { 0.0f, 113.0f, 0.0f }, 50.0f }, { { -50.0f, 113.0f, 0.0f }, 50.0f }, { { -50.0f, 163.0f, 0.0f }, 50.0f },
+            { { 0.0f, 163.0f, 0.0f }, 50.0f }, { { 0.0f, 213.0f, 0.0f }, 0.0f } } },
+    { { { { -50.0f, -12.0f, 0.0f }, 125.0f }, { { -50.0f, 113.0f, 0.0f }, 50.0f }, { { 0.0f, 113.0f, 0.0f }, 25.0f },
+          { { 0.0f, 138.0f, 0.0f }, 50.0f }, { { 50.0f, 138.0f, 0.0f }, 37.5f }, { { 50.0f, 175.5f, 0.0f }, 0.0f } },
+        { { { 0.0f, -12.0f, 0.0f }, 75.0f }, { { 0.0f, 63.0f, 0.0f }, 50.0f }, { { 50.0f, 63.0f, 0.0f }, 75.0f },
+            { { 50.0f, 138.0f, 0.0f }, 50.0f }, { { 0.0f, 138.0f, 0.0f }, 25.0f }, { { 0.0f, 163.0f, 0.0f }, 50.0f },
+            { { -50.0f, 163.0f, 0.0f }, 12.5f }, { { -50.0f, 175.5f, 0.0f }, 0.0f } },
+        { { { 50.0f, -12.0f, 0.0f }, 75.0f }, { { 50.0f, 63.0f, 0.0f }, 50.0f }, { { 0.0f, 63.0f, 0.0f }, 50.0f },
+            { { 0.0f, 113.0f, 0.0f }, 50.0f }, { { -50.0f, 113.0f, 0.0f }, 50.0f }, { { -50.0f, 163.0f, 0.0f }, 50.0f },
+            { { 0.0f, 163.0f, 0.0f }, 50.0f }, { { 0.0f, 213.0f, 0.0f }, 0.0f } } },
+    { { { { -50.0f, -12.0f, 0.0f }, 100.0f }, { { -50.0f, 88.0f, 0.0f }, 50.0f }, { { 0.0f, 88.0f, 0.0f }, 50.0f },
+          { { 0.0f, 138.0f, 0.0f }, 50.0f }, { { -50.0f, 138.0f, 0.0f }, 37.5f }, { { -50.0f, 175.5f, 0.0f }, 0.0f } },
+        { { { 0.0f, -12.0f, 0.0f }, 75.0f }, { { 0.0f, 63.0f, 0.0f }, 50.0f }, { { 50.0f, 63.0f, 0.0f }, 100.0f },
+            { { 50.0f, 163.0f, 0.0f }, 50.0f }, { { 0.0f, 163.0f, 0.0f }, 50.0f }, { { 0.0f, 213.0f, 0.0f }, 0.0f } },
+        { { { 50.0f, -12.0f, 0.0f }, 75.0f }, { { 50.0f, 63.0f, 0.0f }, 50.0f }, { { 0.0f, 63.0f, 0.0f }, 25.0f },
+            { { 0.0f, 88.0f, 0.0f }, 50.0f }, { { -50.0f, 88.0f, 0.0f }, 50.0f }, { { -50.0f, 138.0f, 0.0f }, 50.0f },
+            { { 0.0f, 138.0f, 0.0f }, 25.0f }, { { 0.0f, 163.0f, 0.0f }, 50.0f }, { { 50.0f, 163.0f, 0.0f }, 12.5f },
+            { { 50.0f, 175.5f, 0.0f }, 0.0f } } },
+};
+/* Coins at the top of each column, per map (MP4 spaceAmidaCoinNumTbl): the CPU aims for 20. */
+static const u8 rocketCoinTbl[3][3] = { { 10, 5, 20 }, { 10, 5, 20 }, { 5, 20, 10 } };
+static const HuVecF rocketEffPos[3] = { { -50.0f, 238.0f, 0.0f }, { 0.0f, 275.5f, 0.0f }, { 50.0f, 238.0f, 0.0f } };
+
+static HuVecF rocketBoardPos;   /* rocket board model position */
+static s16 rocketMdl[3];        /* the three rockets (map objects) */
+static int rocketSel;           /* rocket under the cursor / chosen */
+static float rocketFlameSize;   /* exhaust strength 0..1, read by the particle hook */
+static float rocketGroundY;
+
+static float RocketMapLenGet(const W01ROCKETPT *map)
+{
+    float len = 0.0f;
+    int i;
+
+    for (i = 0; i < 15 && map[i].len != 0.0f; i++) {
+        len += map[i].len;
+    }
+    return len;
+}
+
+/* MP4 SpaceAmidaPlayerRotAdd: turn the player toward target by up to step degrees (0 = at once).
+ * Returns TRUE once facing it. */
+static BOOL RocketPlayerTurn(int playerNo, const HuVecF *target, float step)
+{
+    HuVecF pos;
+    HuVecF dir;
+    float want;
+    float rotY;
+    float diff;
+
+    mbPlayerPosGet(playerNo, &pos);
+    PSVECSubtract(target, &pos, &dir);
+    dir.y = 0.0f;
+    want = W01AngleGet(&dir);
+    if (want < 0.0f) {
+        return TRUE;
+    }
+    rotY = mbPlayerRotYGet(playerNo);
+    diff = want - rotY;
+    while (diff > 180.0f) {
+        diff -= 360.0f;
+    }
+    while (diff < -180.0f) {
+        diff += 360.0f;
+    }
+    if (step == 0.0f || (diff <= step && diff >= -step)) {
+        rotY = want;
+    } else {
+        rotY += diff > 0.0f ? step : -step;
+    }
+    mbPlayerRotYSet(playerNo, rotY);
+    return rotY == want;
+}
+
+/* Exhaust particles (MP4 SpaceAmidaEffParticleHook): sparks shoot down from the chosen rocket,
+ * bounce on the ground and fade from orange to black. */
+static void RocketFlameHook(HU3D_MODEL *modelP, HU3D_PARTICLE *particleP, Mtx mtx)
+{
+    HU3D_PARTICLE_DATA *dataP;
+    HuVecF pos;
+    int i;
+    int j;
+
+    mbObjPosGet(rocketMdl[rocketSel], &pos);
+    if (particleP->work == NULL) {
+        for (i = 0, dataP = particleP->data; i < particleP->maxCnt; i++, dataP++) {
+            dataP->scale = 0.0f;
+        }
+        particleP->work = (void *)1;
+    }
+    if (rocketFlameSize > 0.0f) {
+        for (i = 0; i < 80.0f * rocketFlameSize; i++) {
+            for (j = 0, dataP = particleP->data; j < particleP->maxCnt; j++, dataP++) {
+                if (dataP->scale == 0.0f) {
+                    break;
+                }
+            }
+            if (j == particleP->maxCnt) {
+                break;
+            }
+            {
+                float size = (-15.0f + 30.0f * mbParticleRandF()) * rocketFlameSize;
+
+                dataP->vel.x = pos.x + size;
+                dataP->vel.y = pos.y;
+                dataP->vel.z = pos.z;
+                dataP->accel.x = 255.0f;
+                dataP->accel.y = 155.0f;
+                dataP->accel.z = 55.0f;
+                dataP->color.a = 0xFF;
+                dataP->speedDecay = 0.0f;
+                dataP->colorIdx = rocketFlameSize * (-3.0f + 2.0f * (fabsf(size) / 15.0f));
+                dataP->scaleBase = 0.0f;
+                dataP->scale = 7.3f;
+            }
+        }
+    }
+    for (i = 0, dataP = particleP->data; i < particleP->maxCnt; i++, dataP++) {
+        if (dataP->scale == 0.0f) {
+            continue;
+        }
+        dataP->pos = dataP->vel;
+        dataP->vel.x += dataP->speedDecay;
+        dataP->vel.y += dataP->colorIdx;
+        dataP->vel.z += dataP->scaleBase;
+        if (dataP->vel.y <= rocketGroundY) {
+            float angle;
+
+            dataP->vel.y = rocketGroundY;
+            dataP->colorIdx = -dataP->colorIdx - 0.3f;
+            if (dataP->colorIdx < 0.0f) {
+                dataP->colorIdx = 0.0f;
+            }
+            angle = 80.0f * (2.0f * ((pos.x - dataP->vel.x) / 15.0f) - mbParticleRandF());
+            dataP->speedDecay = 8.0f * mbSinDeg(angle);
+            dataP->scaleBase = 8.0f * mbSinDeg(angle + 90.0f);
+        }
+        dataP->colorIdx -= 0.35f;
+        dataP->accel.x = dataP->accel.x > 25.5f ? dataP->accel.x - 25.5f : 0.0f;
+        dataP->accel.y = dataP->accel.y > 36.42857f ? dataP->accel.y - 36.42857f : 0.0f;
+        dataP->accel.z = dataP->accel.z > 63.75f ? dataP->accel.z - 63.75f : 0.0f;
+        dataP->color.r = (u8)dataP->accel.x;
+        dataP->color.g = (u8)dataP->accel.y;
+        dataP->color.b = (u8)dataP->accel.z;
+        if (dataP->color.r == 0 && dataP->color.g == 0 && dataP->color.b == 0) {
+            dataP->scale = 0.0f;
+        }
+    }
+}
+
+/* MP4 SpaceAmidaComChoiceSet / SpaceAmidaComInputGet. */
+typedef struct {
+    int choice;
+    int delay;
+    int moves;
+} W01ROCKETCOM;
+
+static void RocketComInit(W01ROCKETCOM *com, int playerNo, int mapNo)
+{
+    static const u16 chance[] = { 20, 60, 120, 190 };
+    int diff = GwPlayer[playerNo].comDif;
+    int i;
+
+    if (diff < 0 || diff > 3) {
+        diff = 1;
+    }
+    com->choice = mbRandMod(3);
+    if (mbRandMod(256) < chance[diff]) {
+        for (i = 0; i < 3; i++) {
+            if (rocketCoinTbl[mapNo][i] == 20) {
+                com->choice = i;
+            }
+        }
+    }
+    com->delay = mbRandMod(20) + 20;
+    com->moves = 0;
+}
+
+static void RocketComInput(W01ROCKETCOM *com, u16 *stk, u16 *btn)
+{
+    *stk = *btn = 0;
+    if (com->delay > 0) {
+        com->delay--;
+        return;
+    }
+    if (com->moves >= 4 || mbRandMod(2)) {
+        if (com->choice == rocketSel) {
+            *btn |= PAD_BUTTON_A;
+        } else {
+            *stk |= (com->choice < rocketSel) ? PAD_BUTTON_LEFT : PAD_BUTTON_RIGHT;
+        }
+        com->delay = mbRandMod(10) + 10;
+    } else {
+        com->moves++;
+        com->delay = mbRandMod(10) + 20;
+        if (rocketSel == 0) {
+            *stk |= PAD_BUTTON_RIGHT;
+        } else if (rocketSel == 2) {
+            *stk |= PAD_BUTTON_LEFT;
+        } else {
+            *stk |= mbRandMod(2) ? PAD_BUTTON_LEFT : PAD_BUTTON_RIGHT;
+        }
+    }
+}
+
+static void RocketExec(int playerNo, s16 masuId)
+{
+    s16 boardMdl = mapObjMdl[MAPOBJ_SPACEAMIDA];
+    s16 mapMdl[3] = { mapObjMdl[MAPOBJ_SPACEAMIDA_MAP1], mapObjMdl[MAPOBJ_SPACEAMIDA_MAP2],
+        mapObjMdl[MAPOBJ_SPACEAMIDA_MAP3] };
+    s16 spotId = W01StandSpotGet(masuId);
+    s16 smokeMdl;
+    s16 effMdl;
+    s16 coinMdl[20];
+    HU3D_MODELID flameMdl = HU3D_MODELID_NONE;
+    ANIMDATA *flameAnim = NULL;
+    HuVecF camRot = { 0.0f, 0.0f, 0.0f };
+    HuVecF camOfs = { 0.0f, 170.0f, 0.0f };
+    HuVecF pos;
+    HuVecF rocketPos;
+    HuVecF smokeScale;
+    HuVecF smokeVel;
+    float rocketScale[3] = { 1.0f, 1.0f, 1.0f };
+    float rocketGrow[3] = { 0.0f, 0.0f, 0.0f };
+    float smokeTp;
+    const W01ROCKETPT *map;
+    W01ROCKETCOM com;
+    char coinStr[8];
+    char coinMes[8];
+    int mapNo;
+    int coinNum;
+    int timerId;
+    int timer;
+    int padNo = GwPlayer[playerNo].padNo;
+    int i;
+    int t;
+
+    if (spotId <= 0 || mbPlayerCoinGet(playerNo) < W01_ROCKET_FEE) {
+        return;
+    }
+    OSReport("[MP4-W01] space rocket offer: player %d at space %d\n", playerNo, masuId);
+    fflush(stdout);
+    mp6_event_post("w01.rocket", playerNo, "offer");
+    mbMoveNumDispSet(playerNo, FALSE);
+    mbPlayerMotIdleSet(playerNo);
+    mbCameraMoveObj(boardMdl, &camRot, &camOfs, 1200.0f, -1.0f, 21);
+    mbCameraMoveWait();
+    mbWinCreateChoice(2, Mp4MessGet(W01_MES_ROCKET, 0), -1, 0);
+    if (GwPlayer[playerNo].comF) {
+        mbComChoiceLeftSet();
+    }
+    mbWinTopWait();
+    if (mbWinTopChoiceGet() != 0) {
+        mbWinCreate(2, Mp4MessGet(W01_MES_ROCKET, 4), -1);
+        mbWinTopWait();
+        goto done;
+    }
+    if (!W01FeeAsk(playerNo, W01_MES_FEE_ROCKET, W01_ROCKET_FEE, W01_MES_ROCKET, 4, TRUE)) {
+        goto done;
+    }
+
+    /* Open the board and step up to it (MP4 SpaceAmidaEvent). */
+    mbObjMotionSet(boardMdl, 0, 0);
+    mbObjMotionSpeedSet(boardMdl, 1.0f);
+    /* board music keeps playing unless W01_MUS_ROCKET is set */
+    mbPlayerMasuMoveTo(playerNo, spotId, TRUE);
+    mbPlayerMotIdleSet(playerNo);
+    while (mbObjMotionTimeGet(boardMdl) < mbObjMotionMaxTimeGet(boardMdl)) {
+        HuPrcVSleep();
+    }
+
+    /* MP4 SpaceAmidaExec: a random map and the three rockets at the bottom. */
+    mbObjPosGet(boardMdl, &rocketBoardPos);
+    mbPlayerPosGet(playerNo, &pos);
+    rocketGroundY = pos.y;
+    mapNo = mbRandMod(3);
+    for (i = 0; i < 3; i++) {
+        mbObjDispSet(mapMdl[i], i == mapNo);
+    }
+    mbObjMotionSet(mapMdl[mapNo], 0, HU3D_MOTATTR_LOOP);
+    for (i = 0; i < 3; i++) {
+        rocketMdl[i] = mapObjMdl[MAPOBJ_SPACEAMIDA_ROCKET1 + i];
+        mbObjPosSet(rocketMdl[i], rocketBoardPos.x + rocketMap[0][i][0].pos.x,
+            rocketBoardPos.y + rocketMap[0][i][0].pos.y + 12.0f, rocketBoardPos.z + 30.0f);
+        mbObjScaleSet(rocketMdl[i], 1.0f, 1.0f, 1.0f);
+        mbObjRotSet(rocketMdl[i], 0.0f, 0.0f, 0.0f);
+        mbObjDispSet(rocketMdl[i], TRUE);
+    }
+    rocketSel = 1;
+    rocketFlameSize = 0.0f;
+    mbObjPosGet(rocketMdl[rocketSel], &rocketPos);
+    RocketPlayerTurn(playerNo, &rocketPos, 0.0f);
+    RocketComInit(&com, playerNo, mapNo);
+    smokeMdl = mbObjCreate(MP4_DATANUM(MP4_DIR_W01, 19), NULL, FALSE);
+    mbObjDispSet(smokeMdl, FALSE);
+    effMdl = mbObjCreate(MP4_DATANUM(MP4_DIR_W01, 17), NULL, FALSE);
+    mbObjDispSet(effMdl, FALSE);
+    for (i = 0; i < 20; i++) {
+        coinMdl[i] = mbObjCreate(MP4_DATANUM(7 /* board.bin */, 9), NULL, FALSE);
+        mbObjDispSet(coinMdl[i], FALSE);
+    }
+    flameAnim = HuSprAnimRead(HuDataReadNum(MP4_DATANUM(MP4_DIR_W01, 20), HU_MEMNUM_OVL));
+    if (flameAnim != NULL) {
+        flameMdl = Hu3DParticleCreate(flameAnim, 800);
+        Hu3DParticleColSet(flameMdl, 255, 0, 0);
+        Hu3DParticleScaleSet(flameMdl, 5.0f);
+        Hu3DParticleHookSet(flameMdl, RocketFlameHook);
+        Hu3DParticleBlendModeSet(flameMdl, 1);
+        Hu3DModelScaleSet(flameMdl, 10.0f, 10.0f, 10.0f);
+    }
+
+    /* Pick a rocket: 5 seconds (MP4 SpaceAmidaGameUpdate). */
+    W01MusPlay(1, W01_MUS_ROCKET);
+    timer = 5 * 60;
+    timerId = GameMesTimerCreate(5);
+    rocketGrow[rocketSel] = 0.08f;
+    for (;;) {
+        u16 stk;
+        u16 btn;
+        BOOL goF;
+
+        if (GwPlayer[playerNo].comF) {
+            RocketComInput(&com, &stk, &btn);
+        } else {
+            stk = HuPadDStkRep[padNo];
+            btn = HuPadBtnDown[padNo];
+        }
+        if ((stk & PAD_BUTTON_LEFT) && rocketSel != 0) {
+            rocketGrow[rocketSel] = -0.08f;
+            rocketSel--;
+            rocketGrow[rocketSel] = 0.08f;
+            mbAudFXPlay(MSM_SE_CMN_01);
+        }
+        if ((stk & PAD_BUTTON_RIGHT) && rocketSel != 2) {
+            rocketGrow[rocketSel] = -0.08f;
+            rocketSel++;
+            rocketGrow[rocketSel] = 0.08f;
+            mbAudFXPlay(MSM_SE_CMN_01);
+        }
+        /* The selected rocket pulses between 1.0 and 1.5; the others shrink back to 1.0. */
+        for (i = 0; i < 3; i++) {
+            rocketScale[i] += rocketGrow[i];
+            if (rocketScale[i] >= 1.5f) {
+                rocketScale[i] = 1.5f;
+                rocketGrow[i] = -0.08f;
+            } else if (rocketScale[i] <= 1.0f) {
+                rocketScale[i] = 1.0f;
+                rocketGrow[i] = (i == rocketSel) ? 0.08f : 0.0f;
+            }
+            mbObjScaleSet(rocketMdl[i], rocketScale[i], rocketScale[i], 1.0f);
+        }
+        mbObjPosGet(rocketMdl[rocketSel], &rocketPos);
+        RocketPlayerTurn(playerNo, &rocketPos, 0.0f);
+        timer--;
+        if (timer >= 0) {
+            GameMesTimerValueSet(timerId, (timer + 59) / 60);
+        }
+        goF = (timer < 0) || (btn & PAD_BUTTON_A);
+        HuPrcVSleep();
+        if (goF) {
+            break;
+        }
+    }
+    GameMesTimerEnd(timerId);
+    OSReport("[MP4-W01] space rocket: player %d picks rocket %d (map %d)\n", playerNo, rocketSel, mapNo);
+    for (i = 0; i < 3; i++) {
+        rocketGrow[i] = 0.0f;
+    }
+    while (rocketScale[rocketSel] > 1.0f) {
+        for (i = 0; i < 3; i++) {
+            rocketScale[i] = rocketScale[i] > 1.08f ? rocketScale[i] - 0.08f : 1.0f;
+            mbObjScaleSet(rocketMdl[i], rocketScale[i], rocketScale[i], 1.0f);
+        }
+        HuPrcVSleep();
+    }
+
+    /* Jump onto it: 30 frames (MP4 SpaceAmidaRocketJump). */
+    {
+        HuVecF start;
+        HuVecF step;
+
+        mbPlayerPosGet(playerNo, &start);
+        mbObjPosGet(rocketMdl[rocketSel], &rocketPos);
+        step.x = (rocketPos.x - start.x) / 30.0f;
+        step.z = (rocketPos.z - start.z) / 30.0f;
+        mbPlayerMotionShiftSet(playerNo, 4, 0.0f, 5.0f, 0);
+        pos = start;
+        for (t = 1; t <= 30; t++) {
+            pos.x += step.x;
+            pos.z += step.z;
+            pos.y = rocketGroundY + 80.0f * mbSinDeg(6.0f * t);
+            if (t == 30) {
+                pos.y = rocketPos.y + 5.0f;
+            }
+            mbPlayerPosSetV(playerNo, &pos);
+            HuPrcVSleep();
+        }
+        mbPlayerMotionShiftSet(playerNo, 5, 0.0f, 5.0f, 0);
+    }
+    /* Turn to face the camera (MP4 SpaceAmidaRocketKemuriExec). */
+    mbPlayerPosGet(playerNo, &pos);
+    {
+        HuVecF front = pos;
+
+        front.z += 100.0f;
+        for (t = 0; t < 40 && !RocketPlayerTurn(playerNo, &front, 10.0f); t++) {
+            HuPrcVSleep();
+        }
+    }
+    mbPlayerMotIdleSet(playerNo);
+
+    /* Ignition: smoke billows for 90 frames while the rocket shakes (MP4 RocketObjUpdate case 3). */
+    map = rocketMap[mapNo][rocketSel];
+    mbObjDispSet(smokeMdl, TRUE);
+    mbObjPosSetV(smokeMdl, &pos);
+    smokeScale.x = smokeScale.y = smokeScale.z = 1.4f;
+    smokeVel.x = 0.056f;
+    smokeVel.y = 0.08088889f;
+    smokeVel.z = 0.056f;
+    smokeTp = 1.0f;
+    {
+        float shake = 1.0f;
+
+        for (t = 0; t < 90; t++) {
+            mbObjPosGet(rocketMdl[rocketSel], &rocketPos);
+            rocketPos.x = rocketBoardPos.x + map[0].pos.x + shake;
+            shake = -shake;
+            mbObjPosSetV(rocketMdl[rocketSel], &rocketPos);
+            rocketPos.y += 5.0f;
+            mbPlayerPosSetV(playerNo, &rocketPos);
+            rocketFlameSize = rocketFlameSize + 0.022222223f > 1.0f ? 1.0f : rocketFlameSize + 0.022222223f;
+            smokeTp = smokeTp > 0.011111111f ? smokeTp - 0.011111111f : 0.0f;
+            Hu3DModelTPLvlSet(mbObjModelIDGet(smokeMdl), smokeTp);
+            PSVECAdd(&smokeScale, &smokeVel, &smokeScale);
+            if (smokeScale.y >= 4.0f) {
+                smokeScale.y = 4.0f;
+                smokeVel.y = -0.1f;
+            }
+            if (smokeScale.y < 1.0f) {
+                smokeScale.y = 1.0f;
+            }
+            mbObjScaleSetV(smokeMdl, &smokeScale);
+            HuPrcVSleep();
+        }
+    }
+    mbObjDispSet(smokeMdl, FALSE);
+
+    /* Lift-off up the ladder (MP4 RocketObjUpdate cases 4-5). */
+    {
+        float len = 12.0f;
+        float maxSpeed = (RocketMapLenGet(map) - len) / 90.0f;
+        float speed = maxSpeed / 20.0f;
+        int cursor = 0;
+        BOOL endF = FALSE;
+        HuVecF rot = { 0.0f, 0.0f, 0.0f };
+
+        for (t = 0; t < 600 && !endF; t++) {
+            HuVecF dir;
+
+            len += speed;
+            speed *= 1.04f;
+            if (speed > maxSpeed) {
+                speed = maxSpeed;
+            }
+            while (len >= map[cursor].len) {
+                len -= map[cursor].len;
+                cursor++;
+                if (map[cursor].len == 0.0f) {
+                    len = 0.0f;
+                    endF = TRUE;
+                    break;
+                }
+            }
+            if (!endF) {
+                PSVECSubtract(&map[cursor + 1].pos, &map[cursor].pos, &dir);
+                PSVECNormalize(&dir, &dir);
+                rocketPos.x = rocketBoardPos.x + dir.x * len + map[cursor].pos.x;
+                rocketPos.y = rocketBoardPos.y + dir.y * len + map[cursor].pos.y;
+            } else {
+                rocketPos.x = rocketBoardPos.x + map[cursor].pos.x;
+                rocketPos.y = rocketBoardPos.y + map[cursor].pos.y;
+            }
+            rocketPos.z = rocketBoardPos.z + 30.0f;
+            mbObjPosSetV(rocketMdl[rocketSel], &rocketPos);
+            mbObjRotSetV(rocketMdl[rocketSel], &rot);
+            pos = rocketPos;
+            pos.y += 5.0f;
+            mbPlayerPosSetV(playerNo, &pos);
+            HuPrcVSleep();
+        }
+    }
+    /* Which column it topped out in. */
+    {
+        float dx = rocketPos.x - rocketBoardPos.x;
+        int target = dx < -25.0f ? 0 : (dx > 25.0f ? 2 : 1);
+
+        coinNum = (target == 0) ? 5 : (target == 2 ? 10 : 20);
+        omVibrate(playerNo, 12, 6, 6);
+        mbObjDispSet(effMdl, TRUE);
+        mbObjMotionSet(effMdl, 0, HU3D_MOTATTR_LOOP);
+        mbObjPosSet(effMdl, rocketBoardPos.x + rocketEffPos[target].x,
+            rocketBoardPos.y + rocketEffPos[target].y, rocketBoardPos.z + rocketEffPos[target].z);
+        OSReport("[MP4-W01] space rocket: player %d lands on %d coins\n", playerNo, coinNum);
+        fflush(stdout);
+        mp6_event_post("w01.rocket", coinNum, "coins");
+    }
+    for (t = 0; t < 30; t++) {
+        rocketFlameSize = rocketFlameSize > 0.05f ? rocketFlameSize - 0.05f : 0.0f;
+        HuPrcVSleep();
+    }
+    rocketFlameSize = 0.0f;
+    W01MusFadeOut(1);
+
+    /* "Congratulations! You got N coins!" (MP4 SpaceAmidaCoinWin) */
+    sprintf(coinStr, "%d", coinNum);
+    Mp4TextEncode(coinMes, coinStr);
+    mbWinCreate(2, Mp4MessGet(W01_MES_ROCKET, 6), -1);
+    mbWinTopInsertMesSet((u32)(uintptr_t)coinMes, 0);
+    mbWinTopWait();
+
+    /* Jump down (MP4 SpaceAmidaJumpDown). */
+    mbPlayerMotionShiftSet(playerNo, 4, 0.0f, 10.0f, 0);
+    for (t = 0; t < 120; t++) {
+        mbPlayerPosGet(playerNo, &pos);
+        pos.y += 10.0f - 0.029166667f * t * t;
+        pos.z += 3.0f;
+        if (pos.y <= rocketGroundY) {
+            pos.y = rocketGroundY;
+            mbPlayerPosSetV(playerNo, &pos);
+            break;
+        }
+        mbPlayerPosSetV(playerNo, &pos);
+        HuPrcVSleep();
+    }
+    mbPlayerMotIdleSet(playerNo);
+
+    /* Coin rain (MP4 SpaceAmidaCoinRainMain). */
+    {
+        HuVecF coinPos[20];
+        float coinRotY[20];
+        float velY = -1.0f;
+        int got = 0;
+
+        mbPlayerPosGet(playerNo, &pos);
+        for (i = 0; i < coinNum; i++) {
+            coinPos[i] = pos;
+            coinPos[i].y += 600.0f + i * 120;
+            coinPos[i].x += -25.0f + 50.0f * mbParticleRandF();
+            coinPos[i].z += -25.0f + 50.0f * mbParticleRandF();
+            coinRotY[i] = 360.0f * mbParticleRandF();
+            mbObjDispSet(coinMdl[i], TRUE);
+            mbObjPosSetV(coinMdl[i], &coinPos[i]);
+        }
+        for (t = 0; t < 60 * 20 && got < coinNum; t++) {
+            for (i = got; i < coinNum; i++) {
+                coinPos[i].y += velY;
+                coinRotY[i] += 45.0f;
+                if (coinRotY[i] >= 360.0f) {
+                    coinRotY[i] -= 360.0f;
+                }
+                mbObjPosSetV(coinMdl[i], &coinPos[i]);
+                mbObjRotSet(coinMdl[i], 0.0f, coinRotY[i], 0.0f);
+            }
+            /* Coins are caught in order (each starts 120 above the last). */
+            while (got < coinNum && coinPos[got].y <= pos.y + 80.0f) {
+                mbObjDispSet(coinMdl[got], FALSE);
+                mbPlayerCoinAdd(playerNo, 1);
+                mbAudFXPlay(MSM_SE_CMN_08);
+                omVibrate(playerNo, 12, 6, 6);
+                got++;
+            }
+            velY *= 1.05f;
+            if (velY < -20.0f) {
+                velY = -20.0f;
+            }
+            HuPrcVSleep();
+        }
+    }
+    mbPlayerMotionShiftSet(playerNo, 12, 0.0f, 8.0f, 0);
+    for (t = 0; t < 120 && !mbPlayerMotionEndCheck(playerNo); t++) {
+        HuPrcVSleep();
+    }
+    mbPlayerMotIdleSet(playerNo);
+    mbWinCreate(2, Mp4MessGet(W01_MES_ROCKET, 7), -1);
+    mbWinTopWait();
+
+    /* Close the board (MP4 SpaceAmidaStop/Kill): the open motion plays backwards. */
+    /* The particle model owns its animation: killing both is a double free (MP4 SpaceAmidaEffKill
+     * kills only the model too). */
+    if (flameMdl != HU3D_MODELID_NONE) {
+        Hu3DModelKill(flameMdl);
+    } else if (flameAnim != NULL) {
+        HuSprAnimKill(flameAnim);
+    }
+    mbObjKill(smokeMdl);
+    mbObjKill(effMdl);
+    for (i = 0; i < 20; i++) {
+        mbObjKill(coinMdl[i]);
+    }
+    for (i = 0; i < 3; i++) {
+        mbObjDispSet(mapMdl[i], FALSE);
+        mbObjDispSet(rocketMdl[i], FALSE);
+    }
+    mbObjMotionSpeedSet(boardMdl, -1.0f);
+    mbPlayerMasuMoveTo(playerNo, masuId, TRUE);
+    mbPlayerMotIdleSet(playerNo);
+    for (t = 0; t < 300 && mbObjMotionTimeGet(boardMdl) > 0.0f; t++) {
+        HuPrcVSleep();
+    }
+    mbObjMotionSpeedSet(boardMdl, 0.0f);
+    mbObjMotionTimeSet(boardMdl, 0.0f);
+    W01MusResume(W01_MUS_ROCKET);
+done:
+    mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_WALK);
+    mbCameraMoveWait();
+    mbMoveNumDispSet(playerNo, TRUE);
+}
+
+/* ---- Merry-Go-Round (MP4 w01 RoundItemEvent + mg_item.c) ----
+ * Walking past the merry-go-round offers the game for 10 coins. The player hops onto the nearest
+ * horse; the horses and the prize ring above them spin up, and within 5 seconds A stops the
+ * horses. The ring slows to a halt and the prize panel above the player's horse wins. MP4 gave
+ * one of 4 random items; here the 4 prizes are orbs from the board's orb-space list, shown as
+ * orb models floating over the panels (the panels show MP4's mystery-bag art). */
+
+#define W01_MERRYGO_PRIZES 4
+#define W01_MERRYGO_BAG_ART 13 /* item01 texture bank in w01 file 28: MP4's Item Bag */
+
+static char *merryGoUmaHook[4] = { "uma1", "uma2", "uma3", "uma4" };
+static HuVecF merryGoPos;
+static s16 merryGoPanel[W01_MERRYGO_PRIZES];
+static HU3D_ANIMID merryGoPanelAnim[W01_MERRYGO_PRIZES];
+static int merryGoOrbMdl[W01_MERRYGO_PRIZES];
+static float merryGoOrbRise[W01_MERRYGO_PRIZES];
+static int merryGoBob;
+
+static float MerryGoBorderAngle(void)
+{
+    s16 border = mapObjMdl[MAPOBJ_ROUNDITEM_BORDER];
+
+    return 360.0f - 360.0f * (mbObjMotionTimeGet(border) / mbObjMotionMaxTimeGet(border));
+}
+
+/* Prize panels and orbs follow the ring (MP4 RoundItemItemUpdate / ItemGetCreate). */
+static void MerryGoPrizeUpdate(void)
+{
+    s16 border = mapObjMdl[MAPOBJ_ROUNDITEM_BORDER];
+    float ringT = mbObjMotionTimeGet(border) / mbObjMotionMaxTimeGet(border);
+    float borderAngle = MerryGoBorderAngle();
+    int i;
+
+    merryGoBob = (merryGoBob + 4) % 360;
+    for (i = 0; i < W01_MERRYGO_PRIZES; i++) {
+        float rotY = 90.0f - 90.0f * i + 360.0f * ringT;
+        float angle = 45.0f + borderAngle + 90.0f * i;
+
+        while (rotY >= 360.0f) {
+            rotY -= 360.0f;
+        }
+        while (rotY < 0.0f) {
+            rotY += 360.0f;
+        }
+        mbObjRotSet(merryGoPanel[i], 0.0f, rotY, 0.0f);
+        if (merryGoOrbMdl[i] >= 0) {
+            mbObjPosSet(merryGoOrbMdl[i], merryGoPos.x - 100.0f * mbSinDeg(angle + 90.0f),
+                merryGoPos.y + 66.0f + 70.0f + merryGoOrbRise[i] + 6.0f * mbSinDeg((float)merryGoBob),
+                merryGoPos.z - 100.0f * mbSinDeg(angle));
+        }
+    }
+}
+
+/* MP4 RoundItemUmaRotYGet */
+static float MerryGoUmaRotY(int umaNo)
+{
+    s16 uma = mapObjMdl[MAPOBJ_ROUNDITEM_UMA];
+    float maxTime = mbObjMotionMaxTimeGet(uma);
+    float time = mbObjMotionTimeGet(uma) - (maxTime / 4) * umaNo;
+    float rotY;
+
+    if (time < 0.0f) {
+        time += maxTime;
+    }
+    rotY = 180.0f - 360.0f * (time / maxTime);
+    while (rotY >= 360.0f) {
+        rotY -= 360.0f;
+    }
+    while (rotY < 0.0f) {
+        rotY += 360.0f;
+    }
+    return rotY;
+}
+
+/* MP4 RoundItemUmaPlayerSet: the rider sits on the horse's hook. */
+static void MerryGoRide(int playerNo, int umaNo)
+{
+    HuVecF pos;
+
+    Hu3DModelObjPosGet(mbObjModelIDGet(mapObjMdl[MAPOBJ_ROUNDITEM_UMA]), merryGoUmaHook[umaNo], &pos);
+    mbPlayerPosSetV(playerNo, &pos);
+    mbPlayerRotSet(playerNo, 0.0f, MerryGoUmaRotY(umaNo), 0.0f);
+}
+
+/* MP4 RoundItemItemGet: the prize panel over horse umaNo. */
+static int MerryGoPrizeGet(int umaNo)
+{
+    s16 uma = mapObjMdl[MAPOBJ_ROUNDITEM_UMA];
+    float maxTime = mbObjMotionMaxTimeGet(uma);
+    float time = mbObjMotionTimeGet(uma) - (maxTime / 4) * umaNo;
+    float angle;
+
+    if (time < 0.0f) {
+        time += maxTime;
+    }
+    angle = 360.0f * (time / maxTime) - MerryGoBorderAngle();
+    while (angle < 0.0f) {
+        angle += 360.0f;
+    }
+    while (angle >= 360.0f) {
+        angle -= 360.0f;
+    }
+    return ((int)(angle / 90.0f)) & 3;
+}
+
+/* 30-frame hop from the player's position to dest. */
+static void MerryGoHop(int playerNo, const HuVecF *dest, float height)
+{
+    HuVecF start;
+    HuVecF pos;
+    int t;
+
+    mbPlayerPosGet(playerNo, &start);
+    mbPlayerMotionShiftSet(playerNo, 4, 0.0f, 5.0f, 0);
+    for (t = 1; t <= 30; t++) {
+        float w = t / 30.0f;
+
+        pos.x = start.x + (dest->x - start.x) * w;
+        pos.y = start.y + (dest->y - start.y) * w + height * mbSinDeg(180.0f * w);
+        pos.z = start.z + (dest->z - start.z) * w;
+        mbPlayerPosSetV(playerNo, &pos);
+        MerryGoPrizeUpdate();
+        HuPrcVSleep();
+    }
+    mbPlayerPosSetV(playerNo, dest);
+}
+
+static void MerryGoExec(int playerNo, s16 masuId)
+{
+    s16 uma = mapObjMdl[MAPOBJ_ROUNDITEM_UMA];
+    s16 border = mapObjMdl[MAPOBJ_ROUNDITEM_BORDER];
+    s16 itemUp = mapObjMdl[MAPOBJ_ROUNDITEM_ITEM_UP];
+    s16 light = mapObjMdl[MAPOBJ_ROUNDITEM_ITEM_LIGHT];
+    s16 spotId = W01StandSpotGet(masuId);
+    int capsule[W01_MERRYGO_PRIZES];
+    ANIMDATA *panelArt = NULL;
+    HuVecF camRot = { -45.0f, 0.0f, 0.0f };
+    HuVecF camOfs = { 150.0f, 0.0f, 0.0f };
+    HuVecF spotPos;
+    HuVecF pos;
+    float umaSpeed;
+    float borderSpeed;
+    BOOL comWantsF;
+    int umaNo = 0;
+    int prize;
+    int timerId;
+    int timer;
+    int startId;
+    int comDelay;
+    int padNo = GwPlayer[playerNo].padNo;
+    int i;
+    int t;
+
+    if (spotId <= 0 || mbPlayerCoinGet(playerNo) < W01_MERRYGO_FEE) {
+        return;
+    }
+    OSReport("[MP4-W01] merry-go-round offer: player %d at space %d\n", playerNo, masuId);
+    fflush(stdout);
+    mp6_event_post("w01.merrygo", playerNo, "offer");
+    mbMoveNumDispSet(playerNo, FALSE);
+    mbPlayerMotIdleSet(playerNo);
+    mbCameraMoveObj(mapObjMdl[MAPOBJ_HOST3], &camRot, &camOfs, 1880.0f, -1.0f, 21);
+    mbCameraMoveWait();
+    /* A computer plays when it can spare the coins and has room for an orb. */
+    comWantsF = mbPlayerCoinGet(playerNo) >= W01_MERRYGO_FEE + 5
+        && mbPlayerCapsuleNumGet(playerNo) < mbPlayerCapsuleMaxGet();
+    if (getenv("MP4_W01_TEST_EVENTS") != NULL) { /* test lever: computers always play */
+        comWantsF = TRUE;
+    }
+    mbWinCreateChoice(2, Mp4MessGet(W01_MES_MERRYGO, 0), -1, 0);
+    if (GwPlayer[playerNo].comF) {
+        if (comWantsF) {
+            mbComChoiceLeftSet();
+        } else {
+            mbComChoiceRightSet();
+        }
+    }
+    mbWinTopWait();
+    if (mbWinTopChoiceGet() != 0) {
+        mbWinCreate(2, Mp4MessGet(W01_MES_MERRYGO, 4), -1);
+        mbWinTopWait();
+        goto done;
+    }
+    if (!W01FeeAsk(playerNo, W01_MES_FEE_MERRYGO, W01_MERRYGO_FEE, W01_MES_MERRYGO, 4, comWantsF)) {
+        goto done;
+    }
+
+    /* Four different orbs (MP4 RoundItemMain's item draw). */
+    for (i = 0; i < W01_MERRYGO_PRIZES; i++) {
+        int tries;
+
+        capsule[i] = mbCapMasuNextGet(playerNo);
+        for (tries = 0; tries < 40; tries++) {
+            int j;
+
+            for (j = 0; j < i && capsule[j] != capsule[i]; j++) {
+            }
+            if (j == i) {
+                break;
+            }
+            capsule[i] = mbCapMasuNextGet(playerNo);
+        }
+    }
+    OSReport("[MP4-W01] merry-go-round prizes: orbs %d %d %d %d\n", capsule[0], capsule[1], capsule[2],
+        capsule[3]);
+
+    /* Prize panels (MP4 RoundItemInit). */
+    mbObjPosGet(mapObjMdl[MAPOBJ_ROUNDITEM], &merryGoPos);
+    panelArt = HuSprAnimRead(HuDataReadNum(MP4_DATANUM(MP4_DIR_W01, 28), HU_MEMNUM_OVL));
+    for (i = 0; i < W01_MERRYGO_PRIZES; i++) {
+        merryGoPanel[i] = (i == 0) ? mapObjMdl[MAPOBJ_ROUNDITEM_ITEM]
+                                   : mbObjCreate(MP4_DATANUM(MP4_DIR_W01, 24), NULL, FALSE);
+        mbObjDispSet(merryGoPanel[i], TRUE);
+        mbObjPosSet(merryGoPanel[i], merryGoPos.x, merryGoPos.y + 66.0f, merryGoPos.z);
+        merryGoPanelAnim[i] = -1;
+        if (panelArt != NULL) {
+            merryGoPanelAnim[i] = Hu3DAnimCreate(panelArt, mbObjModelIDGet(merryGoPanel[i]), "item01");
+            Hu3DAnimAttrSet(merryGoPanelAnim[i], 1);
+            Hu3DAnmNoSet(merryGoPanelAnim[i], W01_MERRYGO_BAG_ART);
+        }
+        merryGoOrbMdl[i] = mbCapObjCreate(capsule[i], FALSE);
+        merryGoOrbRise[i] = 0.0f;
+        /* As board/capselect.c shows its orb models: camera 1, layer 4, looping motion. */
+        mbObjAttrSet(merryGoOrbMdl[i], HU3D_MOTATTR_LOOP);
+        mbObjCameraSet(merryGoOrbMdl[i], HU3D_CAM1);
+        mbObjLayerSet(merryGoOrbMdl[i], 4);
+        mbObjDispSet(merryGoOrbMdl[i], TRUE);
+        mbObjScaleSet(merryGoOrbMdl[i], 0.6f, 0.6f, 0.6f);
+    }
+    merryGoBob = 0;
+    MerryGoPrizeUpdate();
+    mbObjAttrReset(itemUp, HU3D_MOTATTR_REV);
+    mbObjMotionSet(itemUp, 0, 0);
+    mbObjMotionSpeedSet(itemUp, 1.0f);
+
+    /* Step up and watch the ring (MP4 RoundItemMain). */
+    mbPlayerMasuMoveTo(playerNo, spotId, TRUE);
+    mbPlayerMotIdleSet(playerNo);
+    mbPlayerPosGet(playerNo, &spotPos);
+    camRot.x = -45.0f;
+    camOfs.x = 0.0f;
+    mbCameraMoveObj(itemUp, &camRot, &camOfs, 1200.0f, -1.0f, 21);
+    mbCameraMoveWait();
+    /* board music keeps playing unless W01_MUS_MERRYGO is set */
+
+    /* The horses coast to a stop at a quarter turn (MP4 RoundItemUmaStop). */
+    umaSpeed = 1.0f;
+    {
+        int stopTimer = -1;
+
+        for (t = 0; t < 60 * 30; t++) {
+            float maxTime = mbObjMotionMaxTimeGet(uma);
+            float time = mbObjMotionTimeGet(uma);
+
+            if (time >= maxTime) {
+                time -= maxTime;
+            }
+            if (stopTimer < 0 && fmodf(time, maxTime / 4) >= maxTime / 4 - 30.0f) {
+                stopTimer = 90;
+            }
+            if (stopTimer >= 0) {
+                umaSpeed *= 0.97f;
+                if (stopTimer-- == 0) {
+                    break;
+                }
+            }
+            mbObjMotionSpeedSet(uma, umaSpeed);
+            MerryGoPrizeUpdate();
+            HuPrcVSleep();
+        }
+    }
+    umaSpeed = 0.0f;
+    mbObjMotionSpeedSet(uma, 0.0f);
+
+    /* Hop onto the nearest horse (MP4 RoundItemPlayerJump). */
+    {
+        float best = 1e12f;
+
+        mbPlayerPosGet(playerNo, &pos);
+        for (i = 0; i < 4; i++) {
+            HuVecF hook;
+            float d;
+
+            Hu3DModelObjPosGet(mbObjModelIDGet(uma), merryGoUmaHook[i], &hook);
+            d = PSVECSquareDistance(&hook, &pos);
+            if (d < best) {
+                best = d;
+                umaNo = i;
+            }
+        }
+        Hu3DModelObjPosGet(mbObjModelIDGet(uma), merryGoUmaHook[umaNo], &pos);
+        MerryGoHop(playerNo, &pos, 60.0f);
+        mbPlayerMotIdleSet(playerNo);
+        MerryGoRide(playerNo, umaNo);
+    }
+
+    /* "Start!" while everything spins up (MP4 RoundItemStartWait). */
+    umaSpeed = 0.05f;
+    borderSpeed = 0.05f;
+    mbObjAttrReset(border, HU3D_MOTATTR_PAUSE);
+    mbObjAttrSet(border, HU3D_MOTATTR_LOOP);
+    startId = GameMesMgStartCreate();
+    W01MusPlay(1, W01_MUS_MERRYGO);
+    for (t = 0; t < 60 * 5; t++) {
+        umaSpeed = umaSpeed * 1.05f > 2.0f ? 2.0f : umaSpeed * 1.05f;
+        borderSpeed = borderSpeed * 1.05f > 4.0f ? 4.0f : borderSpeed * 1.05f;
+        mbObjMotionSpeedSet(uma, umaSpeed);
+        mbObjMotionSpeedSet(border, borderSpeed);
+        MerryGoRide(playerNo, umaNo);
+        MerryGoPrizeUpdate();
+        HuPrcVSleep();
+        if (t > 30 && !(GameMesStatGet(startId) & GAMEMES_STAT_EXIST)) {
+            break;
+        }
+    }
+    umaSpeed = 2.0f;
+    borderSpeed = 4.0f;
+    mbObjMotionSpeedSet(uma, umaSpeed);
+    mbObjMotionSpeedSet(border, borderSpeed);
+
+    /* Stop the horses within 5 seconds (MP4 RoundItemInputWait). */
+    timer = 5 * 60;
+    timerId = GameMesTimerCreate(5);
+    comDelay = mbRandMod(200) + 10;
+    for (;;) {
+        u16 btn;
+        BOOL stopF;
+
+        MerryGoRide(playerNo, umaNo);
+        MerryGoPrizeUpdate();
+        if (GwPlayer[playerNo].comF) {
+            btn = (comDelay-- <= 0) ? PAD_BUTTON_A : 0;
+        } else {
+            btn = HuPadBtnDown[padNo];
+        }
+        timer--;
+        if (timer >= 0) {
+            GameMesTimerValueSet(timerId, (timer + 59) / 60);
+        }
+        stopF = (timer < 0) || (btn & PAD_BUTTON_A);
+        HuPrcVSleep();
+        if (stopF) {
+            break;
+        }
+    }
+    GameMesTimerEnd(timerId);
+    mbObjMotionSpeedSet(uma, 0.0f);
+    MerryGoRide(playerNo, umaNo);
+
+    /* The ring slows to a halt (MP4 RoundItemStop). */
+    {
+        float maxTime = mbObjMotionMaxTimeGet(border);
+        float acc = 0.0f;
+
+        for (t = 0; t < 60 * 30; t++) {
+            acc += borderSpeed;
+            if (acc >= maxTime - 150.0f) {
+                borderSpeed *= 0.9745f;
+                if (borderSpeed < 0.08f) {
+                    borderSpeed = 0.08f;
+                }
+            }
+            mbObjMotionSpeedSet(border, borderSpeed);
+            MerryGoPrizeUpdate();
+            HuPrcVSleep();
+            if (acc >= maxTime) {
+                break;
+            }
+        }
+        mbObjMotionSpeedSet(border, 0.0f);
+    }
+    W01MusFadeOut(1);
+    prize = MerryGoPrizeGet(umaNo);
+    OSReport("[MP4-W01] merry-go-round: player %d on horse %d wins prize %d (orb %d)\n", playerNo,
+        umaNo, prize, capsule[prize]);
+    fflush(stdout);
+    mp6_event_post("w01.merrygo", capsule[prize], "prize");
+
+    /* The winning panel flashes (MP4 RoundItemLightFlicker), then its orb rises. */
+    {
+        HuVecF lightRot;
+
+        mbObjRotGet(merryGoPanel[prize], &lightRot);
+        mbObjPosSet(light, merryGoPos.x, merryGoPos.y + 66.0f + 1.0f, merryGoPos.z);
+        mbObjRotSet(light, lightRot.x, lightRot.y + 1.0f, lightRot.z);
+        for (t = 60; t > 0; t--) {
+            mbObjDispSet(light, ((t / 4) & 1) == 0);
+            MerryGoPrizeUpdate();
+            HuPrcVSleep();
+        }
+        mbObjDispSet(light, FALSE);
+    }
+    for (t = 0; t < 40; t++) {
+        float s = 0.6f + 0.4f * (t / 40.0f);
+
+        merryGoOrbRise[prize] += 2.0f;
+        mbObjScaleSet(merryGoOrbMdl[prize], s, s, s);
+        MerryGoPrizeUpdate();
+        HuPrcVSleep();
+    }
+
+    /* Hop off back to the stand (MP4 RoundItemUmaJump) and collect the orb. */
+    MerryGoHop(playerNo, &spotPos, 80.0f);
+    mbPlayerMotIdleSet(playerNo);
+    for (i = 0; i < W01_MERRYGO_PRIZES; i++) {
+        mbCapObjKill(merryGoOrbMdl[i]);
+        merryGoOrbMdl[i] = -1;
+    }
+    mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_ZOOMIN);
+    mbCameraMoveWait();
+    mbPlayerRotateStart(playerNo, 0, 15);
+    while (!mbPlayerRotateCheck(playerNo)) {
+        HuPrcVSleep();
+    }
+    Mp4OrbGive(playerNo, capsule[prize]);
+    mbWinCreate(2, Mp4MessGet(W01_MES_MERRYGO, 7), -1);
+    mbWinTopWait();
+
+    /* Put everything back (MP4 RoundItemGameClose / RoundItemClose). */
+    mbObjMotionSpeedSet(uma, 1.0f);
+    mbObjAttrSet(itemUp, HU3D_MOTATTR_REV);
+    mbObjMotionSet(itemUp, 0, HU3D_MOTATTR_REV);
+    mbObjMotionSpeedSet(itemUp, 1.0f);
+    for (i = 0; i < W01_MERRYGO_PRIZES; i++) {
+        if (merryGoPanelAnim[i] >= 0) {
+            Hu3DAnimKill(merryGoPanelAnim[i]);
+        }
+        if (i == 0) {
+            mbObjDispSet(merryGoPanel[i], FALSE);
+        } else {
+            mbObjKill(merryGoPanel[i]);
+        }
+    }
+    if (panelArt != NULL) {
+        HuSprAnimKill(panelArt);
+    }
+    mbPlayerMasuMoveTo(playerNo, masuId, TRUE);
+    mbPlayerMotIdleSet(playerNo);
+    for (t = 0; t < 300 && !mbObjMotionEndCheck(itemUp); t++) {
+        HuPrcVSleep();
+    }
+    mbObjMotionSpeedSet(itemUp, 0.0f);
+    mbObjAttrReset(itemUp, HU3D_MOTATTR_REV);
+    W01MusResume(W01_MUS_MERRYGO);
+done:
+    mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_WALK);
+    mbCameraMoveWait();
+    mbMoveNumDispSet(playerNo, TRUE);
 }
 
 /* ---- Roller coaster (MP4 w01 Coaster*) ----
@@ -1075,7 +2282,7 @@ static s16 CoasterStationExec(int playerNo, s16 stationId)
         }
     }
     mbPlayerMotIdleSet(playerNo);
-    mbWinCreateChoice(2, W01Mes(W01_MES_COASTER_ASK), -1, 0);
+    mbWinCreateChoice(2, Mp4MessGet(W01_MES_COASTER, 0), -1, 0);
     if (GwPlayer[playerNo].comF) {
         if (CoasterComWantsRide(playerNo)) {
             mbComChoiceLeftSet();
@@ -1087,22 +2294,31 @@ static s16 CoasterStationExec(int playerNo, s16 stationId)
     if (mbWinTopChoiceGet() != 0) {
         return 0;
     }
+    mbWinCreate(2, Mp4MessGet(W01_MES_COASTER, 6), -1);
+    mbWinTopWait();
     if (spotId > 0) {
         mbPlayerMasuMoveTo(playerNo, spotId, TRUE);
         mbPlayerMotIdleSet(playerNo);
     }
-    mbWinCreateChoice(2, W01Mes(W01_MES_COASTER_PAY), -1, 0);
-    if (GwPlayer[playerNo].comF) {
-        if (mbPlayerCoinGet(playerNo) >= 5) {
-            mbComChoiceLeftSet();
-        } else {
-            mbComChoiceRightSet();
+    /* Ride (5 coins) / Don't Ride / View Map */
+    for (;;) {
+        mbWinCreateChoice(2, Mp4MessGet(W01_MES_COASTER, 1), -1, 0);
+        if (GwPlayer[playerNo].comF) {
+            if (mbPlayerCoinGet(playerNo) >= 5) {
+                mbComChoiceUpSet();
+            } else {
+                mbComChoiceDownSet();
+            }
         }
+        mbWinTopWait();
+        i = mbWinTopChoiceGet();
+        if (i != 2) {
+            break;
+        }
+        mbev_Scroll(playerNo, TRUE);
     }
-    mbWinTopWait();
-    i = mbWinTopChoiceGet();
     if (i != 0 || mbPlayerCoinGet(playerNo) < 5) {
-        mbWinCreate(2, W01Mes(i != 0 ? W01_MES_COASTER_BYE : W01_MES_COASTER_NOCOINS), -1);
+        mbWinCreate(2, Mp4MessGet(W01_MES_COASTER, i != 0 ? 3 : 4), -1);
         mbWinTopWait();
         if (spotId > 0) {
             mbPlayerMasuMoveTo(playerNo, stationId, TRUE);
@@ -1110,14 +2326,75 @@ static s16 CoasterStationExec(int playerNo, s16 stationId)
         }
         return 0;
     }
-    for (i = 0; i < 5; i++) {
-        mbPlayerCoinAdd(playerNo, -1);
-        HuPrcSleep(6);
-    }
-    mbWinCreate(2, W01Mes(W01_MES_COASTER_THANKS), -1);
+    W01CoinsPay(playerNo, 5);
+    mbWinCreate(2, Mp4MessGet(W01_MES_COASTER, 2), -1);
     mbWinTopWait();
     endId = CoasterRide(playerNo);
     return endId;
+}
+
+/* ---- Pipes (MP4 board/space.c ExecPipeSpace) ----
+ * Two small pipes (spaces 6 and 15) lead to side routes; the Space Rocket is on the one through
+ * space 15. In MP4 only Mini Mushroom players could use them, popping out of the pipe in an arc
+ * onto the next space. MP6 has no Mini Mushroom, so here everyone may take them with the same
+ * hop: the step out of a pipe space is replaced by the arc. */
+
+#define W01_FLAG_PIPE 0x20000000
+static s16 pipeDest;
+
+/* Test lever MP4_W01_TEST_PIPE: computers take a pipe whenever a branch offers one, otherwise the
+ * branch nearest the Star (MP6's default choice, board/branch.c BranchComChoiceGet). */
+static int W01TestBranchHook(int playerNo, int linkNum, s16 *linkTbl, BOOL debugF)
+{
+    int best = 0;
+    int bestLen = 0x7FFFFFFF;
+    int i;
+
+    (void)playerNo;
+    (void)debugF;
+    for (i = 0; i < linkNum; i++) {
+        int len;
+
+        if (mbMasuMAttrGet(linkTbl[i]) & W01_FLAG_PIPE) {
+            return i;
+        }
+        len = mbMasuFind_TypeStepGet2(linkTbl[i], 7, TRUE, TRUE);
+        if (len < bestLen) {
+            bestLen = len;
+            best = i;
+        }
+    }
+    return best;
+}
+
+static void PipeHop(int playerNo)
+{
+    HuVecF start;
+    HuVecF dest;
+    HuVecF pos;
+    int t;
+
+    GwPlayer[playerNo].moveF = TRUE;
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    mbPlayerPosGet(playerNo, &start);
+    mbMasuPosGet(pipeDest, &dest);
+    mbPlayerRotYSet(playerNo, HuAtan(dest.x - start.x, dest.z - start.z));
+    mbPlayerMotionShiftSet(playerNo, 4, 0.0f, 5.0f, 0);
+    for (t = 1; t <= 40; t++) {
+        float w = t / 40.0f;
+
+        if (t == 32) {
+            mbPlayerMotionShiftSet(playerNo, 5, 0.0f, 3.0f, 0);
+        }
+        pos.x = start.x + (dest.x - start.x) * w;
+        pos.y = start.y + (dest.y - start.y) * w + 200.0f * mbSinDeg(180.0f * w);
+        pos.z = start.z + (dest.z - start.z) * w;
+        mbPlayerPosSetV(playerNo, &pos);
+        HuPrcVSleep();
+    }
+    mbPlayerPosSetV(playerNo, &dest);
+    mbPlayerColSnapPlayerSet(playerNo, TRUE);
+    OSReport("[MP4-W01] pipe hop: player %d -> space %d\n", playerNo, pipeDest);
 }
 
 /* mbev_MasuMoveStartSet: called with the space about to be entered. */
@@ -1129,6 +2406,9 @@ static int W01MoveStart(int playerNo, s16 nextId)
         cupSide = (attr & W01_FLAG_CUP_CENTER_R) ? 0 : 1;
         cupCenter = nextId;
         mbPlayerMoveHookSet(playerNo, CupRide);
+    } else if (mbMasuMAttrGet(GwPlayer[playerNo].masuId) & W01_FLAG_PIPE) {
+        pipeDest = nextId;
+        mbPlayerMoveHookSet(playerNo, PipeHop);
     }
     return 0;
 }
@@ -1147,6 +2427,15 @@ static int W01MoveEnd(int playerNo, s16 id)
         if (endId > 0) {
             GwPlayer[playerNo].masuId = endId;
         }
+        return 0;
+    }
+    /* The attractions MP4 kept for Mini Mushroom players (MP4 WalkMiniEvent, flags 0x600000). */
+    if (attr & W01_FLAG_ROCKET) {
+        RocketExec(playerNo, id);
+        return 0;
+    }
+    if (attr & W01_FLAG_MERRYGO) {
+        MerryGoExec(playerNo, id);
         return 0;
     }
     if (cupExitPending[playerNo] > 0
@@ -1256,7 +2545,10 @@ static void W01Create(void)
      * centres and coaster stations so its walk events could take over. Here walking enters them and
      * the move hooks take over instead (cup ride, coaster offer); it only skips MP4's non-walkable
      * spaces. */
-    mbBranchMAttrSet(MP4_MASU_NOWALK_MASK);
+    mbBranchMAttrSet(MP4_MASU_NOWALK_MASK & ~W01_FLAG_PIPE); /* pipes are open here: PipeHop */
+    if (getenv("MP4_W01_TEST_PIPE") != NULL) {
+        mbBranchComStarHookSet(W01TestBranchHook);
+    }
 
     bgMdl = mbObjCreate(MP4_DATANUM(MP4_DIR_W01, 1), NULL, FALSE);
     mbObjAttrSet(bgMdl, HU3D_MOTATTR_LOOP);

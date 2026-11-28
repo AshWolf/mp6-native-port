@@ -34,4 +34,13 @@ void Mp4TextEncode(char *out, const char *s);
  * boards' Orb Gift space). Set with mbev_MasuMp4CustomSet. Returns TRUE. */
 int Mp4OrbGiftMasuExec(int playerNo, s16 masuId);
 
+/* Gives playerNo the orb capsuleNo with MP6's "orb received" animation and messages, including
+ * the full-hand discard menu. Runs in the board's process (sleeps). */
+void Mp4OrbGive(int playerNo, int capsuleNo);
+
+/* MP4's own board text: message index of group in the MP4 disc's mess/board_e.dat, as a window
+ * message number (a pointer to a converted copy; MP4_MESSID(dir, n) in MP4 code = group dir+1).
+ * Shows "..." when the file or message is missing. */
+u32 Mp4MessGet(int group, int index);
+
 #endif
