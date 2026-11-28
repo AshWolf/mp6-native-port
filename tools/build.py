@@ -1799,6 +1799,8 @@ HOST_STATE_SECTION_SOURCES = {
     # g_openReal[]'s open-file identity -- which is empty at every capture
     # point in today's build, asserted at capture time in savestate.c.
     "src/dvd/dvd_files.c",
+    # The mod overlay table (host paths of replacement files) -- host-owned.
+    "src/dvd/dvd_overlay.c",
     # MP4: the second (Mario Party 4) disc's FST blob, path table, host
     # handles and resolved root -- host-owned exactly like dvd_files.c's.
     "src/mp4/mp4_dvd.c",
@@ -2050,6 +2052,7 @@ PLATFORM_SOURCES_COMMON = [
                                     # game/saveload.c struct<->saveBuf boundaries
                                     # (see include/mp6_save_endian.h)
     "src/dvd/dvd_files.c",  # real FST + host-file serving, see dll_bridge.c's own header
+    "src/dvd/dvd_overlay.c",  # mod folders over the MP6 disc (MP6_MOD_LIST)
     "src/mp4/mp4_dvd.c",  # MP4: second disc (mp4: paths, MP4_DVD_ENTRY_BASE entries)
     "src/mp4/mp4_probe.c",  # MP4: MP6_TEST_MP4_PROBE data/model probe (no-op unless set)
     "src/hsf/hsf_load_native.c",  # real HSF (3D scene) deserializer

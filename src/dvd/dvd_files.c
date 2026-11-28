@@ -57,6 +57,7 @@
 #include "mp6_boot.h" /* mp6_tick_count: scene prefetch recording window */
 #include "mp4_data.h"      /* MP4: second disc ("mp4:" paths, MP4_DVD_ENTRY_BASE entries) */
 #include "../mp4/mp4_dvd.h" /* MP4: its FST + host files */
+#include "dvd_overlay.h"    /* mod folders over the disc (MP6_MOD_LIST) */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -622,6 +623,24 @@ static void fst_load_once(void)
     }
     g_fstOk = 1;
     printf("[DVD] fst.bin loaded: %u entries from \"%s\"\n", g_fstMaxEntry, g_resolvedFstPath);
+    mp6_dvd_overlay_init(g_entryPaths, g_fstMaxEntry);
+}
+
+/* File entry `entry`'s size: a mod's replacement when one serves it, else
+ * the FST's. */
+static u32 entry_length(u32 entry)
+{
+    u32 length;
+    return mp6_dvd_overlay_get(entry, &length) != NULL ? length : fst_field2(entry);
+}
+
+/* The host file serving file entry `entry`: a mod's replacement, else the
+ * disc's own file. Returns 0 on success, like mp6_path_join_checked. */
+static int entry_host_path(char *out, size_t n, u32 entry)
+{
+    const char *mod = mp6_dvd_overlay_get(entry, NULL);
+    if (mod != NULL) return mp6_path_copy_checked(out, n, mod);
+    return mp6_path_join_checked(out, n, g_resolvedFilesRoot, g_entryPaths[entry]);
 }
 
 /* Case-insensitive, length-bounded match against a NUL-terminated FST
@@ -778,7 +797,7 @@ static Mp6HostFile *disc_file_acquire(const char *relpath, s32 entrynum)
     d = &g_discFiles[entrynum];
     if (d->file == NULL) {
         mp6_resolve_dvd_paths();
-        if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_resolvedFilesRoot, relpath) != 0) {
+        if (entry_host_path(hostPath, sizeof(hostPath), (u32)entrynum) != 0) {
             fprintf(stderr, "[WARN] dvd_files: host path too long for \"%s\"\n", relpath);
             return NULL;
         }
@@ -794,10 +813,10 @@ static Mp6HostFile *disc_file_acquire(const char *relpath, s32 entrynum)
             return NULL;
         }
         size = mp6_host_file_size(file);
-        if (size < 0 || (uint64_t)size != fst_field2((u32)entrynum)) {
+        if (size < 0 || (uint64_t)size != entry_length((u32)entrynum)) {
             fprintf(stderr,
-                    "[WARN] dvd_files: host file size for \"%s\" is %lld, but fst.bin requires %u -- refusing\n",
-                    relpath, (long long)size, (unsigned)fst_field2((u32)entrynum));
+                    "[WARN] dvd_files: host file size for \"%s\" is %lld, but %u was expected -- refusing\n",
+                    relpath, (long long)size, (unsigned)entry_length((u32)entrynum));
             mp6_host_file_close(file);
             return NULL;
         }
@@ -881,16 +900,16 @@ static void prefetch_worker(void *unused)
         item = g_prefetchQueue[g_prefetchHead++ % MP6_PREFETCH_QUEUE];
         mp6_host_mutex_unlock(&g_prefetchLock);
         if (buf == NULL ||
-            mp6_path_join_checked(hostPath, sizeof(hostPath), g_resolvedFilesRoot, g_entryPaths[item.entry]) != 0 ||
+            entry_host_path(hostPath, sizeof(hostPath), (u32)item.entry) != 0 ||
             (file = mp6_host_file_open(hostPath)) == NULL) {
             continue;
         }
         end = (uint64_t)item.offset + item.length;
-        if (end > fst_field2((u32)item.entry)) end = fst_field2((u32)item.entry);
+        if (end > entry_length((u32)item.entry)) end = entry_length((u32)item.entry);
         /* A whole archive goes to decode-ahead too, so the scene's files are
          * decoded off the game thread before the scene asks for them. */
         at = item.offset;
-        if (item.offset == 0 && end == fst_field2((u32)item.entry) && mp6_dvd_is_archive(g_entryPaths[item.entry])) {
+        if (item.offset == 0 && end == entry_length((u32)item.entry) && mp6_dvd_is_archive(g_entryPaths[item.entry])) {
             unsigned char *whole = (unsigned char *)malloc((size_t)end);
             if (whole != NULL && mp6_host_file_read_at(file, whole, (size_t)end, 0) == (int64_t)end) {
                 mp6_decode_ahead_preload(whole, (uint32_t)end, item.entry);
@@ -923,10 +942,10 @@ static void prefetch_range(s32 entry, u32 offset, u32 length)
 {
     char hostPath[MP6_DVD_PATH_CAP];
     if (g_scenePrefetch == 1) {
-        if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_resolvedFilesRoot, g_entryPaths[entry]) == 0) {
+        if (entry_host_path(hostPath, sizeof(hostPath), (u32)entry) == 0) {
             mp6_host_file_prefetch(hostPath, offset, length);
             /* Decoded in idle time once the page has it (cooperative decode-ahead). */
-            if (offset == 0 && length == fst_field2((u32)entry) && mp6_dvd_is_archive(g_entryPaths[entry]))
+            if (offset == 0 && length == entry_length((u32)entry) && mp6_dvd_is_archive(g_entryPaths[entry]))
                 mp6_decode_ahead_want_disc(entry, length);
         }
         return;
@@ -948,7 +967,7 @@ static void prefetch_range(s32 entry, u32 offset, u32 length)
 
 static void scene_prefetch_file(s32 entry)
 {
-    prefetch_range(entry, 0, fst_field2((u32)entry));
+    prefetch_range(entry, 0, entry_length((u32)entry));
 }
 
 static SceneFiles *scene_find(const char *name, int create)
@@ -1034,7 +1053,7 @@ static void scene_record_open(s32 entry)
 {
     int i;
     if (g_sceneRecording.name[0] == '\0') return;
-    if (fst_field2((u32)entry) > MP6_SCENE_FILE_MAX) return;
+    if (entry_length((u32)entry) > MP6_SCENE_FILE_MAX) return;
     for (i = 0; i < g_sceneRecording.count; i++) {
         if (g_sceneRecording.files[i] == entry) return;
     }
@@ -1058,7 +1077,7 @@ int64_t mp6_dvd_read_entry_now(int32_t entry, void *dst, uint32_t length)
     if (MP4_DVD_IS_ENTRY(entry)) return mp4_dvd_read_entry_now(entry, dst, length); /* MP4 */
     fst_load_once();
     if (!g_fstOk || entry <= 0 || (u32)entry >= g_fstMaxEntry || g_entryPaths == NULL || g_entryPaths[entry] == NULL ||
-        mp6_path_join_checked(hostPath, sizeof(hostPath), g_resolvedFilesRoot, g_entryPaths[entry]) != 0) {
+        entry_host_path(hostPath, sizeof(hostPath), (u32)entry) != 0) {
         return -1;
     }
 #ifdef __EMSCRIPTEN__
@@ -1173,7 +1192,7 @@ static BOOL mp6_dvd_open_relpath(const char *relpath, s32 entrynum, DVDFileInfo 
         size = mp4_dvd_entry_length(entrynum);
     } else {
         if (disc_file_acquire(relpath, entrynum) == NULL) return FALSE;
-        size = fst_field2((u32)entrynum); /* the host file's size, checked when it was opened */
+        size = entry_length((u32)entrynum); /* the host file's size, checked when it was opened */
     }
 
     memset(fileInfo, 0, sizeof(*fileInfo));
