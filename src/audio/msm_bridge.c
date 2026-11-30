@@ -150,6 +150,7 @@
  * own statics move. tools/build.py asserts this line exists in every TU listed
  * in HOST_STATE_SECTION_SOURCES -- all four msm_*.c files are. */
 #include "mp6_host_section.h"
+#include "../mp4/mp4_music.h" /* mods: MP4 MusyX songs on stream ids MP4_MUS_STREAM_BASE+n */
 
 
 /* ---- SFX EVENT TIMELINE (MP6_AUDIO_TIMELINE=1) -------------------------
@@ -328,6 +329,24 @@ static void mp6_wav_capture(const int16_t *out, uint32_t frames, int armed)
     }
 
     if (!g_wavPath[0] || g_wavDone || !g_wavAccum || !armed) return;
+    {
+        /* mods: MP6_AUDIO_WAV_DUMP_DELAY=<seconds> skips that much audio after the window
+         * arms, to reach music that starts later (a board theme after its opening). */
+        static int64_t s_skipFrames = -1;
+        if (s_skipFrames < 0) {
+            const char *d = getenv("MP6_AUDIO_WAV_DUMP_DELAY");
+            s_skipFrames = d ? (int64_t)atoi(d) * MP6_MSM_OUT_RATE : 0;
+        }
+        if (s_skipFrames > 0) {
+            if ((int64_t)frames <= s_skipFrames) {
+                s_skipFrames -= frames;
+                return;
+            }
+            out += (uint32_t)s_skipFrames * MP6_MSM_OUT_CHANNELS;
+            frames -= (uint32_t)s_skipFrames;
+            s_skipFrames = 0;
+        }
+    }
 
     room = MP6_WAV_CAP_FRAMES - g_wavAccumFrames;
     take = frames < room ? frames : room;
@@ -1253,6 +1272,7 @@ void mp6_msm_collect_finished(void)
 
 void msmSysRegularProc(void)
 {
+    mp4_music_frame(); /* mods: MP4 music fade bookkeeping */
     mp6_msm_collect_finished();
     mp6_msm_stream_decode_ahead();
     msm_se_pool_fill();
@@ -1475,7 +1495,12 @@ void mp6_msm_render(int16_t *out, uint32_t frames)
         }
     }
     wavArmed = g_wavArmed;
-    mp6_unlock();
+    {
+        int masterVol = g_masterVol;
+        mp6_unlock();
+        /* mods: MP4 MusyX music, outside the mixer lock (it takes MusyX's own). */
+        mp4_music_render_add(out, frames, masterVol);
+    }
 
     mp6_wav_capture(out, frames, wavArmed);
 }
@@ -1485,6 +1510,52 @@ void mp6_msm_render(int16_t *out, uint32_t frames)
  * SetMasterVolume -- the game-facing stream control API (game/audio.c's
  * HuAudSStream*, HuAudBGM*, HuAudJingle* wrappers).
  * ======================================================================= */
+/* mods branch: MP4 music. Stream ids MP4_MUS_STREAM_BASE + n play MP4 MusyX
+ * song n (src/mp4/mp4_music.c). The channel such a song starts on belongs to
+ * MP4 music until the song ends or an MP6 stream is started on it; the
+ * stop / pause / param / status calls below forward to it meanwhile, and
+ * the automatic channel choice skips it. Game thread only. */
+static int mp6_chan_is_mp4(int chan)
+{
+    return chan >= 0 && chan < MP4_MUS_SLOTS && mp4_music_slot_busy(chan);
+}
+
+static int mp6_mp4_stream_play(int musId, MSM_STREAMPARAM *param)
+{
+    int chan = -1;
+    int vol = 127, fade = 0, paused = 0;
+    int r;
+
+    if (param && (param->flag & MSM_STREAMPARAM_CHAN)) {
+        chan = param->chan;
+        if (chan < 0 || chan >= g_chanMax || chan >= MP4_MUS_SLOTS) return MP6_MSM_ERR_CHANLIMIT;
+    } else {
+        mp6_lock();
+        for (chan = 0; chan < g_chanMax && chan < MP4_MUS_SLOTS; chan++) {
+            if (!g_chan[chan].active && !mp6_chan_is_mp4(chan)) break;
+        }
+        mp6_unlock();
+        if (chan >= g_chanMax || chan >= MP4_MUS_SLOTS) return MP6_MSM_ERR_CHANLIMIT;
+    }
+    if (param && (param->flag & MSM_STREAMPARAM_VOL)) vol = param->vol;
+    if (param && (param->flag & MSM_STREAMPARAM_FADESPEED)) fade = param->fadeSpeed;
+    if (param && (param->flag & MSM_STREAMPARAM_PAUSE)) paused = 1;
+    /* Whatever MP6 stream held the channel goes, as with any new stream. */
+    msmStreamStop(chan, 0);
+    r = mp4_music_play(chan, musId, vol, fade, paused);
+    printf("[AUDIO] msmStreamPlay: MP4 song %#x -> chan=%d (%d)\n", musId, chan, r);
+    if (r >= 0) {
+        mp6_lock();
+        if (!g_wavArmed) { /* an MP4 song counts as the first real note too */
+            g_wavArmed = 1;
+            printf("[AUDIO] msmStreamPlay: first real playback (MP4 song) -- MP6_AUDIO_WAV_DUMP "
+                   "capture window (if enabled) starts now\n");
+        }
+        mp6_unlock();
+    }
+    return r < 0 ? r : chan;
+}
+
 int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
 {
     MsmPcmRetirement retired = {0};
@@ -1510,6 +1581,9 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
         printf("[AUDIO] msmStreamPlay(streamId=%d, streamParam=NULL)\n", streamId);
     }
 
+    if (streamId >= MP4_MUS_STREAM_BASE && streamId < MP4_MUS_STREAM_BASE + MP4_MUS_STREAM_MAX) {
+        return mp6_mp4_stream_play(streamId - MP4_MUS_STREAM_BASE, streamParam);
+    }
     if (!g_pdtReady) {
         printf("[AUDIO] msmStreamPlay: no .pdt loaded on this checkout -- returning MSM_ERR_OPENFAIL\n");
         return MSM_ERR_OPENFAIL;
@@ -1520,6 +1594,7 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
     if (streamParam && (streamParam->flag & MSM_STREAMPARAM_CHAN)) {
         chan = streamParam->chan;
         if (chan < 0 || chan >= g_chanMax) return MP6_MSM_ERR_CHANLIMIT;
+        if (chan < MP4_MUS_SLOTS) mp4_music_stop(chan, 0); /* mods: MP6 stream replaces MP4 music */
     } else {
         chan = -1; /* selected atomically under g_mixerLock after decode */
     }
@@ -1600,7 +1675,7 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
     mp6_lock();
     if (chan < 0) {
         for (chan = 0; chan < g_chanMax; chan++) {
-            if (!g_chan[chan].active) break;
+            if (!g_chan[chan].active && !mp6_chan_is_mp4(chan)) break; /* mods: skip MP4 music */
         }
         if (chan == g_chanMax) {
             mp6_unlock();
@@ -1680,6 +1755,7 @@ s32 msmStreamStop(int streamNo, s32 speed)
     float step;
     printf("[AUDIO] msmStreamStop(streamNo=%d, speed=%d)\n", streamNo, (int)speed);
     if (streamNo < 0 || streamNo >= g_chanMax) return MP6_MSM_ERR_RANGE_STREAM;
+    if (streamNo < MP4_MUS_SLOTS) mp4_music_stop(streamNo, speed); /* mods: MP4 music */
     mp6_lock();
     step = mp6_fade_step_from_speed(speed);
     if (step <= 0.0f || !g_chan[streamNo].active || !g_chan[streamNo].pcm) {
@@ -1707,6 +1783,7 @@ void msmStreamStopAll(s32 speed)
     int i;
     float step;
     printf("[AUDIO] msmStreamStopAll(speed=%d)\n", (int)speed);
+    for (i = 0; i < MP4_MUS_SLOTS; i++) mp4_music_stop(i, speed); /* mods: MP4 music */
     mp6_lock();
     step = mp6_fade_step_from_speed(speed);
     for (i = 0; i < g_chanMax; i++) {
@@ -1730,6 +1807,10 @@ s32 msmStreamPause(int streamNo, BOOL pause, s32 speed)
     float step;
     printf("[AUDIO] msmStreamPause(streamNo=%d, pause=%d, speed=%d)\n", streamNo, (int)pause, (int)speed);
     if (streamNo < 0 || streamNo >= g_chanMax) return MP6_MSM_ERR_RANGE_STREAM;
+    if (mp6_chan_is_mp4(streamNo)) { /* mods: MP4 music */
+        mp4_music_pause(streamNo, pause, speed);
+        return 0;
+    }
     mp6_lock();
     if (g_chan[streamNo].active) {
         step = mp6_fade_step_from_speed(speed);
@@ -1763,6 +1844,7 @@ s32 msmStreamPauseAll(BOOL pause, s32 speed)
     int i;
     float step;
     printf("[AUDIO] msmStreamPauseAll(pause=%d, speed=%d)\n", (int)pause, (int)speed);
+    for (i = 0; i < MP4_MUS_SLOTS; i++) mp4_music_pause(i, pause, speed); /* mods: MP4 music */
     mp6_lock();
     step = mp6_fade_step_from_speed(speed);
     for (i = 0; i < g_chanMax; i++) {
@@ -1788,6 +1870,10 @@ s32 msmStreamSetParam(int streamNo, MSM_STREAMPARAM *param)
            param ? (unsigned)param->flag : 0u, param ? "" : " (param=NULL)");
     if (streamNo < 0 || streamNo >= g_chanMax) return MP6_MSM_ERR_RANGE_STREAM;
     if (!param) return 0;
+    if (mp6_chan_is_mp4(streamNo)) { /* mods: MP4 music */
+        if (param->flag & MSM_STREAMPARAM_VOL) mp4_music_set_volume(streamNo, param->vol);
+        return 0;
+    }
     mp6_lock();
     if (param->flag & MSM_STREAMPARAM_VOL) g_chan[streamNo].vol = param->vol;
     /* pan/span/auxA/auxB/fadeSpeed/chan: intentionally not applied to the
@@ -1807,6 +1893,7 @@ s32 msmStreamGetStatus(int streamNo)
 {
     s32 status;
     if (streamNo < 0 || streamNo >= g_chanMax) return MP6_MSM_ERR_RANGE_STREAM;
+    if (mp6_chan_is_mp4(streamNo)) return mp4_music_status(streamNo); /* mods: MP4 music */
     /* Report the real transitional states while a fade is actually in
      * flight -- MSM_STREAM_PAUSEIN
      * ("fading into pause", also reused for "fading out to a full stop",

@@ -44,6 +44,7 @@
 #include "mp4_data.h"
 #include "mp6_events.h" /* test harness events: w01.rocket, w01.merrygo */
 #include "../../../src/mp4/mp4_board.h"
+#include "../../../src/mp4/mp4_music.h" /* MP4 MusyX songs as stream ids */
 
 /* MP4 data directories (index in include/mp4_datadir_table.h). */
 #define MP4_DIR_BGUEST 2
@@ -65,6 +66,7 @@ extern void mbCapObjKill(int objId);
 /* game/board/guide.h declares this but clashes with object.h. It returns float, so calling it
  * undeclared (implicit int) reads garbage: every arc and orbit used to get junk heights. */
 extern float mbSinDeg(float deg);
+extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.c MOD patch */
 typedef void (*MBHOOK)(void);
 extern void mbObjectSetup(s32 boardNo, MBHOOK boardInit, MBHOOK boardClose); /* board/board.c */
 extern int mbCapThrowColCreate(int dataNum);                                  /* board/capsule.c */
@@ -474,11 +476,14 @@ static u32 W01Mes(int no)
     return (u32)(uintptr_t)w01MesBuf[no]; /* image address: above MP6_MESSNUM_ENCODED_MAX */
 }
 
-/* Event music on board music channel 1. MP4 played MusyX sequences 0xE (merry-go-round) and 0xF
- * (rocket) from sound/mpgcsnd.msm; Starlit has no sequence player (msmMusPlay is a stub), so the
- * board music keeps playing instead. Set an MP6 stream id here to give an event its own track. */
-#define W01_MUS_MERRYGO -1
-#define W01_MUS_ROCKET -1
+/* MP4's own music for this board, from sound/mpgcsnd.msm through MusyX (src/mp4/mp4_music.c):
+ * the theme (MP4 boardMusTbl[0], song 0xD) and the event tunes MP4 started on board music channel
+ * 1 (w01Dll mg_item.c 0xE, mg_coin.c 0xF, main.c 0x10). Set one to -1 to keep the board theme
+ * playing through that event instead. */
+#define W01_MUS_THEME (MP4_MUS_STREAM_BASE + 0x0D)
+#define W01_MUS_MERRYGO (MP4_MUS_STREAM_BASE + 0x0E)
+#define W01_MUS_ROCKET (MP4_MUS_STREAM_BASE + 0x0F)
+#define W01_MUS_COASTER (MP4_MUS_STREAM_BASE + 0x10)
 
 static void W01MusPlay(int chan, int musId)
 {
@@ -859,7 +864,7 @@ static void RocketExec(int playerNo, s16 masuId)
     /* Open the board and step up to it (MP4 SpaceAmidaEvent). */
     mbObjMotionSet(boardMdl, 0, 0);
     mbObjMotionSpeedSet(boardMdl, 1.0f);
-    /* board music keeps playing unless W01_MUS_ROCKET is set */
+    /* MP4's rocket tune takes over from the board music (W01_MUS_ROCKET) */
     mbPlayerMasuMoveTo(playerNo, spotId, TRUE);
     mbPlayerMotIdleSet(playerNo);
     while (mbObjMotionTimeGet(boardMdl) < mbObjMotionMaxTimeGet(boardMdl)) {
@@ -1456,7 +1461,7 @@ static void MerryGoExec(int playerNo, s16 masuId)
     camOfs.x = 0.0f;
     mbCameraMoveObj(itemUp, &camRot, &camOfs, 1200.0f, -1.0f, 21);
     mbCameraMoveWait();
-    /* board music keeps playing unless W01_MUS_MERRYGO is set */
+    /* MP4's merry-go-round tune takes over from the board music (W01_MUS_MERRYGO) */
 
     /* The horses coast to a stop at a quarter turn (MP4 RoundItemUmaStop). */
     umaSpeed = 1.0f;
@@ -2156,6 +2161,7 @@ static s16 CoasterRun(int riderNo)
     if (riderNo >= 0) {
         CoasterCoinCreate();
         mbPlayerMotIdleSet(riderNo);
+        W01MusPlay(1, W01_MUS_COASTER);
     }
     mbStatusDispSetAll(FALSE);
     mbCameraLookAtFuncSet(CoasterCameraLookAt);
@@ -2217,6 +2223,10 @@ static s16 CoasterRun(int riderNo)
     mbCameraLookAtFuncSet(NULL);
     if (riderNo >= 0) {
         CoasterCoinKill();
+        if (W01_MUS_COASTER >= 0) {
+            W01MusFadeOut(1);
+            W01MusResume(W01_MUS_COASTER);
+        }
     }
     /* Arrive: the host moves to the other end and the car rests there. */
     work->hostSide ^= 1;
@@ -2537,6 +2547,7 @@ static void MasuTypesApply(void)
 static void W01Create(void)
 {
     HuAudSndGrpSetSet(MSM_GRP_BRD01);
+    mbMusBoardOverrideSet(W01_MUS_THEME, W01_MUS_THEME); /* MP4 had no night version */
     work = (W01WORK *)GwSystem.boardWork;
     mbObjDirSet(W01_DIR, W01_DIR); /* one model set for day and night */
     mbMasuInit(W01_DIR);           /* file 0: MP4 space file, converted at load */

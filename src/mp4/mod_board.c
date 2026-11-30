@@ -5,7 +5,11 @@
  *   name        = Sample Board          ; shown in the board picker (default: w30)
  *   base        = treetop               ; MP6 board whose engine tables the board uses:
  *                                       ; orb list, shop stock, CPU timings (default treetop)
- *   music       = faire                 ; day music: an MP6 board name or a stream number
+ *   music       = faire                 ; day music: an MP6 board name, a stream number, or
+ *                                       ; mp4:N for MP4 song N (mp4:0x0D Toad's Midway Madness,
+ *                                       ; 0x11 Goomba's Greedy Gala, 0x15 Shy Guy's Jungle Jam,
+ *                                       ; 0x1C Boo's Haunted Bash, 0x21 Koopa's Seaside Soiree,
+ *                                       ; 0x25 Bowser's Gnarly Party)
  *   night_music = faire                 ; night music (default: the night version of music)
  *   shop        = faire                 ; shop model: treetop, faire, castaway or clockwork
  *   sky         = 110 170 235           ; day background colour (r g b)
@@ -31,6 +35,7 @@
 #include "mp4_data.h"
 #include "mod_board.h"
 #include "mp4_board.h"
+#include "mp4_music.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -97,11 +102,16 @@ static int BoardNameParse(const char *value)
     return -1;
 }
 
-/* Music: a board name -> that board's stream for the given time of day; a number -> that stream. */
+/* Music: a board name -> that board's stream for the given time of day; a number -> that stream;
+ * "mp4:N" -> MP4 song N (MusyX, src/mp4/mp4_music.c), e.g. mp4:0x0D. */
 static int MusicParse(const char *value, int night)
 {
     int board;
 
+    if (strncmp(value, "mp4:", 4) == 0) {
+        long song = strtol(value + 4, NULL, 0);
+        return (song >= 0 && song < MP4_MUS_STREAM_MAX) ? MP4_MUS_STREAM_BASE + (int)song : -1;
+    }
     if (isdigit((unsigned char)value[0])) {
         return atoi(value);
     }

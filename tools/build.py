@@ -1732,6 +1732,9 @@ RMLUI_UI_SOURCES = [
 # game-owned, never port vs decomp.
 HOST_STATE_SECTION_SOURCES = {
     "src/os/savestate.c",
+    # Local mod: MP4 music's song/group state, which mirrors MusyX's (MusyX
+    # itself is carved out by its flavor's force-include, tools/native_mp4.py).
+    "src/mp4/mp4_music.c",
     # The Android host backend (the android row's swap for host_win32.c).
     "src/host/host_android.c",
     # The browser host (the web build's swap for host_android.c) and its
@@ -2957,6 +2960,8 @@ def compile_one(unit):
         base_flags = AURORA_FLAGS if flavor == "aurora" else COMMON_FLAGS
         if flavor == "mp4":
             base_flags = native_mp4.base_flags(COMMON_FLAGS)
+        elif flavor == "musyx":  # local mod: MusyX for MP4 music (tools/native_mp4.py)
+            base_flags = native_mp4.musyx_flags(COMMON_FLAGS)
         zig_lang = "cc"
         if src.endswith(".cpp"):
             # Every .cpp TU is part of the ripped RmlUi launcher UI
