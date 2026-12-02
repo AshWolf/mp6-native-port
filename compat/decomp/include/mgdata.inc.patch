@@ -1,0 +1,5 @@
+--- a/include/mgdata.inc
++++ b/include/mgdata.inc
+@@ -5 +5 @@
+-MGDATA MgDataTbl[] = {
++MGDATA MgDataTbl[MG_TBL_CAPACITY] = {

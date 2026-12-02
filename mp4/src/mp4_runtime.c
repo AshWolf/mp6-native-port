@@ -2,11 +2,14 @@
  * (-include mp4compat.h), so MP4 subsystem names below resolve to their mp4_* definitions. */
 #include "game/chrman.h"
 #include "game/gamework_data.h"
+#include "game/mgdata.h"
+#include "mp4_mglist.h"
 #include "game/minigame_seq.h"
 #include "game/objsub.h"
 #include "game/process.h"
 
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 
 #undef omOvlReturnEx
@@ -269,6 +272,86 @@ u32 Mp4MessNum(u32 mess)
     mp4MessEntry[mp4MessEntryNum].text = dst;
     mp4MessEntryNum++;
     return (u32)(uintptr_t)dst;
+}
+
+
+/* ---- Ported minigames in MP6's minigame table.
+ * MP6's board rotation, Mini-Game mode and instruction overlay read MgDataTbl. At boot
+ * (HuDataInit, via a decomp patch) every minigame listed in mp4_mglist.h (kept current by
+ * porting/mgport.py add) is appended as an MG_FLAG_PORTED row, built from MP4's own table
+ * (mgInfoTbl) so type and name come from the game. Without the MP4 disc nothing is added.
+ * MP4 type -> MP6 type: 4P, 1v3, 2v2 and duel map across and join the board rotation; Story-mode
+ * "...of Doom" games, item, Bowser and Extra Room games have no MP6 slot and get MG_TYPE_NONE
+ * (reachable from lists that show every type, not drawn by the board). */
+static u8 Mp4MgTypeMap(s32 mp4Type)
+{
+    switch (mp4Type) {
+    case 0: return MG_TYPE_4P;
+    case 1: return MG_TYPE_1VS3;
+    case 2: return MG_TYPE_2VS2;
+    case 4: return MG_TYPE_KETTOU;
+    default: return MG_TYPE_NONE;
+    }
+}
+
+void Mp4MgTableExtend(void)
+{
+    static BOOL done;
+    static const struct {
+        s16 mp4Ovl;
+        s16 ovl;
+    } ported[] = {
+#define MP4_MG_ROW(n) { DLL_m##n##dll, DLL_mp4m##n##dll },
+        MP4_PORTED_MINIGAMES(MP4_MG_ROW)
+#undef MP4_MG_ROW
+    };
+    static const char *noMovie = "";
+    s32 count, base, i, j;
+
+    if (done) {
+        return;
+    }
+    done = TRUE;
+    if (getenv("MP4_NO_MGTABLE") != NULL) { /* diagnostic: leave MgDataTbl as MP6 built it */
+        return;
+    }
+    if (Mp4MessRawGet(24, 1) == NULL) { /* MP4 disc not present (group 24 holds the game names) */
+        OSReport("[MP4] no MP4 disc: ported minigames are not added to the minigame table\n");
+        return;
+    }
+    for (count = 0; MgDataTbl[count].ovl != (u16)0xFFFF && count < MG_TBL_CAPACITY; count++) {
+    }
+    base = count;
+    for (i = 0; i < (s32)(sizeof(ported) / sizeof(ported[0])); i++) {
+        s32 mg = omMgIndexGet(ported[i].mp4Ovl);
+        MGDATA *row;
+        u8 type;
+
+        if (mg < 0 || count >= MG_TBL_CAPACITY - 1) {
+            continue;
+        }
+        type = Mp4MgTypeMap(mgInfoTbl[mg].type);
+        row = &MgDataTbl[count++];
+        memset(row, 0, sizeof(*row));
+        row->ovl = (u16)ported[i].ovl;
+        row->type = type;
+        row->flag = MG_FLAG_PORTED | MG_FLAG_4P | MG_FLAG_PACK_ALL;
+        row->recordNo = MG_RECORD_NONE;
+        row->nameMes = Mp4MessNum(mgInfoTbl[mg].name_mess);
+        row->dataDir = mgInfoTbl[mg].data_dir;
+        /* Free Play's preview and any MP6 code reading instPic: MP4's own instruction picture (an
+         * MP4 data number, loadable through the same data layer); never 0, which would be MP6's
+         * directory 0. */
+        for (j = 0; j < MG_TIME_MAX; j++) {
+            row->instPic[j][0] = mgInfoTbl[mg].inst_pic[0] != 0 ? mgInfoTbl[mg].inst_pic[0]
+                                                                  : DATA_MAKE_NUM(DATADIR_INSTPIC, 0);
+        }
+        for (j = 0; j < MG_TIME_MAX * MG_SUBGAME_MAX; j++) {
+            row->movie[j / MG_SUBGAME_MAX][j % MG_SUBGAME_MAX] = (char *)noMovie;
+        }
+    }
+    MgDataTbl[count].ovl = (u16)0xFFFF; /* DLL_NONE terminator */
+    OSReport("[MP4] %d minigames in the table (%d ported)\n", count, (int)(count - base));
 }
 
 #undef HuWinMesMaxSizeGet

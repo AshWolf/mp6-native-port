@@ -45,6 +45,9 @@ static void mp6_anim_fatal(const char *what)
 {
     fprintf(stderr, "[FATAL] ANM native loader: %s\n", what);
     fflush(stderr);
+    if (getenv("MP6_FATAL_TRAP") != NULL) { /* diagnostic: let the crash handler print a stack */
+        *(volatile int *)0 = 0;
+    }
     _Exit(EXIT_FAILURE);
 }
 

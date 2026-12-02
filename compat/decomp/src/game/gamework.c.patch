@@ -1,30 +1,73 @@
 --- a/src/game/gamework.c
 +++ b/src/game/gamework.c
-@@ -4,0 +5,3 @@
+@@ -4,0 +5,5 @@
 +/* MP6 native port: the Unlock All mod answers every unlock query as owned
 + * without touching GwCommon (include/mp6_unlock_all.h has the contract). */
 +#include "mp6_unlock_all.h"
-@@ -296,0 +300,3 @@
++#include "game/mgdata.h" /* STARLIT: MgDataTbl, MG_FLAG_PORTED */
++#include "game/object.h" /* STARLIT: omcurovl */
+@@ -291,0 +297,29 @@
++/* STARLIT: whether MgDataTbl row idx is a minigame ported from another game. */
++static BOOL MgPortedRow(int idx)
++{
++    return idx >= 0 && idx < MG_TBL_CAPACITY && MgDataTbl[idx].ovl != (u16)DLL_NONE
++        && (MgDataTbl[idx].flag & MG_FLAG_PORTED) != 0;
++}
++
++/* STARLIT: ported games are playable from the board rotation and Free Play. The other minigame
++ * modes keep per-game records and lists sized for MP6's own games, so they see ported games as
++ * locked until each is checked. */
++static BOOL MgPortedHiddenFrom(OMOVL ovl)
++{
++    switch(ovl) {
++    case DLL_mgmtournamentdll:
++    case DLL_mgmbingodll:
++    case DLL_mgmbattledll:
++    case DLL_mgmrenshodll:
++    case DLL_mgmdecathlondll:
++    case DLL_mdsingdll:
++    case DLL_mdmicdll:
++    case DLL_mdminidll:
++    case DLL_optiondll:
++    case DLL_miraclebookdll:
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
+@@ -296,0 +331,3 @@
 +    if(mp6_unlock_all_enabled()) {
 +        return TRUE;
 +    }
-@@ -312,0 +319,3 @@
+@@ -298,0 +336,6 @@
++    if(MgPortedRow(mgNo)) { /* STARLIT: ported games have no save bit and are always unlocked */
++        return !MgPortedHiddenFrom(omcurovl);
++    }
++    if((mgNo >> 5) >= 4) {
++        return FALSE;
++    }
+@@ -312,0 +356,3 @@
 +    if(mp6_unlock_all_enabled()) {
 +        return;
 +    }
-@@ -323 +332,2 @@
+@@ -314,0 +361,3 @@
++    if(MgPortedRow(mgNo) || (mgNo >> 5) >= 4) { /* STARLIT: ported games have no save bit */
++        return;
++    }
+@@ -323 +372,2 @@
 -
 +    (void)mgNo;
 +    return FALSE;
-@@ -434,0 +445,3 @@
+@@ -434,0 +485,3 @@
 +    }
 +    if(mp6_unlock_all_enabled()) {
 +        return TRUE;
-@@ -513,0 +527,3 @@
+@@ -513,0 +567,3 @@
 +    if(flag != MP6_UNLOCK_ALL_BANK_OPTION_FLAG && mp6_unlock_all_enabled()) {
 +        return;
 +    }
-@@ -531,0 +548,3 @@
+@@ -531,0 +588,3 @@
 +    }
 +    if(flag != MP6_UNLOCK_ALL_BANK_OPTION_FLAG && mp6_unlock_all_enabled()) {
 +        return TRUE;

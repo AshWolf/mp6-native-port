@@ -1,0 +1,5 @@
+--- a/src/board/tutorial.c
++++ b/src/board/tutorial.c
+@@ -1059 +1059 @@
+-        if ((MgDataTbl[i].flag & 0x2C0) == 0 && type == MgDataTbl[i].type) {
++        if ((MgDataTbl[i].flag & (0x2C0 | MG_FLAG_PORTED)) == 0 && type == MgDataTbl[i].type) { /* STARLIT: not a ported game */

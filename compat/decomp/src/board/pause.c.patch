@@ -2,3 +2,7 @@
 +++ b/src/board/pause.c
 @@ -14,0 +15 @@
 +#include "mp6_widescreen.h" /* widescreen support */
+@@ -627,0 +629,3 @@
++        if(MgDataTbl[i].flag & MG_FLAG_PORTED) { /* STARLIT: ported games don't fit MGLIST's 32 slots */
++            continue;
++        }

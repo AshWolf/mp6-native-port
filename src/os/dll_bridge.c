@@ -1219,7 +1219,11 @@ static void mp6_dll_bridge_selftest_minigame_flow(OMOVL overlay)
  * x1. Do the same here before a forced minigame load. */
 static void mp6_dll_bridge_selftest_char_motions(OMOVL overlay)
 {
-    if (MgNoGet(overlay) < 0) return;
+    int game = MgNoGet(overlay);
+    if (game < 0) return;
+    /* Ported minigames (MG_FLAG_PORTED) stage their own characters in Mp4MinigameBegin; this
+     * asynchronous MP6 transfer would race with their synchronous MP4 data loads. */
+    if (MgDataTbl[game].flag & MG_FLAG_PORTED) return;
     for (int player = 0; player < GW_PLAYER_MAX; ++player) {
         /* The menu copies the picks into GwPlayer before this, as here. */
         GwPlayer[player].charNo = GwPlayerConf[player].charNo;

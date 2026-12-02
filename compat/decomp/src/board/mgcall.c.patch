@@ -2,6 +2,11 @@
 +++ b/src/board/mgcall.c
 @@ -29,0 +30 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -2116,0 +2118,2 @@
+@@ -178 +179,3 @@
+-#define MGCALL_MESSAGE_POINTER_BASE (1u << 31)
++/* STARLIT: text pointers start at the window code's encoded-message limit, not at 2 GB: ported
++ * games' names (src/mp4/) live in the exe image below that. */
++#define MGCALL_MESSAGE_POINTER_BASE 0x01000000u
+@@ -2116,0 +2120,2 @@
 +                    /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                    mp6_quick_play_hold("minigame pick");
