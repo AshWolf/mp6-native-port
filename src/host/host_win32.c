@@ -1454,3 +1454,81 @@ static void mp6_sample_profile_start(void)
     fprintf(stderr, "[MP6-SAMPLE] sampling the %s thread for ticks %ld-%ld\n",
             g_sampleRender ? "render worker" : "game", g_sampleFirst, g_sampleLast);
 }
+
+/* ---- Hidden child process with a stdin pipe (see host.h). */
+#include <io.h>
+#include <fcntl.h>
+
+static HANDLE g_hiddenPipeProc;
+
+FILE *mp6_host_popen_hidden_wb(const char *cmdline)
+{
+    SECURITY_ATTRIBUTES sa;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    HANDLE readEnd = NULL, writeEnd = NULL;
+    char *line;
+    size_t len;
+    int fd;
+    FILE *f;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    if (!CreatePipe(&readEnd, &writeEnd, &sa, 1u << 20)) {
+        return NULL;
+    }
+    SetHandleInformation(writeEnd, HANDLE_FLAG_INHERIT, 0); /* only the child's end is inherited */
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = readEnd;
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    len = strlen(cmdline);
+    line = (char *)malloc(len + 1); /* CreateProcessA may write to its command line */
+    if (line == NULL) {
+        CloseHandle(readEnd);
+        CloseHandle(writeEnd);
+        return NULL;
+    }
+    memcpy(line, cmdline, len + 1);
+    memset(&pi, 0, sizeof(pi));
+    if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        free(line);
+        CloseHandle(readEnd);
+        CloseHandle(writeEnd);
+        return NULL;
+    }
+    free(line);
+    CloseHandle(readEnd);
+    CloseHandle(pi.hThread);
+    fd = _open_osfhandle((intptr_t)writeEnd, _O_WRONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(writeEnd);
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+        return NULL;
+    }
+    f = _fdopen(fd, "wb");
+    if (f == NULL) {
+        _close(fd);
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+        return NULL;
+    }
+    g_hiddenPipeProc = pi.hProcess;
+    return f;
+}
+
+void mp6_host_pclose_hidden(FILE *pipe)
+{
+    if (pipe != NULL) {
+        fclose(pipe); /* closes the write end: the child sees end of input */
+    }
+    if (g_hiddenPipeProc != NULL) {
+        WaitForSingleObject(g_hiddenPipeProc, 30000);
+        CloseHandle(g_hiddenPipeProc);
+        g_hiddenPipeProc = NULL;
+    }
+}

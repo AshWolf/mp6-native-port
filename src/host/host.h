@@ -124,6 +124,17 @@ void mp6_host_release_logging_init(void);
  * counter it is (1 ns units, timebase constant 1000000000 per second). */
 uint64_t mp6_host_monotonic_ns(void);
 
+#ifdef _WIN32
+#include <stdio.h>
+/* Start a child process with a binary pipe to its stdin, like popen(cmdline, "wb"), but without
+ * cmd.exe and without a console window (CREATE_NO_WINDOW). The test harness's ffmpeg recorder
+ * uses it: popen from this GUI-subsystem exe opened a visible console per run, stealing focus.
+ * cmdline is a CreateProcess command line (program first, quoted if needed). */
+FILE *mp6_host_popen_hidden_wb(const char *cmdline);
+/* Close the pipe and wait (up to 30 s) for the child to finish. */
+void mp6_host_pclose_hidden(FILE *pipe);
+#endif
+
 /* Coarse OS sleep -- a thin primitive, NOT a precise waiter. win32:
  * Sleep(ns / 1000000), so sub-millisecond values (including 0) are
  * Sleep(0) = "yield to any ready thread" -- semantics the tick throttle's

@@ -2,7 +2,7 @@
 /* MP4 engine function names -> MP6 (Starlit's pinned decomp) names. */
 #pragma once
 
-/* 8 renames, 3 MP4-layer implementations, 262 share their name with MP6, 36 come from ported MP4 subsystems (mp4_namespace.h), 30 audio (mp4_audio_stub.h), 2 unresolved. */
+/* 10 renames, 3 MP4-layer implementations, 262 share their name with MP6, 36 come from ported MP4 subsystems (mp4_namespace.h), 30 audio (mp4_audio_stub.h), 0 unresolved. */
 
 #define GWCoinsSet                   GWPlayerCoinSet              /* aligned 0.843; gamework.c, used by 1 minigames */
 #define GWMessDelayGet               GWComKeyDelayGet             /* aligned 0.521; gamework.c, used by 4 minigames */
@@ -10,6 +10,8 @@
 #define GWPlayerCoinWinSet           GWMgCoinBonusSet             /* manual; verified by hand */
 #define GWRumbleGet                  GWVibrateGet                 /* manual; verified by hand */
 #define GWStarsSet                   GWPlayerStarSet              /* aligned 0.912; gamework.c, used by 1 minigames */
+#define HuWinExAnimIn                HuWinExOpen                  /* aligned 0.0; window.c, used by 8 minigames */
+#define HuWinExAnimOut               HuWinExClose                 /* aligned 0.0; window.c, used by 8 minigames */
 #define HuWinExCleanup               HuWinExKill                  /* aligned 1.0; window.c, used by 8 minigames */
 #define HuWinExCreateStyled          HuWinExCreateFrame           /* aligned 0.7; window.c, used by 7 minigames */
 
@@ -56,5 +58,3 @@
 /*   omVibrate                    objsub.c         used by 53 minigames */
 
 /* ---- Unresolved (no MP6 equivalent; a caller fails to compile/link, which is the reminder): */
-/* TODO HuWinExAnimOut               best guess -                        src\game\window.c; used by 8 minigames */
-/* TODO HuWinExAnimIn                best guess -                        src\game\window.c; used by 8 minigames */

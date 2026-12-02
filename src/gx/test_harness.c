@@ -55,8 +55,10 @@ void mp6_test_harness_event(const char *text) { (void)text; }
 #include "mp6_savestate.h"
 
 #ifdef _WIN32
-#define popen _popen
-#define pclose _pclose
+/* Not _popen: it runs cmd.exe, which opens a visible console from this GUI exe (one per test
+ * run, stealing focus). The host helper starts ffmpeg directly with CREATE_NO_WINDOW. */
+#define popen(cmd, mode) mp6_host_popen_hidden_wb(cmd)
+#define pclose(f) mp6_host_pclose_hidden(f)
 #endif
 
 extern long mp6_tick_count;
@@ -270,12 +272,12 @@ static void th_rec_start(void)
     if (fps < 1) fps = 1;
     s_recW = s_frameW;
     s_recH = s_frameH;
-    /* cmd.exe strips the outer quotes of "<cmd>" when it starts with a quote,
-     * so the whole line is wrapped in one more pair. */
+    /* On Windows a CreateProcess command line: no cmd.exe in between (see popen above), so no
+     * extra outer quotes. */
     snprintf(cmd, sizeof(cmd),
-             "\"\"%s\" -hide_banner -loglevel error -y -f rawvideo -pix_fmt %s -s %ux%u -r %d -i - -an "
+             "\"%s\" -hide_banner -loglevel error -y -f rawvideo -pix_fmt %s -s %ux%u -r %d -i - -an "
              "-vf scale=trunc(iw/%d/2)*2:trunc(ih/%d/2)*2 -c:v libx264 -preset veryfast -crf %d "
-             "-pix_fmt yuv420p %s \"%s\"\"",
+             "-pix_fmt yuv420p %s \"%s\"",
              ffmpeg, th_fmt_is_bgra(s_frameFmt) ? "bgra" : "rgba", s_recW, s_recH, fps, s_recScale,
              s_recScale, s_recCrf, mp4 ? "-movflags +frag_keyframe+empty_moov" : "", s_recPath);
     s_recPipe = popen(cmd, "wb");

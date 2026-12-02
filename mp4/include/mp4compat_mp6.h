@@ -22,3 +22,4 @@
 #include "game/wipe.h"
 #include "game/audio.h"
 #include "game/printfunc.h"
+#include "game/esprite.h"

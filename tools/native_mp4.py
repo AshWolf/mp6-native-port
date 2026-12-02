@@ -28,6 +28,64 @@ LAYER_SOURCES = ("chrman.c", "minigame_seq.c", "objsub.c", "mp4_runtime.c", "mp4
 # see main.c's file-scope state), so main.c is not compiled on its own.
 MODULES = {
     "m412Dll": ("module.c",),
+    "m413Dll": ("module.c",),
+    "m418Dll": ("module.c", "sequence_unit.c"),
+    "m401Dll": ("module.c", "main_ex_unit.c"),
+    "m402Dll": ("module.c",),
+    "m403Dll": ("module.c", "scene_unit.c"),
+    "m405Dll": ("module.c",),
+    "m407dll": ("module.c", "camera_unit.c", "effect_unit.c", "map_unit.c", "player_unit.c", "score_unit.c", "whomp_unit.c", "whomp_score_unit.c"),
+    "m410Dll": ("module.c", "game_unit.c", "player_unit.c", "stage_unit.c"),
+    "m411Dll": ("module.c",),
+    "m414Dll": ("module.c",),
+    "m416Dll": ("module.c", "map_unit.c"),
+    "m417Dll": ("module.c", "player_unit.c", "sequence_unit.c", "water_unit.c"),
+    "m419Dll": ("module.c",),
+    "m420dll": ("module.c", "camera_unit.c", "map_unit.c", "player_unit.c", "rand_unit.c"),
+    "m421Dll": ("module.c", "map_unit.c", "player_unit.c"),
+    "m422Dll": ("module.c",),
+    "m423Dll": ("module.c",),
+    "m424Dll": ("module.c", "ball_unit.c", "claw_unit.c", "map_unit.c"),
+    "m426Dll": ("module.c",),
+    "m429Dll": ("module.c",),
+    "m430Dll": ("module.c", "player_unit.c", "water_unit.c"),
+    "m434Dll": ("module.c", "fish_unit.c", "map_unit.c", "player_unit.c"),
+    "m439Dll": ("module.c",),
+    "m441Dll": ("module.c",),
+    "m408Dll": ("module.c", "camera_unit.c", "object_unit.c", "stage_unit.c"),
+    "m409Dll": ("module.c", "cursor_unit.c", "player_unit.c"),
+    "m431Dll": ("module.c", "object_unit.c"),
+    "m432Dll": ("module.c",),
+    "m436Dll": ("module.c", "sequence_unit.c"),
+    "m437Dll": ("module.c", "sequence_unit.c"),
+    "m438Dll": ("module.c", "fire_unit.c", "map_unit.c"),
+    "m440Dll": ("module.c", "object_unit.c"),
+    "m443Dll": ("module.c", "map_unit.c", "player_unit.c"),
+    "m455Dll": ("module.c", "stage_unit.c"),
+    "m456Dll": ("module.c", "stage_unit.c"),
+    "m415Dll": ("module.c", "map_unit.c"),
+    "m435Dll": ("module.c", "sequence_unit.c"),
+    "m406Dll": ("module.c", "map_unit.c", "player_unit.c"),
+    "m433Dll": ("module.c", "map_unit.c", "player_unit.c"),
+    "m442Dll": ("module.c", "score_unit.c"),
+    "m445Dll": ("module.c",),
+    "m446Dll": ("module.c", "camera_unit.c", "card_unit.c", "cursor_unit.c", "deck_unit.c", "player_unit.c", "stage_unit.c", "table_unit.c"),
+    "m447dll": ("module.c", "block_unit.c", "camera_unit.c", "player_unit.c", "player_col_unit.c", "stage_unit.c"),
+    "m448Dll": ("module.c",),
+    "m449Dll": ("module.c",),
+    "m450Dll": ("module.c",),
+    "m451Dll": ("module.c",),
+    "m453Dll": ("module.c", "map_unit.c", "score_unit.c"),
+    "m457Dll": ("module.c",),
+    "m458Dll": ("module.c",),
+    "m459dll": ("module.c",),
+    "m460Dll": ("module.c", "map_unit.c", "player_unit.c", "score_unit.c"),
+    "m461Dll": ("module.c",),
+    "m462Dll": ("module.c",),
+    "m463Dll": ("module.c",),
+    "m425Dll": ("module.c", "thwomp_unit.c"),
+    "m427Dll": ("module.c", "map_unit.c", "player_unit.c"),
+    "m428Dll": ("module.c", "map_unit.c", "player_unit.c"),
 }
 
 LIFECYCLE = ("_prolog", "_epilog", "_ctors", "_dtors", "ObjectSetup")
@@ -122,7 +180,10 @@ def units():
     for module, sources in MODULES.items():
         mod_dir = os.path.join(MP4_ROOT, "rel", module)
         paths = [os.path.join(mod_dir, s) for s in sources]
-        scanned = paths + [os.path.join(mod_dir, "main.c"), executor] + _module_headers(module)
+        # Scan every MP4 source in the module dir (the units #include them, and fn_1_* names
+        # cross files in multi-file modules), not just the listed units.
+        sources = sorted(os.path.join(mod_dir, f) for f in os.listdir(mod_dir) if f.endswith(".c"))
+        scanned = sources + [executor] + _module_headers(module)
         ns = native_namespace.namespace_flags(scanned, "mp4" + module[:4], extra_names=LIFECYCLE)
         flags = ns + REL_FLAGS
         for path in paths + [executor]:

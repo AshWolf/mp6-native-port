@@ -46,6 +46,39 @@
 #include "mp4_datadir.h"
 #include "mp4_ovl.h"
 
+/* ---- Raw data numbers. Most MP4 code builds data numbers with DATA_MAKE_NUM(DATADIR_X, n), which
+ *      mp4_datadir.h already puts in the MP4 range (dir >= MP4_DIR_BASE). Some minigames (m409,
+ *      m418, m424, m425, m427, m433, m438, m453, m455, ...) write them as literals, e.g.
+ *      Hu3DModelCreateFile(0x310011), often through arrays. Every engine entry point that takes a
+ *      data number is wrapped here so a number below the MP4 range moves into it: MP4 code never
+ *      means an MP6 directory. Idempotent for numbers already in range; -1 (none) passes through. */
+static inline s32 Mp4DataNum(s32 dataNum)
+{
+    /* Directory 0 is left alone: below 0x10000 MP4 means "the character's motion n" (m410), and
+     * DATADIR_E3SETUP is 0 in mp4_datadir.h for the same reason. */
+    if (dataNum >= 0x10000 && ((u32)dataNum >> 16) < (u32)MP4_DIR_BASE) {
+        return (s32)((u32)dataNum + ((u32)MP4_DIR_BASE << 16));
+    }
+    return dataNum;
+}
+#define HuDataReadChk(n) HuDataReadChk(Mp4DataNum(n))
+#define HuDataDirRead(n) HuDataDirRead(Mp4DataNum(n))
+#define HuDataDirReadNum(n, num) HuDataDirReadNum(Mp4DataNum(n), (num))
+#define HuDataDirReadAsync(n) HuDataDirReadAsync(Mp4DataNum(n))
+#define HuDataDirReadNumAsync(n, num) HuDataDirReadNumAsync(Mp4DataNum(n), (num))
+#define HuDataRead(n) HuDataRead(Mp4DataNum(n))
+#define HuDataReadNum(n, num) HuDataReadNum(Mp4DataNum(n), (num))
+#define HuDataSelHeapRead(n, heap) HuDataSelHeapRead(Mp4DataNum(n), (heap))
+#define HuDataSelHeapReadNum(n, num, heap) HuDataSelHeapReadNum(Mp4DataNum(n), (num), (heap))
+#define HuDataGetSize(n) HuDataGetSize(Mp4DataNum(n))
+#define HuDataDirClose(n) HuDataDirClose(Mp4DataNum(n))
+#define HuDataReadNumHeapShortForce(n, num, heap) HuDataReadNumHeapShortForce((u32)Mp4DataNum((s32)(n)), (num), (heap))
+#define HuAR_DVDtoARAM(n) HuAR_DVDtoARAM((unsigned int)Mp4DataNum((s32)(n)))
+#define HuAR_ARAMtoMRAMFileRead(n, num, heap) HuAR_ARAMtoMRAMFileRead((unsigned int)Mp4DataNum((s32)(n)), (num), (heap))
+/* MP6 engine functions that load a file themselves from a data number MP4 code passes
+ * (m410, m420, m443: espEntry(6357043, ...) == MGCONST file 0x33). */
+#define espEntry(n, prio, bank) espEntry((unsigned int)Mp4DataNum((s32)(n)), (prio), (bank))
+
 #ifndef ARRAY_COUNT
 #define ARRAY_COUNT(arr) (s32)(sizeof(arr) / sizeof((arr)[0]))
 #endif
@@ -65,9 +98,50 @@
 void Mp4HuSetVecF(Vec *dest, f32 x, f32 y, f32 z);
 void Mp4HuSubVecF(Vec *dest, Vec *a, Vec *b);
 
+/* ---- Dolphin SDK: MP4 uses the MTX* names; Starlit implements the PSMTX* ones. Starlit's
+ *      GXSetArray is the 3-argument GameCube one (dolphin_compat.h), so Party Board's
+ *      5-argument GXSETARRAY drops the size and endianness arguments. */
+#ifndef MTXReorder
+#define MTXReorder PSMTXReorder
+#endif
+#ifndef MTXROMultVecArray
+#define MTXROMultVecArray PSMTXROMultVecArray
+#endif
+#ifndef GXSETARRAY
+#define GXSETARRAY(attr, data, size, stride, le) GXSetArray((attr), (data), (stride))
+#endif
+
 /* ---- Globals (MP4 name -> what MP4 code must see) */
 #define GWPlayerCfg mp4_GWPlayerCfg /* MP4-layout copy with MP4 character numbers (mp4_runtime.c) */
 #define GWSystem mp4_GWSystem       /* MP4-layout SystemState kept by the MP4 layer */
+#define GWGameStat mp4_GWGameStat   /* MP4 GameStat subset kept by the MP4 layer */
+#define Hu3DShadowData (Hu3DShadowBuf[0]) /* MP4's single shadow = MP6's camera-0 shadow */
+/* MP4 has 32 local lights, MP6 48, and m406/m425/m427 declare "extern HU3DLIGHT Hu3DLocalLight[32];"
+ * themselves, which conflicts with MP6's declaration. Through this macro that line declares a
+ * pointer to MP6's array instead (mp4_runtime.c), and Hu3DLocalLight[i] still indexes it. */
+#define Hu3DLocalLight (*mp4_Hu3DLocalLightP)
+extern HU3D_LIGHT (*mp4_Hu3DLocalLightP)[32];
+/* Party Board's PC branches call DebugBreak() on code paths it hadn't verified (m404); that
+ * would trap here, and the GameCube code path that follows is the one Starlit wants. */
+#define DebugBreak() ((void)0)
+/* MP4 text: every window entry point that takes a message number turns an MP4 MAKE_MESSID into a
+ * pointer to MP4's own string (Mp4MessNum, mp4_runtime.c); pointers pass through. */
+u32 Mp4MessNum(u32 mess);
+void Mp4HuWinMesMaxSizeGet(s16 messCnt, HuVec2f *maxSize, ...);
+#define HuWinMesSet(win, mess) HuWinMesSet((win), Mp4MessNum((u32)(mess)))
+#define HuWinInsertMesSet(win, mess, index) HuWinInsertMesSet((win), Mp4MessNum((u32)(mess)), (index))
+#define HuWinInsertMesSizeGet(mess, index) HuWinInsertMesSizeGet(Mp4MessNum((u32)(mess)), (index))
+#define HuWinKeyWaitNumGet(mess) HuWinKeyWaitNumGet(Mp4MessNum((u32)(mess)))
+#define HuWinMesPtrGet(mess) HuWinMesPtrGet(Mp4MessNum((u32)(mess)))
+#define HuWinMesMaxSizeGet(cnt, size, ...) Mp4HuWinMesMaxSizeGet((cnt), (size), __VA_ARGS__)
+/* MP4's reader-owned sprite animations (see Mp4HuSprAnimKill in mp4_runtime.c). */
+#define HuSprAnimKill(anim) Mp4HuSprAnimKill(anim)
+void Mp4HuSprAnimKill(ANIMDATA *anim);
+/* Party Board's pointer-message window calls (m435's score text). Starlit keeps every pointer
+ * below 4 GB and MP6 windows take a text pointer as the message number, so MP6's own calls do. */
+#define HuWinInsertMesSetPtr(win, mess, index) HuWinInsertMesSet((win), (u32)(uintptr_t)(mess), (index))
+#define HuWinInsertMesSizeGetPtr(mess, index) HuWinInsertMesSizeGet((u32)(uintptr_t)(mess), (index))
+int sprintf(char *buf, const char *fmt, ...); /* m435 calls it without <stdio.h> */
 #define GWPlayer GwPlayer           /* GW_PLAYER + MP4 field aliases (coin_win, coins, stars, ...) */
 #define omcurovl mp4_omcurovl       /* MP4 overlay number of the running MP4 minigame */
 

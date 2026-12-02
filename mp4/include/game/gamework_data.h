@@ -67,7 +67,53 @@ typedef struct system_state {
     /* 0x6A */ u8 unk_6A[0x72];
 } SystemState;
 
+/* MP4's GameStat (save-file settings and unlocks), reduced to the fields minigames touch. The
+ * layer owns it: language is English, rumble follows MP6's vibration setting at each minigame
+ * start, present[] (gallery unlocks) is written but not saved. */
+typedef struct game_stat {
+    u8 language;     /* MP4: 0 Japanese, 1 English */
+    s8 rumble;
+    u8 present[60];
+} GameStat;
+
 extern PlayerConfig mp4_GWPlayerCfg[4];
 extern SystemState mp4_GWSystem;
+extern GameStat mp4_GWGameStat;
+
+/* MP4 gamework_data.h helpers minigames call (GWPlayerCfg/GWSystem/GWPlayer are the
+ * mp4compat.h names; GWPlayerCoinWinSet/GWPlayerCoinCollectSet map to MP6 in mp4compat_map.h). */
+static inline s32 GWPlayerCfgGroupGet(s32 player)
+{
+    return GWPlayerCfg[player].group;
+}
+
+static inline s32 GWMGTypeGet(void)
+{
+    return GWSystem.mg_type;
+}
+
+static inline void GWMGTypeSet(s32 type)
+{
+    GWSystem.mg_type = type;
+}
+
+static inline s32 GWPlayerCurrGet(void)
+{
+    return GWSystem.player_curr;
+}
+
+static inline s16 GWPlayerCoinWinGet(s32 player)
+{
+    return GWPlayer[player].coin_win;
+}
+
+static inline s16 GWPlayerCoinCollectGet(s32 player)
+{
+    return GWPlayer[player].coin_collect;
+}
+
+#define GWPlayerCoinWinAdd(player, value) GWPlayerCoinWinSet((player), GWPlayerCoinWinGet((player)) + (value))
+#define GWPlayerCoinCollectAdd(player, value) \
+    GWPlayerCoinCollectSet((player), (s32)GWPlayerCoinCollectGet((player)) + (value))
 
 #endif

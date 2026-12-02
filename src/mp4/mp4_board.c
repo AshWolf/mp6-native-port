@@ -322,6 +322,11 @@ static const u8 *Mp4MessRaw(int group, int index)
     return mp4MessData + strOfs;
 }
 
+const u8 *Mp4MessRawGet(int group, int index)
+{
+    return Mp4MessRaw(group, index);
+}
+
 u32 Mp4MessGet(int group, int index)
 {
     const u8 *src;

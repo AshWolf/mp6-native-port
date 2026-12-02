@@ -260,6 +260,122 @@ extern void mp6_mgmfree_reset(void);
  * module's globals and starts the MP4 runtime (mp4/rel/<Module>/module.c, mp4/src/mp4_runtime.c). */
 extern void mp4_m412_enter(void);
 #define MP4_M412_CTORS { mp4_m412_enter, 0 }
+extern void mp4_m428_enter(void);
+#define MP4_M428_CTORS { mp4_m428_enter, 0 }
+extern void mp4_m427_enter(void);
+#define MP4_M427_CTORS { mp4_m427_enter, 0 }
+extern void mp4_m425_enter(void);
+#define MP4_M425_CTORS { mp4_m425_enter, 0 }
+extern void mp4_m463_enter(void);
+#define MP4_M463_CTORS { mp4_m463_enter, 0 }
+extern void mp4_m462_enter(void);
+#define MP4_M462_CTORS { mp4_m462_enter, 0 }
+extern void mp4_m461_enter(void);
+#define MP4_M461_CTORS { mp4_m461_enter, 0 }
+extern void mp4_m460_enter(void);
+#define MP4_M460_CTORS { mp4_m460_enter, 0 }
+extern void mp4_m459_enter(void);
+#define MP4_M459_CTORS { mp4_m459_enter, 0 }
+extern void mp4_m458_enter(void);
+#define MP4_M458_CTORS { mp4_m458_enter, 0 }
+extern void mp4_m457_enter(void);
+#define MP4_M457_CTORS { mp4_m457_enter, 0 }
+extern void mp4_m453_enter(void);
+#define MP4_M453_CTORS { mp4_m453_enter, 0 }
+extern void mp4_m451_enter(void);
+#define MP4_M451_CTORS { mp4_m451_enter, 0 }
+extern void mp4_m450_enter(void);
+#define MP4_M450_CTORS { mp4_m450_enter, 0 }
+extern void mp4_m449_enter(void);
+#define MP4_M449_CTORS { mp4_m449_enter, 0 }
+extern void mp4_m448_enter(void);
+#define MP4_M448_CTORS { mp4_m448_enter, 0 }
+extern void mp4_m447_enter(void);
+#define MP4_M447_CTORS { mp4_m447_enter, 0 }
+extern void mp4_m446_enter(void);
+#define MP4_M446_CTORS { mp4_m446_enter, 0 }
+extern void mp4_m445_enter(void);
+#define MP4_M445_CTORS { mp4_m445_enter, 0 }
+extern void mp4_m442_enter(void);
+#define MP4_M442_CTORS { mp4_m442_enter, 0 }
+extern void mp4_m433_enter(void);
+#define MP4_M433_CTORS { mp4_m433_enter, 0 }
+extern void mp4_m406_enter(void);
+#define MP4_M406_CTORS { mp4_m406_enter, 0 }
+extern void mp4_m435_enter(void);
+#define MP4_M435_CTORS { mp4_m435_enter, 0 }
+extern void mp4_m415_enter(void);
+#define MP4_M415_CTORS { mp4_m415_enter, 0 }
+extern void mp4_m456_enter(void);
+#define MP4_M456_CTORS { mp4_m456_enter, 0 }
+extern void mp4_m455_enter(void);
+#define MP4_M455_CTORS { mp4_m455_enter, 0 }
+extern void mp4_m443_enter(void);
+#define MP4_M443_CTORS { mp4_m443_enter, 0 }
+extern void mp4_m440_enter(void);
+#define MP4_M440_CTORS { mp4_m440_enter, 0 }
+extern void mp4_m438_enter(void);
+#define MP4_M438_CTORS { mp4_m438_enter, 0 }
+extern void mp4_m437_enter(void);
+#define MP4_M437_CTORS { mp4_m437_enter, 0 }
+extern void mp4_m436_enter(void);
+#define MP4_M436_CTORS { mp4_m436_enter, 0 }
+extern void mp4_m432_enter(void);
+#define MP4_M432_CTORS { mp4_m432_enter, 0 }
+extern void mp4_m431_enter(void);
+#define MP4_M431_CTORS { mp4_m431_enter, 0 }
+extern void mp4_m409_enter(void);
+#define MP4_M409_CTORS { mp4_m409_enter, 0 }
+extern void mp4_m408_enter(void);
+#define MP4_M408_CTORS { mp4_m408_enter, 0 }
+extern void mp4_m441_enter(void);
+#define MP4_M441_CTORS { mp4_m441_enter, 0 }
+extern void mp4_m439_enter(void);
+#define MP4_M439_CTORS { mp4_m439_enter, 0 }
+extern void mp4_m434_enter(void);
+#define MP4_M434_CTORS { mp4_m434_enter, 0 }
+extern void mp4_m430_enter(void);
+#define MP4_M430_CTORS { mp4_m430_enter, 0 }
+extern void mp4_m429_enter(void);
+#define MP4_M429_CTORS { mp4_m429_enter, 0 }
+extern void mp4_m426_enter(void);
+#define MP4_M426_CTORS { mp4_m426_enter, 0 }
+extern void mp4_m424_enter(void);
+#define MP4_M424_CTORS { mp4_m424_enter, 0 }
+extern void mp4_m423_enter(void);
+#define MP4_M423_CTORS { mp4_m423_enter, 0 }
+extern void mp4_m422_enter(void);
+#define MP4_M422_CTORS { mp4_m422_enter, 0 }
+extern void mp4_m421_enter(void);
+#define MP4_M421_CTORS { mp4_m421_enter, 0 }
+extern void mp4_m420_enter(void);
+#define MP4_M420_CTORS { mp4_m420_enter, 0 }
+extern void mp4_m419_enter(void);
+#define MP4_M419_CTORS { mp4_m419_enter, 0 }
+extern void mp4_m417_enter(void);
+#define MP4_M417_CTORS { mp4_m417_enter, 0 }
+extern void mp4_m416_enter(void);
+#define MP4_M416_CTORS { mp4_m416_enter, 0 }
+extern void mp4_m414_enter(void);
+#define MP4_M414_CTORS { mp4_m414_enter, 0 }
+extern void mp4_m411_enter(void);
+#define MP4_M411_CTORS { mp4_m411_enter, 0 }
+extern void mp4_m410_enter(void);
+#define MP4_M410_CTORS { mp4_m410_enter, 0 }
+extern void mp4_m407_enter(void);
+#define MP4_M407_CTORS { mp4_m407_enter, 0 }
+extern void mp4_m405_enter(void);
+#define MP4_M405_CTORS { mp4_m405_enter, 0 }
+extern void mp4_m403_enter(void);
+#define MP4_M403_CTORS { mp4_m403_enter, 0 }
+extern void mp4_m402_enter(void);
+#define MP4_M402_CTORS { mp4_m402_enter, 0 }
+extern void mp4_m401_enter(void);
+#define MP4_M401_CTORS { mp4_m401_enter, 0 }
+extern void mp4_m418_enter(void);
+#define MP4_M418_CTORS { mp4_m418_enter, 0 }
+extern void mp4_m413_enter(void);
+#define MP4_M413_CTORS { mp4_m413_enter, 0 }
 /* MP4 boards rebuilt on MP6's board engine (mp4/boards/<board>/board.c, MP6-side code). */
 extern void mp4w01_reset(void);
 #define MP4_W01_CTORS { mp4w01_reset, 0 }
@@ -269,6 +385,64 @@ extern void modw30_reset(void);
 #define MOD_W30_CTORS { modw30_reset, 0 }
 #define MP4_MODULE_DLLS(X) \
     X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS) \
+    X(mp4m428, "dll/mp4m428dll.rel", mp4m428_prolog, mp4m428_epilog, "mp4m428dll", MP4M428, MP4_M428_CTORS) \
+    X(mp4m427, "dll/mp4m427dll.rel", mp4m427_prolog, mp4m427_epilog, "mp4m427dll", MP4M427, MP4_M427_CTORS) \
+    X(mp4m425, "dll/mp4m425dll.rel", mp4m425_prolog, mp4m425_epilog, "mp4m425dll", MP4M425, MP4_M425_CTORS) \
+    X(mp4m463, "dll/mp4m463dll.rel", mp4m463_prolog, mp4m463_epilog, "mp4m463dll", MP4M463, MP4_M463_CTORS) \
+    X(mp4m462, "dll/mp4m462dll.rel", mp4m462_prolog, mp4m462_epilog, "mp4m462dll", MP4M462, MP4_M462_CTORS) \
+    X(mp4m461, "dll/mp4m461dll.rel", mp4m461_prolog, mp4m461_epilog, "mp4m461dll", MP4M461, MP4_M461_CTORS) \
+    X(mp4m460, "dll/mp4m460dll.rel", mp4m460_prolog, mp4m460_epilog, "mp4m460dll", MP4M460, MP4_M460_CTORS) \
+    X(mp4m459, "dll/mp4m459dll.rel", mp4m459_prolog, mp4m459_epilog, "mp4m459dll", MP4M459, MP4_M459_CTORS) \
+    X(mp4m458, "dll/mp4m458dll.rel", mp4m458_prolog, mp4m458_epilog, "mp4m458dll", MP4M458, MP4_M458_CTORS) \
+    X(mp4m457, "dll/mp4m457dll.rel", mp4m457_prolog, mp4m457_epilog, "mp4m457dll", MP4M457, MP4_M457_CTORS) \
+    X(mp4m453, "dll/mp4m453dll.rel", mp4m453_prolog, mp4m453_epilog, "mp4m453dll", MP4M453, MP4_M453_CTORS) \
+    X(mp4m451, "dll/mp4m451dll.rel", mp4m451_prolog, mp4m451_epilog, "mp4m451dll", MP4M451, MP4_M451_CTORS) \
+    X(mp4m450, "dll/mp4m450dll.rel", mp4m450_prolog, mp4m450_epilog, "mp4m450dll", MP4M450, MP4_M450_CTORS) \
+    X(mp4m449, "dll/mp4m449dll.rel", mp4m449_prolog, mp4m449_epilog, "mp4m449dll", MP4M449, MP4_M449_CTORS) \
+    X(mp4m448, "dll/mp4m448dll.rel", mp4m448_prolog, mp4m448_epilog, "mp4m448dll", MP4M448, MP4_M448_CTORS) \
+    X(mp4m447, "dll/mp4m447dll.rel", mp4m447_prolog, mp4m447_epilog, "mp4m447dll", MP4M447, MP4_M447_CTORS) \
+    X(mp4m446, "dll/mp4m446dll.rel", mp4m446_prolog, mp4m446_epilog, "mp4m446dll", MP4M446, MP4_M446_CTORS) \
+    X(mp4m445, "dll/mp4m445dll.rel", mp4m445_prolog, mp4m445_epilog, "mp4m445dll", MP4M445, MP4_M445_CTORS) \
+    X(mp4m442, "dll/mp4m442dll.rel", mp4m442_prolog, mp4m442_epilog, "mp4m442dll", MP4M442, MP4_M442_CTORS) \
+    X(mp4m433, "dll/mp4m433dll.rel", mp4m433_prolog, mp4m433_epilog, "mp4m433dll", MP4M433, MP4_M433_CTORS) \
+    X(mp4m406, "dll/mp4m406dll.rel", mp4m406_prolog, mp4m406_epilog, "mp4m406dll", MP4M406, MP4_M406_CTORS) \
+    X(mp4m435, "dll/mp4m435dll.rel", mp4m435_prolog, mp4m435_epilog, "mp4m435dll", MP4M435, MP4_M435_CTORS) \
+    X(mp4m415, "dll/mp4m415dll.rel", mp4m415_prolog, mp4m415_epilog, "mp4m415dll", MP4M415, MP4_M415_CTORS) \
+    X(mp4m456, "dll/mp4m456dll.rel", mp4m456_prolog, mp4m456_epilog, "mp4m456dll", MP4M456, MP4_M456_CTORS) \
+    X(mp4m455, "dll/mp4m455dll.rel", mp4m455_prolog, mp4m455_epilog, "mp4m455dll", MP4M455, MP4_M455_CTORS) \
+    X(mp4m443, "dll/mp4m443dll.rel", mp4m443_prolog, mp4m443_epilog, "mp4m443dll", MP4M443, MP4_M443_CTORS) \
+    X(mp4m440, "dll/mp4m440dll.rel", mp4m440_prolog, mp4m440_epilog, "mp4m440dll", MP4M440, MP4_M440_CTORS) \
+    X(mp4m438, "dll/mp4m438dll.rel", mp4m438_prolog, mp4m438_epilog, "mp4m438dll", MP4M438, MP4_M438_CTORS) \
+    X(mp4m437, "dll/mp4m437dll.rel", mp4m437_prolog, mp4m437_epilog, "mp4m437dll", MP4M437, MP4_M437_CTORS) \
+    X(mp4m436, "dll/mp4m436dll.rel", mp4m436_prolog, mp4m436_epilog, "mp4m436dll", MP4M436, MP4_M436_CTORS) \
+    X(mp4m432, "dll/mp4m432dll.rel", mp4m432_prolog, mp4m432_epilog, "mp4m432dll", MP4M432, MP4_M432_CTORS) \
+    X(mp4m431, "dll/mp4m431dll.rel", mp4m431_prolog, mp4m431_epilog, "mp4m431dll", MP4M431, MP4_M431_CTORS) \
+    X(mp4m409, "dll/mp4m409dll.rel", mp4m409_prolog, mp4m409_epilog, "mp4m409dll", MP4M409, MP4_M409_CTORS) \
+    X(mp4m408, "dll/mp4m408dll.rel", mp4m408_prolog, mp4m408_epilog, "mp4m408dll", MP4M408, MP4_M408_CTORS) \
+    X(mp4m441, "dll/mp4m441dll.rel", mp4m441_prolog, mp4m441_epilog, "mp4m441dll", MP4M441, MP4_M441_CTORS) \
+    X(mp4m439, "dll/mp4m439dll.rel", mp4m439_prolog, mp4m439_epilog, "mp4m439dll", MP4M439, MP4_M439_CTORS) \
+    X(mp4m434, "dll/mp4m434dll.rel", mp4m434_prolog, mp4m434_epilog, "mp4m434dll", MP4M434, MP4_M434_CTORS) \
+    X(mp4m430, "dll/mp4m430dll.rel", mp4m430_prolog, mp4m430_epilog, "mp4m430dll", MP4M430, MP4_M430_CTORS) \
+    X(mp4m429, "dll/mp4m429dll.rel", mp4m429_prolog, mp4m429_epilog, "mp4m429dll", MP4M429, MP4_M429_CTORS) \
+    X(mp4m426, "dll/mp4m426dll.rel", mp4m426_prolog, mp4m426_epilog, "mp4m426dll", MP4M426, MP4_M426_CTORS) \
+    X(mp4m424, "dll/mp4m424dll.rel", mp4m424_prolog, mp4m424_epilog, "mp4m424dll", MP4M424, MP4_M424_CTORS) \
+    X(mp4m423, "dll/mp4m423dll.rel", mp4m423_prolog, mp4m423_epilog, "mp4m423dll", MP4M423, MP4_M423_CTORS) \
+    X(mp4m422, "dll/mp4m422dll.rel", mp4m422_prolog, mp4m422_epilog, "mp4m422dll", MP4M422, MP4_M422_CTORS) \
+    X(mp4m421, "dll/mp4m421dll.rel", mp4m421_prolog, mp4m421_epilog, "mp4m421dll", MP4M421, MP4_M421_CTORS) \
+    X(mp4m420, "dll/mp4m420dll.rel", mp4m420_prolog, mp4m420_epilog, "mp4m420dll", MP4M420, MP4_M420_CTORS) \
+    X(mp4m419, "dll/mp4m419dll.rel", mp4m419_prolog, mp4m419_epilog, "mp4m419dll", MP4M419, MP4_M419_CTORS) \
+    X(mp4m417, "dll/mp4m417dll.rel", mp4m417_prolog, mp4m417_epilog, "mp4m417dll", MP4M417, MP4_M417_CTORS) \
+    X(mp4m416, "dll/mp4m416dll.rel", mp4m416_prolog, mp4m416_epilog, "mp4m416dll", MP4M416, MP4_M416_CTORS) \
+    X(mp4m414, "dll/mp4m414dll.rel", mp4m414_prolog, mp4m414_epilog, "mp4m414dll", MP4M414, MP4_M414_CTORS) \
+    X(mp4m411, "dll/mp4m411dll.rel", mp4m411_prolog, mp4m411_epilog, "mp4m411dll", MP4M411, MP4_M411_CTORS) \
+    X(mp4m410, "dll/mp4m410dll.rel", mp4m410_prolog, mp4m410_epilog, "mp4m410dll", MP4M410, MP4_M410_CTORS) \
+    X(mp4m407, "dll/mp4m407dll.rel", mp4m407_prolog, mp4m407_epilog, "mp4m407dll", MP4M407, MP4_M407_CTORS) \
+    X(mp4m405, "dll/mp4m405dll.rel", mp4m405_prolog, mp4m405_epilog, "mp4m405dll", MP4M405, MP4_M405_CTORS) \
+    X(mp4m403, "dll/mp4m403dll.rel", mp4m403_prolog, mp4m403_epilog, "mp4m403dll", MP4M403, MP4_M403_CTORS) \
+    X(mp4m402, "dll/mp4m402dll.rel", mp4m402_prolog, mp4m402_epilog, "mp4m402dll", MP4M402, MP4_M402_CTORS) \
+    X(mp4m401, "dll/mp4m401dll.rel", mp4m401_prolog, mp4m401_epilog, "mp4m401dll", MP4M401, MP4_M401_CTORS) \
+    X(mp4m418, "dll/mp4m418dll.rel", mp4m418_prolog, mp4m418_epilog, "mp4m418dll", MP4M418, MP4_M418_CTORS) \
+    X(mp4m413, "dll/mp4m413dll.rel", mp4m413_prolog, mp4m413_epilog, "mp4m413dll", MP4M413, MP4_M413_CTORS) \
     X(mp4w01, "dll/mp4w01dll.rel", mp4w01_prolog, mp4w01_epilog, "mp4w01dll", MP4W01, MP4_W01_CTORS) \
     X(modw30, "dll/modw30dll.rel", modw30_prolog, modw30_epilog, "modw30dll", MODW30, MOD_W30_CTORS)
 #define MP6_COVERAGE_DLLS(X) \

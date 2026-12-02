@@ -43,4 +43,8 @@ void Mp4OrbGive(int playerNo, int capsuleNo);
  * Shows "..." when the file or message is missing. */
 u32 Mp4MessGet(int group, int index);
 
+/* The raw MP4 string (MP6 character set, MP4 control codes, zero-terminated) of group/index in
+ * mess/board_e.dat, or NULL. Used by the MP4 minigame layer (mp4_runtime.c Mp4MessNum). */
+const u8 *Mp4MessRawGet(int group, int index);
+
 #endif

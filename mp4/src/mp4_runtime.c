@@ -6,6 +6,7 @@
 #include "game/objsub.h"
 #include "game/process.h"
 
+#include <stdarg.h>
 #include <string.h>
 
 #undef omOvlReturnEx
@@ -15,6 +16,9 @@
 s32 mp4_omcurovl = DLL_NONE;
 PlayerConfig mp4_GWPlayerCfg[4];
 SystemState mp4_GWSystem;
+GameStat mp4_GWGameStat = { 1 /* English */ };
+#undef Hu3DLocalLight
+HU3D_LIGHT (*mp4_Hu3DLocalLightP)[32] = (HU3D_LIGHT (*)[32])Hu3DLocalLight; /* see mp4compat.h */
 
 static HUPROCESS *mp4SeqMainProc;
 static BOOL mp4MinigameActive;
@@ -97,8 +101,13 @@ static void Mp4SystemSync(s32 mp4Ovl)
     mp4_GWSystem.mess_delay = GwSystem.comKeyDelay;
     mp4_GWSystem.mess_speed = GwSystem.messSpeed;
     mp4_GWSystem.mg_next = (mg < 0) ? 0xFFFF : (u16)mg;
-    mp4_GWSystem.mg_type = (mg < 0) ? -1 : mgInfoTbl[mg].type;
-    mgTypeCurr = mp4_GWSystem.mg_type;
+    /* GWSystem.mg_type is not the category: MP4's board (mg_setup.c) and Mini-Game mode set it
+     * to -1 before a minigame, and games read it as a variant number where -1 means random (m411,
+     * m451 Jigsaw Jitters' puzzle, m433, m450's stage progress). The category is mgTypeCurr. */
+    mp4_GWSystem.mg_type = -1;
+    mgTypeCurr = (mg < 0) ? -1 : mgInfoTbl[mg].type;
+    mp4_GWGameStat.language = 1; /* English */
+    mp4_GWGameStat.rumble = GWRumbleGet() ? 1 : 0; /* GWRumbleGet -> MP6 GWVibrateGet */
 }
 
 static void Mp4SeqMainProcFunc(void)
@@ -146,6 +155,145 @@ void Mp4MinigameEnd(void)
         mp4SeqMainProc = NULL;
     }
     mp4_omcurovl = DLL_NONE;
+}
+
+/* Dolphin SDK functions MP4 minigames call (MTXTranspose: m408 m409 m417 ...; QUATInverse: m438 ...)
+ * that MP6 never used, so Starlit doesn't provide them. Weak, so a later Starlit implementation wins.
+ * Same results as the SDK's C versions. */
+__attribute__((weak)) void PSMTXTranspose(const Mtx src, Mtx xPose)
+{
+    Mtx tmp;
+    tmp[0][0] = src[0][0];
+    tmp[0][1] = src[1][0];
+    tmp[0][2] = src[2][0];
+    tmp[0][3] = 0.0f;
+    tmp[1][0] = src[0][1];
+    tmp[1][1] = src[1][1];
+    tmp[1][2] = src[2][1];
+    tmp[1][3] = 0.0f;
+    tmp[2][0] = src[0][2];
+    tmp[2][1] = src[1][2];
+    tmp[2][2] = src[2][2];
+    tmp[2][3] = 0.0f;
+    memcpy(xPose, tmp, sizeof(Mtx));
+}
+
+__attribute__((weak)) void PSQUATInverse(const Quaternion *src, Quaternion *inv)
+{
+    f32 mag = src->x * src->x + src->y * src->y + src->z * src->z + src->w * src->w;
+    f32 norminv = (mag != 0.0f) ? 1.0f / mag : 0.0f;
+    inv->x = -src->x * norminv;
+    inv->y = -src->y * norminv;
+    inv->z = -src->z * norminv;
+    inv->w = src->w * norminv;
+}
+
+/* MP4's HuSprAnimRead leaves useNum at 0: the reader's reference isn't counted. Particles and
+ * sprites add theirs and free the graph when the last one goes. Some minigames (m401) still call
+ * HuSprAnimKill on graphs their particles use, or after the particles already freed them; on the
+ * GameCube that freed memory twice without complaint, while Starlit's ANM ownership table aborts.
+ * So for MP4 code a kill is a no-op on a graph that is gone or still in use. */
+int mp6_anim_is_registered(const ANIMDATA *anim);
+#undef HuSprAnimKill
+void Mp4HuSprAnimKill(ANIMDATA *anim)
+{
+    if (!anim || !mp6_anim_is_registered(anim)) {
+        return; /* already freed by its last user */
+    }
+    if (anim->useNum > 0) {
+        return; /* still drawn by a particle or sprite, which frees it */
+    }
+    HuSprAnimKill(anim);
+}
+
+/* ---- MP4 text. MP4 code passes MAKE_MESSID(bank, n) message numbers to the window functions;
+ * MP6 would look those up in its own message table (wrong text, or a crash past its end: m435
+ * m436 m437 m457). mp4compat.h routes every window entry point through Mp4MessNum, which turns an
+ * MP4 number into a pointer to MP4's own English string (mess/board_e.dat, group = bank + 1), the
+ * form MP6 windows already accept. Strings are copied once into a pool and never moved, because a
+ * window keeps the pointer while it shows the text. */
+const u8 *Mp4MessRawGet(int group, int index);
+
+#define MP4_MESS_POOL_SIZE 0x40000
+#define MP4_MESS_ENTRY_MAX 1024
+static char mp4MessPool[MP4_MESS_POOL_SIZE];
+static u32 mp4MessPoolUsed;
+static struct {
+    u32 messId;
+    char *text;
+} mp4MessEntry[MP4_MESS_ENTRY_MAX];
+static s32 mp4MessEntryNum;
+
+u32 Mp4MessNum(u32 mess)
+{
+    const u8 *src;
+    char *dst;
+    u32 len;
+    s32 i;
+
+    /* Pointers (Starlit keeps them at 0x10000000 and up) and 0 pass through. */
+    if (mess == 0 || mess >= 0x01000000) {
+        return mess;
+    }
+    for (i = 0; i < mp4MessEntryNum; i++) {
+        if (mp4MessEntry[i].messId == mess) {
+            return (u32)(uintptr_t)mp4MessEntry[i].text;
+        }
+    }
+    src = Mp4MessRawGet((s32)(mess >> 16) + 1, (s32)(mess & 0xFFFF));
+    if (src == NULL) {
+        OSReport("mp4mess: no MP4 message %d/%d\n", (int)(mess >> 16), (int)(mess & 0xFFFF));
+        return mess;
+    }
+    for (len = 0; src[len] != 0; len++) {
+    }
+    if (mp4MessEntryNum >= MP4_MESS_ENTRY_MAX || mp4MessPoolUsed + len + 1 > MP4_MESS_POOL_SIZE) {
+        OSReport("mp4mess: text pool full\n");
+        return mess;
+    }
+    dst = &mp4MessPool[mp4MessPoolUsed];
+    i = 0;
+    if (*src == 0x0B) { /* MP4's start-of-message marker */
+        src++;
+    }
+    while (*src != 0) {
+        if (*src == 0x1C) { /* MP4 speaker code + number: MP6's speaker table has one entry */
+            src += (src[1] != 0) ? 2 : 1;
+            continue;
+        }
+        dst[i++] = (char)*src++;
+    }
+    dst[i] = 0;
+    mp4MessPoolUsed += (u32)i + 1;
+    mp4MessEntry[mp4MessEntryNum].messId = mess;
+    mp4MessEntry[mp4MessEntryNum].text = dst;
+    mp4MessEntryNum++;
+    return (u32)(uintptr_t)dst;
+}
+
+#undef HuWinMesMaxSizeGet
+void Mp4HuWinMesMaxSizeGet(s16 messCnt, HuVec2f *maxSize, ...)
+{
+    u32 m[8];
+    va_list args;
+    s16 i;
+
+    va_start(args, maxSize);
+    for (i = 0; i < messCnt && i < 8; i++) {
+        m[i] = Mp4MessNum(va_arg(args, u32));
+    }
+    va_end(args);
+    switch (messCnt) {
+    case 0: HuWinMesMaxSizeGet(0, maxSize); break;
+    case 1: HuWinMesMaxSizeGet(1, maxSize, m[0]); break;
+    case 2: HuWinMesMaxSizeGet(2, maxSize, m[0], m[1]); break;
+    case 3: HuWinMesMaxSizeGet(3, maxSize, m[0], m[1], m[2]); break;
+    case 4: HuWinMesMaxSizeGet(4, maxSize, m[0], m[1], m[2], m[3]); break;
+    case 5: HuWinMesMaxSizeGet(5, maxSize, m[0], m[1], m[2], m[3], m[4]); break;
+    case 6: HuWinMesMaxSizeGet(6, maxSize, m[0], m[1], m[2], m[3], m[4], m[5]); break;
+    case 7: HuWinMesMaxSizeGet(7, maxSize, m[0], m[1], m[2], m[3], m[4], m[5], m[6]); break;
+    default: HuWinMesMaxSizeGet(8, maxSize, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]); break;
+    }
 }
 
 void Mp4HuSetVecF(Vec *dest, f32 x, f32 y, f32 z)

@@ -164,7 +164,7 @@ enum {
 };
 
 enum {
-    DATADIR_E3SETUP = DATADIR_ID_E3SETUP << 16,
+    DATADIR_E3SETUP = 0, /* not moved: see porting/gen_mp4compat.py */
     DATADIR_BBATTLE = DATADIR_ID_BBATTLE << 16,
     DATADIR_BGUEST = DATADIR_ID_BGUEST << 16,
     DATADIR_BKOOPA = DATADIR_ID_BKOOPA << 16,

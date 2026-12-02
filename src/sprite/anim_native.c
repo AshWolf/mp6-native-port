@@ -436,6 +436,12 @@ void mp6_anim_before_bulk_free(int heap, uint32_t tag)
     }
 }
 
+int mp6_anim_is_registered(const ANIMDATA *anim)
+{
+    MP6AnimRecord *record = anim ? mp6_anim_find_key(anim) : NULL;
+    return record != NULL && record->anim == anim;
+}
+
 size_t mp6_anim_cache_live_count(void)
 {
     return s_animRecordLive;

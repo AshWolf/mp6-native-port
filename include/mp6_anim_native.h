@@ -38,6 +38,10 @@ void mp6_anim_before_bulk_free(int heap, uint32_t tag);
  * the native graph or its packed backing allocation. */
 void mp6_anim_before_direct_free(const void *ptr);
 
+/* Whether anim is a live native graph (not yet freed). Used by the MP4 layer, whose minigames free
+ * animations they no longer own (mp4/src/mp4_runtime.c Mp4HuSprAnimKill). */
+int mp6_anim_is_registered(const ANIMDATA *anim);
+
 /* Test/diagnostic census of live cache records. */
 size_t mp6_anim_cache_live_count(void);
 
