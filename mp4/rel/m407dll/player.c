@@ -161,7 +161,8 @@ ObjFuncs lbl_1_data_15C[] = { fn_1_A88, fn_1_A8C, fn_1_C58, fn_1_CF4, fn_1_DB4, 
 
 u8 lbl_1_data_184[4][2] = { { 0x3C, 0x0F }, { 0x50, 0x0F }, { 0x64, 0x14 }, { 0x78, 0x14 } };
 
-inline void SetDominationDataStuff(omObjData *arg0, s32 val0, s32 val1)
+/* STARLIT: static -- a plain C99 inline definition emits no external symbol, so -O0 (debug) builds failed to link. */
+static inline void SetDominationDataStuff(omObjData *arg0, s32 val0, s32 val1)
 {
     unkDominationData *temp_r29 = arg0->data;
     temp_r29->unk_1C = val0;

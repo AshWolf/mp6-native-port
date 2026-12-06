@@ -1299,7 +1299,8 @@ UnkM432DllBss0SubStruct *fn_1_5208(s32 arg0, UnkM432DllBss0SubStruct *arg1)
     return NULL;
 }
 
-inline void fn_1_52B8_inline(Vec *arg0, float arg8, float arg9, float argA)
+/* STARLIT: static -- a plain C99 inline definition emits no external symbol, so -O0 (debug) builds failed to link. */
+static inline void fn_1_52B8_inline(Vec *arg0, float arg8, float arg9, float argA)
 {
     arg0->x = arg8;
     arg0->y = arg9;
