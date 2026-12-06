@@ -170,6 +170,9 @@ void mp4mx_master_volume(int volume)
     sndMasterVolume((u8)(volume & 127), 0, 1, 0);
 }
 
+void mp4mx_lock(void) { hwDisableIrq(); }
+void mp4mx_unlock(void) { hwEnableIrq(); }
+
 /* Leftover frames of the last block the device didn't take yet. Audio thread only. */
 static int16_t g_pending[MP4MX_BLOCK_FRAMES * 2];
 static uint32_t g_pendingPos = MP4MX_BLOCK_FRAMES;

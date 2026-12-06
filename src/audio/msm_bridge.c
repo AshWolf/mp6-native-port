@@ -299,6 +299,28 @@ static int16_t mp6_clamp16(int32_t v)
     return (int16_t)v;
 }
 
+/* mods: MP6_AUDIO_WAV_DUMP_ARM=mp4 starts the capture window on the first MP4 sound (an MP4
+ * minigame's music or effects, src/mp4/mp4_music.c) instead of the first MP6 one. */
+static int mp6_wav_arm_mp4_only(void)
+{
+    static int s_mp4 = -1;
+    if (s_mp4 < 0) {
+        const char *e = getenv("MP6_AUDIO_WAV_DUMP_ARM");
+        s_mp4 = (e != NULL && strcmp(e, "mp4") == 0) ? 1 : 0;
+    }
+    return s_mp4;
+}
+
+void mp6_msm_wav_arm_mp4(void)
+{
+    mp6_lock();
+    if (!g_wavArmed) {
+        g_wavArmed = 1;
+        printf("[AUDIO] first MP4 sound -- MP6_AUDIO_WAV_DUMP capture window (if enabled) starts now\n");
+    }
+    mp6_unlock();
+}
+
 static void mp6_wav_capture(const int16_t *out, uint32_t frames, int armed)
 {
     uint32_t room, take;
@@ -1708,7 +1730,7 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
     g_chan[chan].fadeAction = MP6_FADE_NONE;
     g_chan[chan].fadeStep = 0.0f;
     g_chan[chan].fadeMul = startPaused ? 0.0f : 1.0f;
-    if (!g_wavArmed) {
+    if (!g_wavArmed && !mp6_wav_arm_mp4_only()) {
         g_wavArmed = 1;
         firstWav = 1;
     }
@@ -1844,7 +1866,7 @@ s32 msmStreamPauseAll(BOOL pause, s32 speed)
     int i;
     float step;
     printf("[AUDIO] msmStreamPauseAll(pause=%d, speed=%d)\n", (int)pause, (int)speed);
-    for (i = 0; i < MP4_MUS_SLOTS; i++) mp4_music_pause(i, pause, speed); /* mods: MP4 music */
+    mp4_sound_pause_all(1, 0, pause, speed); /* mods: MP4 songs (MP6's and MP4 code's) and jingles */
     mp6_lock();
     step = mp6_fade_step_from_speed(speed);
     for (i = 0; i < g_chanMax; i++) {
@@ -2448,7 +2470,7 @@ int msmSePlay(int seId, MSM_SEPARAM *param)
     g_sfxVoice[slot].tlReported = 0;
     seNo = g_sfxVoice[slot].no;
     totalFramesForLog = g_sfxVoice[slot].totalFrames;
-    if (!g_wavArmed) {
+    if (!g_wavArmed && !mp6_wav_arm_mp4_only()) {
         g_wavArmed = 1;
         firstWav = 1;
     }
@@ -2652,6 +2674,7 @@ s32 msmSePauseAll(BOOL pause, s32 speed)
     int i;
     float step;
     printf("[AUDIO] msmSePauseAll(pause=%d, speed=%d)\n", (int)pause, (int)speed);
+    mp4_sound_pause_all(0, 1, pause, speed); /* mods: MP4 code's sound effects */
     mp6_lock();
     step = mp6_fade_step_from_speed(speed);
     for (i = 0; i < mp6_sfx_voice_cap(); i++) {

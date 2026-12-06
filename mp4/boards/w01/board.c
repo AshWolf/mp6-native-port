@@ -45,6 +45,7 @@
 #include "mp6_events.h" /* test harness events: w01.rocket, w01.merrygo */
 #include "../../../src/mp4/mp4_board.h"
 #include "../../../src/mp4/mp4_music.h" /* MP4 MusyX songs as stream ids */
+#include "../../../src/mp4/mp4_board_sfx.h" /* MP4's own sound effects for the events */
 
 /* MP4 data directories (index in include/mp4_datadir_table.h). */
 #define MP4_DIR_BGUEST 2
@@ -136,6 +137,7 @@ static HuVecF openingRot = { -40.0f, 0.0f, 0.0f };
 static HuVecF boardCenter = { -311.0f, 0.0f, -98.0f };
 
 static void CoasterReset(void);
+static HUPROCESS *w01SfxTestProc; /* MP4_W01_TEST_SFX sound check */
 
 void mp4w01_reset(void)
 {
@@ -149,6 +151,7 @@ void mp4w01_reset(void)
     starMasuId = 0;
     cupSide = 0;
     cupCenter = 0;
+    w01SfxTestProc = NULL;
     CoasterReset();
     for (i = 0; i < GW_PLAYER_MAX; i++) {
         cupExitPending[i] = 0;
@@ -202,6 +205,94 @@ static void StarMove(void)
     }
     work->starIndex = (u8)((work->starIndex + 1) % (work->starCount ? work->starCount : 1));
     StarMasuActivate();
+}
+
+/* ---- Sound effects ---- */
+
+/* MP4's own sound effects for the events: the ids MP4's w01Dll (main.c, mg_coin.c, mg_item.c)
+ * passed to HuAudFXPlay, from the board's group set (MSM_GRPSET_BD1: group 19) and MP4's base
+ * groups (coins, item get), played through MP4's sound manager (src/mp4/mp4_board_sfx.c). MP4
+ * played them all non-positionally. Without MP4's sound bank the events fall back to MP6's
+ * nearest sound (W01Se's mp6Id; -1 for none). */
+#define W01_SE_COIN_GET 0x007        /* a coin caught: rocket coin rain, coaster coins */
+#define W01_SE_COIN_PAY 0x00E        /* one coin of a fee (MP4's coaster fee) */
+#define W01_SE_COIN_PAID 0x00F       /* after the fee */
+#define W01_SE_COASTER_END 0x401     /* the ride is over (MP4 CoasterExit) */
+#define W01_SE_COASTER_GO 0x402      /* fee paid, off to the car */
+#define W01_SE_CUP_ARROW 0x403       /* a turntable's arrow turns (MP4 CupExec) */
+#define W01_SE_ROCKET_LAUNCH_A 0x406 /* lift-off (two layers) */
+#define W01_SE_ROCKET_LAUNCH_B 0x407
+#define W01_SE_ROCKET_IDLE 0x408     /* rocket idling, from the timer to lift-off (loops) */
+#define W01_SE_MERRYGO_HIT 0x40A     /* the ring stops: the winning panel lights */
+#define W01_SE_COASTER_RIDE 0x40C    /* the car running with a rider (loops) */
+#define W01_SE_MERRYGO_UP_A 0x40D    /* the prize panels rise (two layers) */
+#define W01_SE_MERRYGO_UP_B 0x40E
+#define W01_SE_MERRYGO_DOWN 0x40F    /* the prize panels go back down */
+#define W01_SE_CUP_SPIN 0x410        /* a turntable carrying a rider (loops) */
+#define W01_SE_COASTER_EMPTY 0x412   /* the empty car going round (loops) */
+#define W01_SE_COASTER_START 0x413   /* the ride starts */
+#define W01_SE_ROCKET_TOP 0x332      /* the rocket reaches its column (board common) */
+#define W01_SE_ITEM_APPEAR 0x310     /* the prize appears over the panel (board common) */
+#define W01_SE_ITEM_GLOW 0x35F       /* the prize hovering (loops) */
+#define W01_SE_ITEM_TAKE 0x30D       /* the prize goes to the player */
+#define W01_JINGLE_ITEM_GET 2        /* MP4's item-get jingle (HuAudSStreamPlay) */
+
+static const int w01SfxGrp[] = { MP4_GRP_BD1_MUS, MP4_GRP_BD1_SE }; /* MSM_GRPSET_BD1, songs first */
+
+static int W01Se(const char *tag, int mp4Id, int mp6Id)
+{
+    /* MP6's sound only without MP4 sound. An MP4 effect MusyX refuses (no free voice: MP4's bank
+     * gives the fee's coin sound one voice) just doesn't play, as with MP4's own HuAudFXPlay. */
+    if (!Mp4BoardSfxReady()) {
+        if (mp6Id >= 0) {
+            mbAudFXPlay(mp6Id);
+        }
+        return 0;
+    }
+    return Mp4BoardSfxPlay(tag, mp4Id);
+}
+
+/* Test lever MP4_W01_TEST_SFX: a sound check a few seconds after the board loads -- every effect
+ * above in turn, about a second each, with MP6's own coin sounds after MP4's for comparison.
+ * MP4_W01_TEST_SFX=quiet mutes the music meanwhile (stream master volume), to measure levels. */
+static void W01SfxTestExec(void)
+{
+    /* Negative entries are MP6 sounds, -(id + 1): its coin get and coin loss, for comparison. The
+     * two loudest effects come first and again last, away from MP6's own board-opening sounds. */
+    static const int tbl[] = { W01_SE_COASTER_EMPTY, W01_SE_CUP_ARROW, W01_SE_COIN_GET, -(MSM_SE_CMN_08 + 1),
+        W01_SE_COIN_PAY, -(MSM_SE_CMN_15 + 1), W01_SE_COIN_PAID, W01_SE_COASTER_GO, W01_SE_COASTER_START,
+        W01_SE_COASTER_RIDE, W01_SE_COASTER_END, W01_SE_COASTER_EMPTY, W01_SE_CUP_ARROW, W01_SE_CUP_SPIN,
+        W01_SE_ROCKET_IDLE, W01_SE_ROCKET_LAUNCH_A, W01_SE_ROCKET_LAUNCH_B, W01_SE_ROCKET_TOP,
+        W01_SE_MERRYGO_UP_A, W01_SE_MERRYGO_UP_B, W01_SE_MERRYGO_HIT, W01_SE_ITEM_APPEAR, W01_SE_ITEM_GLOW,
+        W01_SE_ITEM_TAKE, W01_SE_MERRYGO_DOWN, W01_SE_COASTER_EMPTY, W01_SE_CUP_ARROW };
+    const char *mode = getenv("MP4_W01_TEST_SFX");
+    BOOL quietF = mode != NULL && strcmp(mode, "quiet") == 0;
+    int i;
+
+    HuPrcSleep(4 * 60);
+    if (quietF) {
+        msmStreamSetMasterVolume(0);
+    }
+    for (i = 0; i < (int)(sizeof(tbl) / sizeof(tbl[0])); i++) {
+        int seNo;
+
+        if (tbl[i] < 0) {
+            OSReport("[MP4SFX] w01 test: MP6 se=%d for comparison\n", -tbl[i] - 1);
+            mbAudFXPlay(-tbl[i] - 1);
+            HuPrcSleep(66);
+            continue;
+        }
+        seNo = W01Se("test", tbl[i], -1);
+        HuPrcSleep(60);
+        Mp4BoardSfxStop(seNo, 0); /* the looping ones */
+        HuPrcSleep(6);
+    }
+    if (quietF) {
+        msmStreamSetMasterVolume(127);
+    }
+    OSReport("[MP4SFX] w01 test: done\n");
+    w01SfxTestProc = NULL;
+    HuPrcEnd();
 }
 
 /* ---- Mushroom space: land on it to get an orb (shared: Mp4OrbGiftMasuExec, src/mp4/mp4_board.c) ---- */
@@ -264,6 +355,7 @@ static void CupArrowTurn(int side)
     float diff;
 
     work->cupDir[side] = (u8)(dir ^ 1);
+    W01Se("cup.arrow", W01_SE_CUP_ARROW, -1);
     diff = rotYNew - rotY;
     if (diff > 180.0f) {
         diff -= 360.0f;
@@ -342,6 +434,7 @@ static void CupRide(int playerNo)
     float best = 1e12f;
     float speed;
     int seat = 0;
+    int spinSe;
     int i;
 
     GwPlayer[playerNo].moveF = TRUE;
@@ -391,6 +484,7 @@ static void CupRide(int playerNo)
     mbPlayerRotSet(playerNo, 0.0f, 0.0f, 0.0f);
     mbObjHookSet(dish, cupSeatName[seat], mbPlayerObjIDGet(playerNo));
     CupMotSpeedSet(side, 1.0f);
+    spinSe = W01Se("cup.spin", W01_SE_CUP_SPIN, -1); /* MP4 CupObjJumpWait */
     /* Spin until the cup comes within 300 units of the exit, then slow to a stop. */
     mbMasuPosGet(exitId, &exitPos);
     for (i = 0; i < 1200; i++) {
@@ -412,6 +506,7 @@ static void CupRide(int playerNo)
         HuPrcVSleep();
     }
     CupMotSpeedSet(side, 0.0f);
+    Mp4BoardSfxStop(spinSe, 0); /* MP4 CupObjRotate */
     /* Hop off onto the exit. */
     mbObjHookObjReset(dish, cupSeatName[seat]);
     Hu3DModelObjPosGet(mbObjModelIDGet(dish), cupSeatName[seat], &seatPos);
@@ -514,9 +609,10 @@ static void W01CoinsPay(int playerNo, int num)
 
     for (i = 0; i < num; i++) {
         mbPlayerCoinAdd(playerNo, -1);
-        mbAudFXPlay(MSM_SE_CMN_15);
+        W01Se("fee", W01_SE_COIN_PAY, MSM_SE_CMN_15);
         HuPrcSleep(6);
     }
+    W01Se("fee", W01_SE_COIN_PAID, -1);
 }
 
 /* 2-choice fee prompt for the attractions. Returns TRUE once the player has paid. */
@@ -834,6 +930,7 @@ static void RocketExec(int playerNo, s16 masuId)
     int timerId;
     int timer;
     int padNo = GwPlayer[playerNo].padNo;
+    int idleSe;
     int i;
     int t;
 
@@ -913,6 +1010,7 @@ static void RocketExec(int playerNo, s16 masuId)
 
     /* Pick a rocket: 5 seconds (MP4 SpaceAmidaGameUpdate). */
     W01MusPlay(1, W01_MUS_ROCKET);
+    idleSe = W01Se("rocket.idle", W01_SE_ROCKET_IDLE, -1); /* MP4 SpaceAmidaGameOpen */
     timer = 5 * 60;
     timerId = GameMesTimerCreate(5);
     rocketGrow[rocketSel] = 0.08f;
@@ -1046,6 +1144,9 @@ static void RocketExec(int playerNo, s16 masuId)
         }
     }
     mbObjDispSet(smokeMdl, FALSE);
+    W01Se("rocket.launch", W01_SE_ROCKET_LAUNCH_A, -1);
+    W01Se("rocket.launch", W01_SE_ROCKET_LAUNCH_B, -1);
+    Mp4BoardSfxStop(idleSe, 0);
 
     /* Lift-off up the ladder (MP4 RocketObjUpdate cases 4-5). */
     {
@@ -1098,6 +1199,7 @@ static void RocketExec(int playerNo, s16 masuId)
 
         coinNum = (target == 0) ? 5 : (target == 2 ? 10 : 20);
         omVibrate(playerNo, 12, 6, 6);
+        W01Se("rocket.top", W01_SE_ROCKET_TOP, -1);
         mbObjDispSet(effMdl, TRUE);
         mbObjMotionSet(effMdl, 0, HU3D_MOTATTR_LOOP);
         mbObjPosSet(effMdl, rocketBoardPos.x + rocketEffPos[target].x,
@@ -1167,7 +1269,7 @@ static void RocketExec(int playerNo, s16 masuId)
             while (got < coinNum && coinPos[got].y <= pos.y + 80.0f) {
                 mbObjDispSet(coinMdl[got], FALSE);
                 mbPlayerCoinAdd(playerNo, 1);
-                mbAudFXPlay(MSM_SE_CMN_08);
+                W01Se("rocket.coin", W01_SE_COIN_GET, MSM_SE_CMN_08);
                 omVibrate(playerNo, 12, 6, 6);
                 got++;
             }
@@ -1368,6 +1470,7 @@ static void MerryGoExec(int playerNo, s16 masuId)
     int startId;
     int comDelay;
     int padNo = GwPlayer[playerNo].padNo;
+    int glowSe;
     int i;
     int t;
 
@@ -1452,6 +1555,8 @@ static void MerryGoExec(int playerNo, s16 masuId)
     mbObjAttrReset(itemUp, HU3D_MOTATTR_REV);
     mbObjMotionSet(itemUp, 0, 0);
     mbObjMotionSpeedSet(itemUp, 1.0f);
+    W01Se("merrygo.up", W01_SE_MERRYGO_UP_A, -1);
+    W01Se("merrygo.up", W01_SE_MERRYGO_UP_B, -1);
 
     /* Step up and watch the ring (MP4 RoundItemMain). */
     mbPlayerMasuMoveTo(playerNo, spotId, TRUE);
@@ -1603,6 +1708,7 @@ static void MerryGoExec(int playerNo, s16 masuId)
         mbObjRotGet(merryGoPanel[prize], &lightRot);
         mbObjPosSet(light, merryGoPos.x, merryGoPos.y + 66.0f + 1.0f, merryGoPos.z);
         mbObjRotSet(light, lightRot.x, lightRot.y + 1.0f, lightRot.z);
+        W01Se("merrygo.hit", W01_SE_MERRYGO_HIT, -1);
         for (t = 60; t > 0; t--) {
             mbObjDispSet(light, ((t / 4) & 1) == 0);
             MerryGoPrizeUpdate();
@@ -1610,6 +1716,9 @@ static void MerryGoExec(int playerNo, s16 masuId)
         }
         mbObjDispSet(light, FALSE);
     }
+    /* MP4 ItemGetCreate */
+    W01Se("merrygo.prize", W01_SE_ITEM_APPEAR, -1);
+    glowSe = W01Se("merrygo.prize", W01_SE_ITEM_GLOW, -1);
     for (t = 0; t < 40; t++) {
         float s = 0.6f + 0.4f * (t / 40.0f);
 
@@ -1626,12 +1735,15 @@ static void MerryGoExec(int playerNo, s16 masuId)
         mbCapObjKill(merryGoOrbMdl[i]);
         merryGoOrbMdl[i] = -1;
     }
+    W01Se("merrygo.take", W01_SE_ITEM_TAKE, -1); /* MP4 ItemGetWinExec */
+    Mp4BoardSfxStop(glowSe, 1000);
     mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_ZOOMIN);
     mbCameraMoveWait();
     mbPlayerRotateStart(playerNo, 0, 15);
     while (!mbPlayerRotateCheck(playerNo)) {
         HuPrcVSleep();
     }
+    Mp4BoardSfxJingle("merrygo.get", W01_JINGLE_ITEM_GET); /* MP4 RoundItemStreamWait */
     Mp4OrbGive(playerNo, capsule[prize]);
     mbWinCreate(2, Mp4MessGet(W01_MES_MERRYGO, 7), -1);
     mbWinTopWait();
@@ -1641,6 +1753,7 @@ static void MerryGoExec(int playerNo, s16 masuId)
     mbObjAttrSet(itemUp, HU3D_MOTATTR_REV);
     mbObjMotionSet(itemUp, 0, HU3D_MOTATTR_REV);
     mbObjMotionSpeedSet(itemUp, 1.0f);
+    W01Se("merrygo.down", W01_SE_MERRYGO_DOWN, -1);
     for (i = 0; i < W01_MERRYGO_PRIZES; i++) {
         if (merryGoPanelAnim[i] >= 0) {
             Hu3DAnimKill(merryGoPanelAnim[i]);
@@ -1903,6 +2016,7 @@ static void CoasterCoinCheck(void)
             coasterCoinF[i] = 1;
             mbObjDispSet(coasterCoinMdl[i], FALSE);
             mbPlayerCoinAdd(coasterPlayer, 1);
+            W01Se("coaster.coin", W01_SE_COIN_GET, MSM_SE_CMN_08);
             break;
         }
     }
@@ -2143,6 +2257,7 @@ static s16 CoasterRun(int riderNo)
     float time;
     int guard;
     BOOL carDoneF = FALSE;
+    int rideSe;
 
     coasterPlayer = riderNo >= 0 ? riderNo : 0;
     OSReport("[MP4-W01] coaster ride start: %s %d\n", riderNo >= 0 ? "player" : "empty car, landed by",
@@ -2162,6 +2277,10 @@ static s16 CoasterRun(int riderNo)
         CoasterCoinCreate();
         mbPlayerMotIdleSet(riderNo);
         W01MusPlay(1, W01_MUS_COASTER);
+        rideSe = W01Se("coaster.ride", W01_SE_COASTER_RIDE, -1); /* MP4 CoasterExec */
+        W01Se("coaster.start", W01_SE_COASTER_START, -1);
+    } else {
+        rideSe = W01Se("coaster.empty", W01_SE_COASTER_EMPTY, -1); /* MP4 CoasterLandExec */
     }
     mbStatusDispSetAll(FALSE);
     mbCameraLookAtFuncSet(CoasterCameraLookAt);
@@ -2221,7 +2340,9 @@ static s16 CoasterRun(int riderNo)
     OSReport("[MP4-W01] coaster run: %d frames, path max time %.1f, %.0f units\n", guard,
         coasterMaxTime, coasterTime);
     mbCameraLookAtFuncSet(NULL);
+    Mp4BoardSfxStop(rideSe, 0);
     if (riderNo >= 0) {
+        W01Se("coaster.end", W01_SE_COASTER_END, -1);
         CoasterCoinKill();
         if (W01_MUS_COASTER >= 0) {
             W01MusFadeOut(1);
@@ -2339,6 +2460,7 @@ static s16 CoasterStationExec(int playerNo, s16 stationId)
     W01CoinsPay(playerNo, 5);
     mbWinCreate(2, Mp4MessGet(W01_MES_COASTER, 2), -1);
     mbWinTopWait();
+    W01Se("coaster.go", W01_SE_COASTER_GO, -1);
     endId = CoasterRide(playerNo);
     return endId;
 }
@@ -2547,6 +2669,12 @@ static void MasuTypesApply(void)
 static void W01Create(void)
 {
     HuAudSndGrpSetSet(MSM_GRP_BRD01);
+    /* MP4's group set for this board (MP4 sndGrpTable: w01dll -> MSM_GRPSET_BD1), for the events'
+     * sound effects; the theme's songs are in it too. */
+    Mp4BoardSfxBegin("w01", MP4_GRPSET_BD1, w01SfxGrp, sizeof(w01SfxGrp) / sizeof(w01SfxGrp[0]));
+    if (getenv("MP4_W01_TEST_SFX") != NULL) {
+        w01SfxTestProc = HuPrcCreate(W01SfxTestExec, 0x2000, 0x2000, 0);
+    }
     mbMusBoardOverrideSet(W01_MUS_THEME, W01_MUS_THEME); /* MP4 had no night version */
     work = (W01WORK *)GwSystem.boardWork;
     mbObjDirSet(W01_DIR, W01_DIR); /* one model set for day and night */
@@ -2595,6 +2723,11 @@ static void W01Create(void)
 
 static void W01Kill(void)
 {
+    if (w01SfxTestProc != NULL) {
+        HuPrcKill(w01SfxTestProc);
+        w01SfxTestProc = NULL;
+    }
+    Mp4BoardSfxEnd(100); /* loops still running (cups, rocket, coaster) */
 }
 
 static void ObjectSetup(void)

@@ -56,6 +56,11 @@ void mp4mx_seq_speed(uint32_t seq, int speed);
 int mp4mx_seq_valid(uint32_t seq);
 void mp4mx_master_volume(int volume);
 
+/* MusyX's own (recursive) lock, shared with the audio thread's render call;
+ * src/mp4/mp4_music.c guards its jingle mixer with it too. */
+void mp4mx_lock(void);
+void mp4mx_unlock(void);
+
 /* Audio thread. Adds (mix=1) or writes (mix=0) `frames` interleaved stereo
  * S16 frames at MP4MX_RATE into out, scaled by gain (0..256 = 0..1.0). */
 void mp4mx_render(int16_t *out, uint32_t frames, int mix, int gain);

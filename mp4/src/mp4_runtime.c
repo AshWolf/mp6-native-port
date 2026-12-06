@@ -129,6 +129,7 @@ void Mp4MinigameBegin(s32 mp4Ovl)
     mp4_omcurovl = mp4Ovl;
     Mp4PlayerConfSync();
     Mp4SystemSync(mp4Ovl);
+    Mp4AudMinigameBegin(mp4Ovl);
     CharInit();
     {
         /* MP4 staged each player's motion directory in ARAM before a minigame (CharMotionInit);
@@ -149,6 +150,7 @@ void Mp4MinigameEnd(void)
         return;
     }
     mp4MinigameActive = FALSE;
+    Mp4AudMinigameEnd();
     /* What MP4's omOvlKill did for its own subsystems (MP6's omOvlKill kills only MP6's). */
     CharModelKill(CHARNO_NONE);
     CharDataClose(CHARNO_NONE); /* closes the character dirs and frees the ARAM motion sets */

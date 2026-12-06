@@ -36,6 +36,11 @@ void Mp4PlayerConfSync(void);
 void Mp4MinigameBegin(s32 mp4Ovl);
 void Mp4MinigameEnd(void);
 
+/* MP4 sound around a minigame (mp4_audio.c): Begin loads the players' voice groups and the
+ * minigame's group set, as MP4's omOvlCall did; End fades out what MP4 code left playing. */
+void Mp4AudMinigameBegin(s32 mp4Ovl);
+void Mp4AudMinigameEnd(void);
+
 /* MP4 GWMGRecordSet/Get: MP4 record slots are not MP6's GW_RECORD_NO, so they are kept in memory
  * by the layer (not saved). */
 void Mp4GWMGRecordSet(s32 index, u32 value);

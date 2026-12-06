@@ -22,7 +22,7 @@ MP4_INCLUDE = os.path.join(MP4_ROOT, "include")
 MP4_SHADOW = os.path.join(MP4_INCLUDE, "_shadow")
 
 # Layer sources, compiled once.
-LAYER_SOURCES = ("chrman.c", "minigame_seq.c", "objsub.c", "mp4_runtime.c", "mp4_audio_stub.c")
+LAYER_SOURCES = ("chrman.c", "minigame_seq.c", "objsub.c", "mp4_runtime.c", "mp4_audio.c")
 
 # Module dir -> source units. module.c #includes main.c (so its reset list can
 # see main.c's file-scope state), so main.c is not compiled on its own.
@@ -129,14 +129,15 @@ BOARDS = {
     "custom": ("board.c",),  # custom boards w30-w39 (Blender plugin output from the mod folder)
 }
 # MP6-side support code for those boards (src/mp4).
-BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mod_board.c", "src/mp4/mp4_music.c")
+BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mod_board.c", "src/mp4/mp4_music.c",
+                         "src/mp4/mp4_board_sfx.c")
 
 # MusyX for MP4 music (extern/musyx, ChanceTimeGame/musyx, MIT) plus its host
 # glue. "musyx" flavor: MusyX's own headers only (no decomp -I/-include), the
 # PC target, MusyX 1.5.4 (MP4's version: 1.x song headers, 1.5.4 voice code),
 # and the seven host hooks renamed so they can't meet Starlit's own AI*/AR*.
 MUSYX_ROOT = os.path.join(NATIVE_ROOT, "extern", "musyx")
-MUSYX_HOST_SOURCES = ("src/audio/mp4mx_host.c",)
+MUSYX_HOST_SOURCES = ("src/audio/mp4mx_host.c", "src/audio/mp4msm.c")
 MUSYX_HOOKS = ("AIRegisterDMACallback", "AIStartDMA", "AIStopDMA", "ARGetStorageAddress",
                "ARGetBaseAddress", "ARGetSize", "ARQGetChunkSize")
 
@@ -168,6 +169,9 @@ def musyx_flags(common_flags):
             "-DMUSY_TARGET=MUSY_TARGET_PC",
             "-DMUSY_VERSION_MAJOR=1", "-DMUSY_VERSION_MINOR=5", "-DMUSY_VERSION_PATCH=4"]
     out += ["-D" + name + "=mp4mx_" + name for name in MUSYX_HOOKS]
+    # Vendored third-party code: the debug build's UBSan trapped in hw_dspctrl.c DoDepopFade (a
+    # misaligned store, harmless on x86) as soon as MP4 sound started.
+    out += ["-fno-sanitize=undefined"]
     return out
 
 

@@ -127,7 +127,8 @@ static s16 FetchSample(_PB* pb, const u8* aram, u32 aramSize, u32* pAddr, u32 en
 }
 
 /* Mixes `count` samples of one voice starting at sample `start` of the frame
- * (Starlit: called once per 1 ms sub-frame, see salMixFrame). */
+ * (Starlit: called once per 1 ms sub-frame, see salMixFrame). A NULL aux
+ * buffer means that bus has no effect attached this frame and isn't mixed. */
 static void MixVoice(_PB* pb, s32* mainBuf, s32* auxABuf, s32* auxBBuf, s32 start, s32 count) {
   const u8* aram = ARGetStorageAddress();
   u32 aramSize = ARGetSize();
@@ -177,11 +178,11 @@ static void MixVoice(_PB* pb, s32* mainBuf, s32* auxABuf, s32* auxBBuf, s32 star
     if (wantSurround) {
       mainBuf[BUS_S + i] += (s * vS) >> 15;
     }
-    if (wantAuxA) {
+    if (wantAuxA && auxABuf != NULL) {
       auxABuf[BUS_L + i] += (s * vAL) >> 15;
       auxABuf[BUS_R + i] += (s * vAR) >> 15;
     }
-    if (wantAuxB) {
+    if (wantAuxB && auxBBuf != NULL) {
       auxBBuf[BUS_L + i] += (s * vBL) >> 15;
       auxBBuf[BUS_R + i] += (s * vBR) >> 15;
     }
@@ -265,6 +266,18 @@ static void MixVoiceFrame(DSPvoice* dv, s32* mainBuf, s32* auxABuf, s32* auxBBuf
   }
 }
 
+/* Starlit: aux buses. The GameCube DSP wrote each frame's aux A/B sends to
+ * one of three buffers per bus and, in the same pass, mixed back into the main
+ * bus the buffer the CPU's aux callback (reverb, delay, chorus...) had
+ * processed the frame before (MIX_AUXA/MIX_AUXB in salBuildCommandList):
+ *   frame N: sends -> aux[N % 3], return <- aux[(N + 1) % 3] (sent at N - 2),
+ *   then salHandleAuxProcessing runs the callback on aux[(N + 2) % 3] (sent
+ *   at N - 1).
+ * So effects hear their input two frames (10 ms) late, as on the GameCube. A
+ * bus is only sent to and returned while a callback is registered for it (the
+ * DSP got no MIX_AUX command otherwise), and aux B only on a standard studio
+ * (the other studio types use it for surround, not handled here). The return
+ * is mixed at unity: the effect's own mix/output levels set its loudness. */
 void salMixFrame(s16* dest) {
   DSPstudioinfo* master = NULL;
   u8 st;
@@ -275,6 +288,8 @@ void salMixFrame(s16* dest) {
     s32* mainBuf;
     s32* auxABuf;
     s32* auxBBuf;
+    u32 useAuxA;
+    u32 useAuxB;
     DSPvoice* dv;
 
     if (stp->state != 1) {
@@ -283,6 +298,9 @@ void salMixFrame(s16* dest) {
     if (stp->isMaster) {
       master = stp;
     }
+
+    useAuxA = stp->auxAHandler != NULL;
+    useAuxB = stp->type == SND_STUDIO_TYPE_STD && stp->auxBHandler != NULL;
 
     mainBuf = stp->main[salFrame];
     auxABuf = stp->auxA[salAuxFrame];
@@ -294,7 +312,20 @@ void salMixFrame(s16* dest) {
 
     for (dv = stp->voiceRoot; dv != NULL; dv = dv->next) {
       if (dv->pb != NULL) {
-        MixVoiceFrame(dv, mainBuf, auxABuf, auxBBuf);
+        MixVoiceFrame(dv, mainBuf, useAuxA ? auxABuf : NULL, useAuxB ? auxBBuf : NULL);
+      }
+    }
+
+    if (useAuxA) {
+      const s32* ret = stp->auxA[(salAuxFrame + 1) % 3];
+      for (i = 0; i < BUS_TOTAL; ++i) {
+        mainBuf[i] += ret[i];
+      }
+    }
+    if (useAuxB) {
+      const s32* ret = stp->auxB[(salAuxFrame + 1) % 3];
+      for (i = 0; i < BUS_TOTAL; ++i) {
+        mainBuf[i] += ret[i];
       }
     }
   }
@@ -308,9 +339,6 @@ void salMixFrame(s16* dest) {
     return;
   }
 
-  /* The aux buses are processed after this by salHandleAuxProcessing() but are
-   * not yet folded back into the master mix, so effect returns are silent for
-   * now. */
   {
     const s32* mainBuf = master->main[salFrame];
     for (i = 0; i < SAMPLES_PER_FRAME; ++i) {

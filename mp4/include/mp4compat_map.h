@@ -2,7 +2,7 @@
 /* MP4 engine function names -> MP6 (Starlit's pinned decomp) names. */
 #pragma once
 
-/* 10 renames, 3 MP4-layer implementations, 262 share their name with MP6, 36 come from ported MP4 subsystems (mp4_namespace.h), 30 audio (mp4_audio_stub.h), 0 unresolved. */
+/* 10 renames, 3 MP4-layer implementations, 262 share their name with MP6, 36 come from ported MP4 subsystems (mp4_namespace.h), 30 audio (mp4_audio.h), 0 unresolved. */
 
 #define GWCoinsSet                   GWPlayerCoinSet              /* aligned 0.843; gamework.c, used by 1 minigames */
 #define GWMessDelayGet               GWComKeyDelayGet             /* aligned 0.521; gamework.c, used by 4 minigames */

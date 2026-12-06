@@ -233,8 +233,49 @@ L_00000710:
 }
 #else
 /* clang-format on */
+/* Starlit: C versions of the two paired-single routines above, for
+ * MUSY_TARGET_PC, written from the assembly (same order of operations, same
+ * single precision, same float -> int conversions). */
+
+/* fctiw / fctiwz: float to s32, saturating like the PowerPC; fctiw rounds to
+ * nearest (the default FPSCR mode), fctiwz truncates. */
+static s32 RevF2IRound(f32 v) {
+  if (v >= 2147483647.f) {
+    return 0x7FFFFFFF;
+  }
+  if (v <= -2147483648.f) {
+    return (s32)0x80000000;
+  }
+  return (s32)lrintf(v);
+}
+
+static s32 RevF2ITrunc(f32 v) {
+  if (v >= 2147483647.f) {
+    return 0x7FFFFFFF;
+  }
+  if (v <= -2147483648.f) {
+    return (s32)0x80000000;
+  }
+  return (s32)v;
+}
+
 static void DoCrossTalk(s32* a, s32* b, f32 start, f32 end) {
-  // TODO: Reimplement in C
+  /* a' = a * end + b * start; b' = a * start + b * end (times 0.6 in 1.x and
+   * 2.0.0, which scale only the second pair). */
+  f32 startB = start;
+  f32 endB = end;
+  s32 i;
+
+#if MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 0)
+  startB *= 0.6f;
+  endB *= 0.6f;
+#endif
+  for (i = 0; i < 160; ++i) {
+    f32 fa = (f32)a[i];
+    f32 fb = (f32)b[i];
+    a[i] = RevF2IRound(fa * end + fb * start);
+    b[i] = RevF2IRound(fa * startB + fb * endB);
+  }
 }
 #endif
 
@@ -597,8 +638,97 @@ L_00000C6C:
 }
 /* clang-format on */
 #else
-static void HandleReverb(s32* sptr, SND_AUX_REVERBHI* rv, s32 k) {
-  // TODO: Reimplement in C
+/* Delay-line steps in the assembly's form: byte offsets, wrap on reaching
+ * the length; reading also latches the value as lastOutput. */
+static void RevDLWrite(_SND_REVHI_DELAYLINE* dl, f32 v) {
+  dl->inputs[dl->inPoint >> 2] = v;
+  dl->inPoint += 4;
+  if (dl->inPoint == dl->length) {
+    dl->inPoint = 0;
+  }
+}
+
+static void RevDLRead(_SND_REVHI_DELAYLINE* dl) {
+  dl->lastOutput = dl->inputs[dl->outPoint >> 2];
+  dl->outPoint += 4;
+  if (dl->outPoint == dl->length) {
+    dl->outPoint = 0;
+  }
+}
+
+/* One channel (k: 0 left, 1 right, 2 surround) of the reverb, 160 samples in
+ * place: pre-delay, three parallel combs, two all-passes, a damping low-pass,
+ * a third all-pass, then out = in * (0.6 - 0.6 * mix) + wet * (0.6 * mix).
+ * Delay lines write before they read, and an all-pass's "lastOutput" is the
+ * value it read the sample before, exactly as in the assembly.
+ *
+ * Pre-delay: the original stores the advanced pre-delay pointer through the
+ * delay line's own pointer (stw r29, 0x1b8(r30), r30 = preDelayLine[k])
+ * instead of into rv->preDelayPtr[k], so the pointer never moves: the
+ * pre-delay is a single sample (and float slot 110 of the line is scribbled
+ * on). Kept as the hardware played it, minus the scribble, which nothing
+ * reads. */
+static void HandleReverb(s32* sptr, SND_AUX_REVERBHI* rev, s32 k) {
+  _SND_REVHI_WORK* rv = &rev->rv;
+  _SND_REVHI_DELAYLINE* c0 = &rv->C[k * 3 + 0];
+  _SND_REVHI_DELAYLINE* c1 = &rv->C[k * 3 + 1];
+  _SND_REVHI_DELAYLINE* c2 = &rv->C[k * 3 + 2];
+  _SND_REVHI_DELAYLINE* ap0 = &rv->AP[k * 3 + 0];
+  _SND_REVHI_DELAYLINE* ap1 = &rv->AP[k * 3 + 1];
+  _SND_REVHI_DELAYLINE* ap2 = &rv->AP[k * 3 + 2];
+  const f32 coef = rv->allPassCoeff;
+  const f32 damping = rv->damping;
+  const f32 wetGain = rv->level * 0.6f;
+  const f32 dryGain = 0.6f - wetGain;
+  const f32 cc0 = rv->combCoef[k * 3 + 0];
+  const f32 cc1 = rv->combCoef[k * 3 + 1];
+  const f32 cc2 = rv->combCoef[k * 3 + 2];
+  f32 lp = rv->lpLastout[k];
+  s32 i;
+
+
+  for (i = 0; i < 160; ++i) {
+    f32 in = (f32)sptr[i];
+    f32 x = in;
+    f32 t;
+    f32 w;
+
+    if (rv->preDelayTime != 0) {
+      f32* p = rv->preDelayPtr[k];
+      x = *p;
+      *p = in;
+    }
+
+    RevDLWrite(c0, cc0 * c0->lastOutput + x);
+    RevDLWrite(c1, cc1 * c1->lastOutput + x);
+    RevDLRead(c0);
+    RevDLRead(c1);
+    RevDLWrite(c2, cc2 * c2->lastOutput + x);
+    RevDLRead(c2);
+    t = c0->lastOutput + c1->lastOutput + c2->lastOutput;
+
+    w = coef * ap0->lastOutput + t;
+    RevDLWrite(ap0, w);
+    t = ap0->lastOutput - coef * w;
+    RevDLRead(ap0);
+
+    w = coef * ap1->lastOutput + t;
+    RevDLWrite(ap1, w);
+    t = ap1->lastOutput - coef * w;
+    RevDLRead(ap1);
+
+    t *= 0.3f;
+    lp = damping * lp + t;
+
+    w = coef * ap2->lastOutput + lp;
+    RevDLWrite(ap2, w);
+    t = ap2->lastOutput - coef * w;
+    RevDLRead(ap2);
+
+    sptr[i] = RevF2ITrunc(wetGain * t + dryGain * in);
+  }
+
+  rv->lpLastout[k] = lp;
 }
 #endif
 

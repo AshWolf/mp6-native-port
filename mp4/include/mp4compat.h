@@ -21,7 +21,7 @@
  *                  ported MP4 subsystems are namespaced mp4_* (mp4_namespace.h, generated).
  *  - Characters:   MP4 code sees MP4 character numbers (0-7) in GWPlayerCfg[].character;
  *                  Mp4CharFromMp6() substitutes for MP6-only characters (mp4_runtime.h).
- *  - Audio:        MP4 sound IDs do not exist in MP6's banks -> silent stubs (mp4_audio_stub.h).
+ *  - Audio:        MP4 code's HuAud* calls play MP4's own sound bank (mp4_audio.h -> mp4_audio.c).
  *
  * MP4 sources are compiled with Starlit's flags, so TARGET_PC is defined (Starlit's dolphin/GX
  * headers need it); MP4's own TARGET_PC branches were removed when the sources were copied in.
@@ -148,7 +148,7 @@ int sprintf(char *buf, const char *fmt, ...); /* m435 calls it without <stdio.h>
 /* ---- Functions */
 #include "mp4compat_map.h"
 #include "mp4_namespace.h"
-#include "mp4_audio_stub.h"
+#include "mp4_audio.h"
 
 /* ---- MP4 layer runtime (character mapping, launcher entry points) */
 #include "mp4_runtime.h"
