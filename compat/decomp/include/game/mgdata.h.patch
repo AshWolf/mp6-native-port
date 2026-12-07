@@ -1,8 +1,8 @@
 --- a/include/game/mgdata.h
 +++ b/include/game/mgdata.h
 @@ -58,0 +59,5 @@
-+/* STARLIT: minigame ported from another game (src/mp4/): always unlocked, no MP6 instruction
-+ * resources, so the instruction screen is skipped. */
++/* STARLIT: minigame ported from another game (src/mp4/): always unlocked; its instruction
++ * text and picture are the original game's (no movie). */
 +#define MG_FLAG_PORTED (1 << 15)
 +/* STARLIT: capacity of MgDataTbl (MP6 has 82 rows); ported games are appended at boot. */
 +#define MG_TBL_CAPACITY 192

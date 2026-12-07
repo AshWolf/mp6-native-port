@@ -11,29 +11,34 @@
 +    /* STARLIT: returning from a ported minigame counts as returning from a minigame too. */
 +    if (((omprevovl >= 6 && omprevovl <= DLL_m699dll)
 +         || (MgNoGet(omprevovl) >= 0 && (MgDataTbl[MgNoGet(omprevovl)].flag & MG_FLAG_PORTED))) &&
-@@ -367 +371,3 @@
--    if (!_CheckFlag(FLAG_STORY_MAP4_COMPLETE) || !GWMgInstDispGet()) {
-+    /* STARLIT: ported minigames have no MP6 instruction pictures or text: start them directly. */
-+    if (!_CheckFlag(FLAG_STORY_MAP4_COMPLETE) || !GWMgInstDispGet()
-+        || (lbl_1_bss_20->flag & MG_FLAG_PORTED)) {
-@@ -681,2 +687,2 @@
+@@ -366,0 +371,2 @@
++    /* STARLIT: ported minigames get this screen too, with their own game's text and picture
++     * (Mp4MgTableExtend fills their rows). */
+@@ -620,0 +627,6 @@
++            /* STARLIT: MP4's text was laid out for its 412-wide window; at 400 the last letter of
++             * its longest lines wraps onto a line of its own and pushes text out of the window.
++             * A multiple of 16, or the window frame shows a seam. */
++            if (lbl_1_bss_20->flag & MG_FLAG_PORTED) {
++                instSize.x = 432;
++            }
+@@ -681,2 +693,2 @@
 -        HuWinPosSet(ctrlWinId[0], 1000, 0);
 -        HuWinPosSet(instWinId[0], 1000, 0);
 +        HuWinPosSet(ctrlWinId[0], 1000+mp6_widescreen_half_width_delta(), 0);
 +        HuWinPosSet(instWinId[0], 1000+mp6_widescreen_half_width_delta(), 0);
-@@ -688 +694 @@
+@@ -688 +700 @@
 -            HuWinPosSet(ctrlWinId[0], ((1-HuSin((i/20.0)*90))*400)+ctrlPos.x, ctrlPos.y);
 +            HuWinPosSet(ctrlWinId[0], ((1-HuSin((i/20.0)*90))*(400+mp6_widescreen_half_width_delta()))+ctrlPos.x, ctrlPos.y);
-@@ -710,2 +716,2 @@
+@@ -710,2 +722,2 @@
 -                HuWinPosSet(ctrlWinId[1], 1000, 0);
 -                HuWinPosSet(instWinId[1], 1000, 0);
 +                HuWinPosSet(ctrlWinId[1], 1000+mp6_widescreen_half_width_delta(), 0);
 +                HuWinPosSet(instWinId[1], 1000+mp6_widescreen_half_width_delta(), 0);
-@@ -853 +859 @@
+@@ -853 +865 @@
 -        HuWinPosSet(ctrlWinId[0], ((1-HuCos((i/10.0)*90))*400)+ctrlPos.x, ctrlPos.y);
 +        HuWinPosSet(ctrlWinId[0], ((1-HuCos((i/10.0)*90))*(400+mp6_widescreen_half_width_delta()))+ctrlPos.x, ctrlPos.y);
-@@ -876 +882 @@
+@@ -876 +888 @@
 -    mode = (s32)process->property;
 +    mode = (s32)(intptr_t)process->property;
-@@ -1102,0 +1109 @@
+@@ -1102,0 +1115 @@
 +

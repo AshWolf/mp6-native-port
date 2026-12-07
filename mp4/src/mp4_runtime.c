@@ -220,7 +220,7 @@ void Mp4HuSprAnimKill(ANIMDATA *anim)
 const u8 *Mp4MessRawGet(int group, int index);
 
 #define MP4_MESS_POOL_SIZE 0x40000
-#define MP4_MESS_ENTRY_MAX 1024
+#define MP4_MESS_ENTRY_MAX 4096 /* the instruction pages of every ported game are added at boot */
 static char mp4MessPool[MP4_MESS_POOL_SIZE];
 static u32 mp4MessPoolUsed;
 static struct {
@@ -350,6 +350,14 @@ void Mp4MgTableExtend(void)
         }
         for (j = 0; j < MG_TIME_MAX * MG_SUBGAME_MAX; j++) {
             row->movie[j / MG_SUBGAME_MAX][j % MG_SUBGAME_MAX] = (char *)noMovie;
+        }
+        /* The instruction screen's text pages. MP4's inst_mess is rules, controls, controls 2
+         * (0 when there is none) and hints -- MP6's pages 0-3 in the same order; MP6's page 4
+         * (hints 2) stays 0. Same text for day, night and Decathlon. */
+        for (j = 0; j < MG_INST_TYPE_MAX * MG_INST_PAGE_MAX; j++) {
+            s32 page = j % MG_INST_PAGE_MAX;
+            u32 mess = page < 4 ? mgInfoTbl[mg].inst_mess[page] : 0;
+            row->instMes[j / MG_INST_PAGE_MAX][page] = mess != 0 ? Mp4MessNum(mess) : 0;
         }
     }
     MgDataTbl[count].ovl = (u16)0xFFFF; /* DLL_NONE terminator */
