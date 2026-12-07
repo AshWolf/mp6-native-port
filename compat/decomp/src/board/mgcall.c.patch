@@ -1,12 +1,18 @@
 --- a/src/board/mgcall.c
 +++ b/src/board/mgcall.c
-@@ -29,0 +30 @@
+@@ -29,0 +30,2 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -178 +179,3 @@
++#include "mp6_boot.h" /* STARLIT: mp6_test_mg_battle */
+@@ -178 +180,3 @@
 -#define MGCALL_MESSAGE_POINTER_BASE (1u << 31)
 +/* STARLIT: text pointers start at the window code's encoded-message limit, not at 2 GB: ported
 + * games' names (src/mp4/) live in the exe image below that. */
 +#define MGCALL_MESSAGE_POINTER_BASE 0x01000000u
-@@ -2116,0 +2120,2 @@
+@@ -450 +454,3 @@
+-    if (workP->type == MG_TYPE_4P && mbRandMod(100) < 10 && mbPlayerMaxCoinGet() >= 10) {
++    /* STARLIT: MP6_TEST_MG_BATTLE=1 (test only) turns every 4-player roll into a Battle. */
++    if (workP->type == MG_TYPE_4P && (mp6_test_mg_battle() || mbRandMod(100) < 10)
++        && mbPlayerMaxCoinGet() >= 10) {
+@@ -2116,0 +2123,2 @@
 +                    /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                    mp6_quick_play_hold("minigame pick");

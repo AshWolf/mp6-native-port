@@ -188,6 +188,10 @@ void mp6_dll_bridge_selftest_check_env(void);
  * reaches that event on the first turn. Returns type unchanged otherwise. */
 int mp6_test_masu_type(int type);
 
+/* Test-only: MP6_TEST_MG_BATTLE=1 turns every 4-player minigame the board rolls into a Battle
+ * (normally a 10% chance, board/mgcall.c), so a test reaches Battle games quickly. */
+int mp6_test_mg_battle(void);
+
 /* Resolves a code address to "func+0xNN (file:line)" (or the best partial
  * match dbghelp can give) using the SAME dbghelp recipe
  * mp6_host_crash_install's own exception filter already uses

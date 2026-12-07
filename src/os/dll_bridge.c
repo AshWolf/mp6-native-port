@@ -1170,6 +1170,41 @@ int mp6_test_masu_type(int type)
     return forced >= 0 ? forced : type;
 }
 
+int mp6_test_mg_battle(void)
+{
+    static int forced = -1;
+    if (forced < 0) {
+        const char *env = getenv("MP6_TEST_MG_BATTLE");
+        forced = env && *env && *env != '0';
+    }
+    return forced;
+}
+
+/* A ported (MP4) minigame stages its own characters' motion sets in ARAM (Mp4MinigameBegin), but
+ * a board's mgcall has already put MP6's in (about 1.1 MB per character). Together they overflow
+ * ARAM for the bigger MP4 games (GOOOOOOOAL!! after a board Battle: "Can't ARAM Allocated", then
+ * a fatal sprite load). The MP4 game never uses MP6's, so they are set aside while it runs and
+ * put back as it ends (Mp4MinigameEnd), before the results screen or the board needs them. */
+static u32 mp6_char_motions_released;
+void mp6_char_motions_release(void)
+{
+    for (s16 charNo = 0; charNo < CHARNO_MAX; ++charNo) {
+        if (CharMotionAMemPGet(charNo)) {
+            CharMotionClose(charNo);
+            mp6_char_motions_released |= 1u << charNo;
+        }
+    }
+}
+void mp6_char_motions_restore(void)
+{
+    for (s16 charNo = 0; charNo < CHARNO_MAX; ++charNo) {
+        if (mp6_char_motions_released & (1u << charNo)) {
+            CharMotionInit(charNo);
+        }
+    }
+    mp6_char_motions_released = 0;
+}
+
 /* A forced results or instructions load needs the party state a board leaves
  * behind (without it the results screen returns at once). MP6_TEST_MG_NO
  * picks the MgDataTbl entry (default 0, a 4-player game) and

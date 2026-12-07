@@ -121,6 +121,10 @@ static void Mp4SeqMainProcFunc(void)
     }
 }
 
+/* src/os/dll_bridge.c (MP6's charman): set MP6's character motion sets aside while an MP4 game runs. */
+void mp6_char_motions_release(void);
+void mp6_char_motions_restore(void);
+
 void Mp4MinigameBegin(s32 mp4Ovl)
 {
     if (mp4MinigameActive) {
@@ -130,6 +134,7 @@ void Mp4MinigameBegin(s32 mp4Ovl)
     Mp4PlayerConfSync();
     Mp4SystemSync(mp4Ovl);
     Mp4AudMinigameBegin(mp4Ovl);
+    mp6_char_motions_release(); /* MP6's sets from the board's mgcall: no room for both */
     CharInit();
     {
         /* MP4 staged each player's motion directory in ARAM before a minigame (CharMotionInit);
@@ -154,6 +159,7 @@ void Mp4MinigameEnd(void)
     /* What MP4's omOvlKill did for its own subsystems (MP6's omOvlKill kills only MP6's). */
     CharModelKill(CHARNO_NONE);
     CharDataClose(CHARNO_NONE); /* closes the character dirs and frees the ARAM motion sets */
+    mp6_char_motions_restore();
     MGSeqKillAll();
     if (mp4SeqMainProc) {
         HuPrcKill(mp4SeqMainProc);
@@ -282,7 +288,7 @@ u32 Mp4MessNum(u32 mess)
  * (HuDataInit, via a decomp patch) every minigame listed in mp4_mglist.h (kept current by
  * porting/mgport.py add) is appended as an MG_FLAG_PORTED row, built from MP4's own table
  * (mgInfoTbl) so type and name come from the game. Without the MP4 disc nothing is added.
- * MP4 type -> MP6 type: 4P, 1v3, 2v2 and duel map across and join the board rotation; Story-mode
+ * MP4 type -> MP6 type: 4P, 1v3, 2v2 and Battle map across and join the board rotation; Story-mode
  * "...of Doom" games, item, Bowser and Extra Room games have no MP6 slot and get MG_TYPE_NONE
  * (reachable from lists that show every type, not drawn by the board). */
 static u8 Mp4MgTypeMap(s32 mp4Type)
@@ -291,7 +297,7 @@ static u8 Mp4MgTypeMap(s32 mp4Type)
     case 0: return MG_TYPE_4P;
     case 1: return MG_TYPE_1VS3;
     case 2: return MG_TYPE_2VS2;
-    case 4: return MG_TYPE_KETTOU;
+    case 4: return MG_TYPE_BATTLE; /* MP4 Battle: four players, coin pot (not a duel) */
     default: return MG_TYPE_NONE;
     }
 }
