@@ -1,23 +1,25 @@
 --- a/src/board/opening.c
 +++ b/src/board/opening.c
-@@ -28,0 +29,4 @@
+@@ -3,0 +4 @@
++#include "game/board/masu.h" /* STARLIT: MASU_MAX */
+@@ -28,0 +30,4 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
 +
 +#include "mp6_events.h" /* board.diceseat / board.turnorder observability */
 +#include <stdio.h>
-@@ -32 +36 @@
+@@ -32 +37 @@
 -extern s16 mbMasuFind_TypeListGet2(s16 id, s16 type, BOOL hookF, BOOL dispF, s16 *list);
 +extern int mbMasuFind_TypeListGet2(s16 id, s16 type, BOOL hookF, BOOL dispF, s16 *list);
-@@ -45 +49 @@
+@@ -45 +50 @@
 -extern MBMODELID mbGuideModelGet(OMOBJ *obj);
 +extern int mbGuideModelGet(OMOBJ *obj);
-@@ -182 +186,4 @@
+@@ -182 +187,4 @@
 -typedef float (*OPENINGCURVEEVALFUNC)();
 +/* Native ABI: preserve float arguments and full-width callback pointers. */
 +typedef float (*OPENINGCURVEEVALFUNC)(HuVecF *a, HuVecF *b, HuVecF *c,
 +    HuVecF *d, float t);
 +
-@@ -322 +329,63 @@
+@@ -322 +330,63 @@
 -// Runs as the child created by mbev_OpeningParty, presenting the guide, player order, and intro.
 +/* Turn-order observability (port-only; no behavioural effect).
 + *
@@ -82,29 +84,32 @@
 +    return openingWelcomeOvl == omcurovl && openingWelcomeMes != 0;
 +}
 +
-@@ -386 +455,3 @@
+@@ -386 +456,3 @@
 -        mbTelopCreate(-1, boardNo + 16, FALSE);
 +        if (!OpeningWelcomeCustomF()) { /* MOD */
 +            mbTelopCreate(-1, boardNo + 16, FALSE);
 +        }
-@@ -419 +490,2 @@
+@@ -419 +491,2 @@
 -        mbWinCreate(2, welcomeMesTbl[boardNo], 6);
 +        mbWinCreate(2, OpeningWelcomeCustomF() ? openingWelcomeMes /* MOD */
 +                                               : welcomeMesTbl[boardNo], 6);
-@@ -474,0 +547 @@
+@@ -474,0 +548 @@
 +    OpeningTurnOrderReport("dice", orderTbl);
-@@ -475,0 +549 @@
+@@ -475,0 +550 @@
 +    OpeningTurnOrderReport("seated", NULL);
-@@ -804 +878,2 @@
+@@ -804 +879,2 @@
 -                if (!GwPlayer[playerNo].comF
 +                /* [MP6] Quick Party: skip the solo board guide as START would. */
 +                if (mp6_quick_play_scene() || (!GwPlayer[playerNo].comF
-@@ -806 +881 @@
+@@ -806 +882 @@
 -                        & PAD_BUTTON_START)) {
 +                        & PAD_BUTTON_START))) {
-@@ -980 +1055 @@
+@@ -887 +963 @@
+-    s16 masuList[256];
++    s16 masuList[MASU_MAX]; /* STARLIT: was 256 */
+@@ -980 +1056 @@
 -            distance = OpeningCurveLength((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            distance = OpeningCurveLength(OpeningCurveEval,
-@@ -992 +1067 @@
+@@ -992 +1068 @@
 -            t = OpeningCurveNewton((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            t = OpeningCurveNewton(OpeningCurveEval,

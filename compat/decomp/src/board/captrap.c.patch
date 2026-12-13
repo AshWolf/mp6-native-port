@@ -20,16 +20,55 @@
 @@ -934 +935 @@
 -            &ringColorArg);
 +            ringColorArg);
-@@ -1702,4 +1703,2 @@
+@@ -1104 +1105 @@
+-    return (int)((char *)mbev_CapBiriQShockDelayGet(playerNo) + masuNum);
++    return mbev_CapBiriQShockDelayGet(playerNo) + masuNum; /* STARLIT: was a (char *) sum (decomp artifact; debug builds stop on offsetting NULL) */
+@@ -1154,2 +1155 @@
+-            masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                + masuNumField);
++            masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1176,2 +1176 @@
+-            masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                + masuNumField);
++            masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1193,2 +1192 @@
+-                masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                    + masuNumField);
++                masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1207,2 +1205 @@
+-                masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                    + masuNumField);
++                masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1581,2 +1578 @@
+-            masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                + masuNumField);
++            masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1595,2 +1591 @@
+-        masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-            + masuNumField);
++        masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1612,2 +1607 @@
+-            masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                + masuNumField);
++            masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1627,2 +1621 @@
+-            masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                + masuNumField);
++            masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1647,2 +1640 @@
+-            masuNumSum = (int)((char *)mbev_CapBiriQShockDelayGet(playerNo)
+-                + masuNumField);
++            masuNumSum = mbev_CapBiriQShockDelayGet(playerNo) + masuNumField; /* STARLIT: was a (char *) sum */
+@@ -1702,4 +1694,2 @@
 -            GXColor *colorP = &colorArg;
 -
 -            ((int (*)())mbev_CapEffRingAdd)(work->ringObj,
 -                ringPos, ringRot, ringScale, 1, 12, 2, colorP);
 +            mbev_CapEffRingAdd(work->ringObj,
 +                ringPos, ringRot, ringScale, 1, 12, 2, colorArg);
-@@ -1887 +1886 @@
+@@ -1887 +1877 @@
 -        mbev_CapEffRingHitAdd(work->ringObj, ringPos, ringRot, ringScale);
 +        mbev_CapEffRingHitAdd(work->ringObj, &ringPos, &ringRot, &ringScale);
-@@ -1922 +1921 @@
+@@ -1922 +1912 @@
 -        mbev_CapEffRingHitAdd(work->ringObj, ringPos, ringRot, ringScale);
 +        mbev_CapEffRingHitAdd(work->ringObj, &ringPos, &ringRot, &ringScale);

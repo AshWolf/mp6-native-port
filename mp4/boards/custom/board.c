@@ -110,8 +110,9 @@ static BOOL freeLookF;
 static float padX, padZ;     /* pattern period */
 static BOOL padBoardHiddenF; /* the board models are hidden: the view is far out in the padding */
 /* Room lighting (settings "light_grid"): materials named L<i>_<j>_... light with their room. */
-#define LIGHT_MAT_MAX 768
-#define LIGHT_ROOM_MAX 64
+#define LIGHT_MAT_MAX 2048 /* a 16x16 board's room materials plus padding */
+#define LIGHT_ROOM_MAX 64 /* roomSeen (save data, 8 bytes) holds 64 rooms; boards with more rooms get no
+                            * lighting until per-room state moves out of CUSTOMWORK */
 #define LIGHT_ROOM_PAD -1
 typedef struct {
     HSF_MATERIAL *mat;
@@ -127,7 +128,7 @@ static s8 roomLevel[LIGHT_ROOM_MAX];
 static OMOBJ *lightObj;
 /* Spaces in dark rooms are hidden, and so is anything standing on them (orbs). */
 #define MASU_MATTR_DARK 0x40000000
-static s8 masuRoom[MASU_MAX + 1];
+static s16 masuRoom[MASU_MAX + 1]; /* room numbers pass 127 on boards over 11x11 */
 static u8 darkModelHid[HU3D_MODEL_MAX];
 
 void modw30_reset(void)
@@ -881,7 +882,11 @@ static void LightSetup(void)
     int m, k, r;
 
     lightMatNum = 0;
-    if (boardInfo->lightGrid[0] <= 0.0f || rooms <= 0 || rooms > LIGHT_ROOM_MAX) {
+    if (boardInfo->lightGrid[0] <= 0.0f || rooms <= 0) {
+        return;
+    }
+    if (rooms > LIGHT_ROOM_MAX) {
+        OSReport("[CUSTOM] light: %d rooms, more than %d; lighting off\n", rooms, LIGHT_ROOM_MAX);
         return;
     }
     for (m = 0; m < modelNum; m++) {
@@ -922,7 +927,7 @@ static void LightSetup(void)
         HuVecF pos;
 
         mbMasuPosGet(k, &pos);
-        masuRoom[k] = (s8)RoomAt(&pos);
+        masuRoom[k] = (s16)RoomAt(&pos);
     }
     mbMasuDispMAttrSet(MASU_MATTR_DARK);
     memset(darkModelHid, 0, sizeof(darkModelHid));
