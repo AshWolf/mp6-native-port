@@ -399,6 +399,8 @@ static int g_hlAutoStartCount = -1; /* -1 = not yet parsed */
 static u16 g_hlScriptButtons;
 static s8 g_hlScriptStickX;
 static s8 g_hlScriptStickY;
+static s8 g_hlScriptCStickX;
+static s8 g_hlScriptCStickY;
 
 u32 PADRead(PADStatus *status)
 {
@@ -466,6 +468,10 @@ u32 PADRead(PADStatus *status)
         if (g_hlScriptStickX != 0 || g_hlScriptStickY != 0) {
             status[0].stickX = g_hlScriptStickX;
             status[0].stickY = g_hlScriptStickY;
+        }
+        if (g_hlScriptCStickX != 0 || g_hlScriptCStickY != 0) {
+            status[0].substickX = g_hlScriptCStickX;
+            status[0].substickY = g_hlScriptCStickY;
         }
     }
     return 0;
@@ -621,6 +627,7 @@ void VIWaitForRetrace(void)
     if (mp6_input_script_armed()) {
         g_hlScriptButtons = mp6_input_script_advance();
         mp6_input_script_stick_get(&g_hlScriptStickX, &g_hlScriptStickY);
+        mp6_input_script_cstick_get(&g_hlScriptCStickX, &g_hlScriptCStickY);
     }
     if (g_hlPreRetraceCB) {
         g_hlPreRetraceCB((u32)mp6_tick_count);

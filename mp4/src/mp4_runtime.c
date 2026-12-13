@@ -4,6 +4,7 @@
 #include "game/gamework_data.h"
 #include "game/mgdata.h"
 #include "mp4_mglist.h"
+#include "mp4_ovl.h"
 #include "game/minigame_seq.h"
 #include "game/objsub.h"
 #include "game/process.h"
@@ -17,7 +18,8 @@
 #undef omOvlCallEx
 
 s32 mp4_omcurovl = DLL_NONE;
-PlayerConfig mp4_GWPlayerCfg[4];
+PlayerConfig mp4_GWPlayerCfg[MP4_PLAYER_MAX];
+s16 mp4_GWPlayerNum = 4;
 SystemState mp4_GWSystem;
 GameStat mp4_GWGameStat = { 1 /* English */ };
 #undef Hu3DLocalLight
@@ -53,10 +55,26 @@ static BOOL Mp4CharIsNative(s16 mp6CharNo)
     return mp6CharNo >= 0 && mp6CharNo <= 6;
 }
 
+/* STARLIT 8-player: which minigames can run with eight players (two per pad, MP7 style). */
+static BOOL Mp4Game8PSupported(s32 mp4Ovl)
+{
+    return mp4Ovl == MP4_OVL_m412dll;
+}
+
 void Mp4PlayerConfSync(void)
 {
     u8 used[CHARNO_MAX];
     s16 i, j, pass;
+
+    /* Opt-in while this is a spike: MP4_8P=1 in the environment. Players 4-7 are the second
+     * player on pads 0-3 (they read the C-stick), same CPU/human type as their teammate. */
+    mp4_GWPlayerNum = 4;
+    if (Mp4Game8PSupported(mp4_omcurovl)) {
+        const char *env = getenv("MP4_8P");
+        if (env != NULL && env[0] == '1') {
+            mp4_GWPlayerNum = 8;
+        }
+    }
 
     for (i = 0; i < CHARNO_MAX; i++) {
         used[i] = FALSE;
@@ -67,6 +85,7 @@ void Mp4PlayerConfSync(void)
         mp4_GWPlayerCfg[i].group = GwPlayerConf[i].grpNo;
         mp4_GWPlayerCfg[i].iscom = GwPlayerConf[i].type;
         mp4_GWPlayerCfg[i].character = CHARNO_NONE;
+        mp4_GWPlayerCfg[i].pad_half = 0;
     }
     /* pass 0: characters both games have; pass 1: MP6-only characters (substitutes) */
     for (pass = 0; pass < 2; pass++) {
@@ -88,6 +107,19 @@ void Mp4PlayerConfSync(void)
             used[want] = TRUE;
             mp4_GWPlayerCfg[i].character = want;
         }
+    }
+    /* Teammates: the next free MP4 characters (CHARNO_MAX is 8, so eight players use them all). */
+    for (i = 4; i < mp4_GWPlayerNum; i++) {
+        s16 want = CHARNO_NONE;
+        for (j = 0; want == CHARNO_NONE && j < CHARNO_MAX; j++) {
+            if (!used[j]) {
+                want = j;
+            }
+        }
+        used[want] = TRUE;
+        mp4_GWPlayerCfg[i] = mp4_GWPlayerCfg[i - 4];
+        mp4_GWPlayerCfg[i].character = want;
+        mp4_GWPlayerCfg[i].pad_half = 1;
     }
 }
 
@@ -140,7 +172,7 @@ void Mp4MinigameBegin(s32 mp4Ovl)
         /* MP4 staged each player's motion directory in ARAM before a minigame (CharMotionInit);
          * without it chrman's ARAM reads miss and fall back to disc reads. */
         s32 i;
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < mp4_GWPlayerNum; i++) {
             CharMotionInit(mp4_GWPlayerCfg[i].character);
         }
     }

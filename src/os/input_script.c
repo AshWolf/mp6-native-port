@@ -143,6 +143,8 @@ typedef enum {
     MP6_SCRIPT_WAIT,
     MP6_SCRIPT_PRESS,
     MP6_SCRIPT_STICK,
+    MP6_SCRIPT_HOLD_STICK,  /* holdstick:<dir|none> -- persistent analog stick, costs no tick */
+    MP6_SCRIPT_HOLD_CSTICK, /* holdcstick:<dir|none> -- persistent C-stick (8-player tests) */
     MP6_SCRIPT_WAITEV,
     MP6_SCRIPT_PRESSUNTIL,
     MP6_SCRIPT_SET_PERIOD,
@@ -263,6 +265,23 @@ void mp6_input_script_init(const char *spec)
                 else if (valLen == 5 && strncmp(valStart, "right", 5) == 0) st->stickX = 72;
                 else { printf("[TEST] input-script: unrecognized stick direction (len=%zu)\n", valLen); }
                 g_scriptStepCount++;
+            } else if ((keyLen == 9 && strncmp(p, "holdstick", 9) == 0) ||
+                       (keyLen == 10 && strncmp(p, "holdcstick", 10) == 0)) {
+                /* Persistent stick / C-stick tilt until the next hold step (test tooling for
+                 * two-players-per-pad games: holdstick:left;holdcstick:right). */
+                MP6ScriptStep *st = &g_script[g_scriptStepCount];
+                st->type = (keyLen == 9) ? MP6_SCRIPT_HOLD_STICK : MP6_SCRIPT_HOLD_CSTICK;
+                st->button = 0;
+                st->stickX = 0;
+                st->stickY = 0;
+                if (valLen == 2 && strncmp(valStart, "up", 2) == 0) st->stickY = 72;
+                else if (valLen == 4 && strncmp(valStart, "down", 4) == 0) st->stickY = -72;
+                else if (valLen == 4 && strncmp(valStart, "left", 4) == 0) st->stickX = -72;
+                else if (valLen == 5 && strncmp(valStart, "right", 5) == 0) st->stickX = 72;
+                else if (!(valLen == 4 && strncmp(valStart, "none", 4) == 0)) {
+                    printf("[TEST] input-script: unrecognized hold direction (len=%zu)\n", valLen);
+                }
+                g_scriptStepCount++;
             } else if (keyLen == 6 && strncmp(p, "waitev", 6) == 0) {
                 /* waitev:<key>[/<value>] -- see the spec comment above. */
                 MP6ScriptStep *st = &g_script[g_scriptStepCount];
@@ -325,12 +344,16 @@ void mp6_input_script_init(const char *spec)
  * PADRead itself (game/sreset.c calls PADRead off the retrace path too). */
 static s8 g_scriptTickStickX = 0; /* this tick's scripted analog tilt */
 static s8 g_scriptTickStickY = 0;
+static s8 g_scriptTickCStickX = 0; /* this tick's scripted C-stick tilt (from holdcstick) */
+static s8 g_scriptTickCStickY = 0;
+static s8 g_scriptHoldStickX = 0; /* persistent tilts from holdstick / holdcstick */
+static s8 g_scriptHoldStickY = 0;
 
 u16 mp6_input_script_advance(void)
 {
     u16 pressedThisTick = 0;
-    g_scriptTickStickX = 0;
-    g_scriptTickStickY = 0;
+    g_scriptTickStickX = g_scriptHoldStickX;
+    g_scriptTickStickY = g_scriptHoldStickY;
     while (g_scriptActive && g_scriptCursor < g_scriptStepCount) {
         MP6ScriptStep *step = &g_script[g_scriptCursor];
         if (step->type == MP6_SCRIPT_WAIT) {
@@ -405,6 +428,18 @@ u16 mp6_input_script_advance(void)
                 g_scriptCursor++;
             }
             break; /* this tick is spent waiting either way */
+        } else if (step->type == MP6_SCRIPT_HOLD_STICK) {
+            g_scriptHoldStickX = step->stickX;
+            g_scriptHoldStickY = step->stickY;
+            g_scriptTickStickX = g_scriptHoldStickX;
+            g_scriptTickStickY = g_scriptHoldStickY;
+            g_scriptCursor++;
+            continue; /* configuration only -- costs no tick */
+        } else if (step->type == MP6_SCRIPT_HOLD_CSTICK) {
+            g_scriptTickCStickX = step->stickX;
+            g_scriptTickCStickY = step->stickY;
+            g_scriptCursor++;
+            continue; /* configuration only -- costs no tick */
         } else if (step->type == MP6_SCRIPT_STICK) {
             g_scriptTickStickX = step->stickX; /* last stick step this tick wins */
             g_scriptTickStickY = step->stickY;
@@ -428,6 +463,12 @@ u16 mp6_input_script_advance(void)
  * out of the button return value because the two go to different PADStatus
  * fields and a caller that has no analog concept can simply not ask. Both
  * outputs are zero unless a stick: step landed on this exact tick. */
+void mp6_input_script_cstick_get(s8 *stickX, s8 *stickY)
+{
+    if (stickX != NULL) *stickX = g_scriptTickCStickX;
+    if (stickY != NULL) *stickY = g_scriptTickCStickY;
+}
+
 void mp6_input_script_stick_get(s8 *stickX, s8 *stickY)
 {
     if (stickX != NULL) *stickX = g_scriptTickStickX;

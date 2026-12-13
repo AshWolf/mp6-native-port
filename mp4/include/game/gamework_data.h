@@ -2,7 +2,7 @@
  *
  * MP4 code reads two MP4-layout structures that the layer owns and fills from MP6's game work
  * when an MP4 minigame starts (Mp4MinigameBegin, mp4_runtime.c):
- *   GWPlayerCfg -> mp4_GWPlayerCfg  (PlayerConfig[4]; character is an MP4 character number)
+ *   GWPlayerCfg -> mp4_GWPlayerCfg  (PlayerConfig[8], 4 in use unless 8-player; character is an MP4 character number)
  *   GWSystem    -> mp4_GWSystem     (SystemState; mg_next is the MP4 minigame index)
  * GWPlayer maps straight onto MP6's GwPlayer (GW_PLAYER, MP4 field aliases in game/gamework.h).
  * Only the fields MP4 minigame code uses are meaningful in mp4_GWSystem. */
@@ -21,6 +21,9 @@ typedef struct player_config {
     union { s16 diff; s16 comDif; };
     union { s16 group; s16 grpNo; };
     union { s16 iscom; s16 type; };
+    /* STARLIT 8-player: 1 = the second player on a shared pad (MP7 style: C-stick instead of the
+     * control stick). Always 0 in normal 4-player play. */
+    s16 pad_half;
 } PlayerConfig;
 
 typedef struct system_state {
@@ -76,7 +79,11 @@ typedef struct game_stat {
     u8 present[60];
 } GameStat;
 
-extern PlayerConfig mp4_GWPlayerCfg[4];
+#define MP4_PLAYER_MAX 8
+extern PlayerConfig mp4_GWPlayerCfg[MP4_PLAYER_MAX];
+/* STARLIT 8-player: players in the running minigame (4, or 8 for games that support it when
+ * MP4_8P=1; see Mp4PlayerConfSync). Players 4-7 are the teammates of players 0-3 on the same pads. */
+extern s16 mp4_GWPlayerNum;
 extern SystemState mp4_GWSystem;
 extern GameStat mp4_GWGameStat;
 

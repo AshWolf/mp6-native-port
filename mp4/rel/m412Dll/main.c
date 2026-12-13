@@ -26,7 +26,7 @@ s32 lbl_1_bss_780[4];
 f32 lbl_1_bss_77C;
 f32 lbl_1_bss_778;
 f32 lbl_1_bss_774;
-unkStruct3 lbl_1_bss_4D4[4];
+unkStruct3 lbl_1_bss_4D4[MP4_PLAYER_MAX];
 unkStruct2 lbl_1_bss_33C[6];
 unkStruct2 lbl_1_bss_2F8;
 unkStruct *lbl_1_bss_278[0x20];
@@ -386,19 +386,19 @@ void fn_1_8BC(void)
     var_r23 = HuPrcChildCreate(fn_1_3950, 0x2000, 0x3000, 0, HuPrcCurrentGet());
     var_r23->user_data = temp_r31;
 
-    for (var_r28 = 0; var_r28 < 4; var_r28++) {
+    for (var_r28 = 0; var_r28 < mp4_GWPlayerNum; var_r28++) {
         lbl_1_bss_4D4[var_r28].unk3C = var_r28;
     }
 
     for (var_r28 = 0; var_r28 < 50; var_r28++) {
-        spC = frandmod(4);
-        sp8 = frandmod(4);
+        spC = frandmod(mp4_GWPlayerNum);
+        sp8 = frandmod(mp4_GWPlayerNum);
         sp10 = lbl_1_bss_4D4[sp8].unk3C;
         lbl_1_bss_4D4[sp8].unk3C = lbl_1_bss_4D4[spC].unk3C;
         lbl_1_bss_4D4[spC].unk3C = sp10;
     }
 
-    for (var_r28 = 0; var_r28 < 4; var_r28++) {
+    for (var_r28 = 0; var_r28 < mp4_GWPlayerNum; var_r28++) {
         temp_r30 = &lbl_1_bss_4D4[var_r28];
         temp_r30->unk24 = var_r28;
         temp_r30->unk28 = var_r28;
@@ -412,7 +412,7 @@ void fn_1_8BC(void)
         Hu3DModelLayerSet(temp_r30->unk2, 0);
         CharEffectLayerSet(3);
         temp_r30->unk54.x = temp_r30->unk54.z = temp_r30->unk54.y = 0.0f;
-        temp_r30->unk54.y = fn_1_1D08(45.0f + (90.0f * temp_r30->unk3C) + lbl_1_bss_778);
+        temp_r30->unk54.y = fn_1_1D08((180.0f / mp4_GWPlayerNum) + ((360.0f / mp4_GWPlayerNum) * temp_r30->unk3C) + lbl_1_bss_778);
         temp_r30->unk40.x = (400.0 * sind(temp_r30->unk54.y));
         temp_r30->unk40.z = (400.0 * cosd(temp_r30->unk54.y));
         temp_r30->unk54.y = fn_1_1D08(180.0f + temp_r30->unk54.y);
@@ -608,7 +608,7 @@ void fn_1_2064(void)
         }
         HuSetVecF(&sp28, temp_r31->unk10.x, 0.0, temp_r31->unk10.z);
 
-        for (var_r30 = 0; var_r30 < 4; var_r30++) {
+        for (var_r30 = 0; var_r30 < mp4_GWPlayerNum; var_r30++) {
             temp_r29 = &lbl_1_bss_4D4[var_r30];
             HuSetVecF(&sp1C, temp_r29->unk40.x, 0.0, temp_r29->unk40.z);
             HuSubVecF(&sp10, &sp28, &sp1C);
@@ -650,7 +650,7 @@ void fn_1_2064(void)
     temp_r31->unkA = 1;
     if (temp_r31->unkC == 1) {
 
-        for (var_r30 = 0; var_r30 < 4; var_r30++) {
+        for (var_r30 = 0; var_r30 < mp4_GWPlayerNum; var_r30++) {
             if (lbl_1_bss_4D4[var_r30].unk30 != 3) {
                 omVibrate(lbl_1_bss_4D4[var_r30].unk24, 0xC, 6, 6);
             }
@@ -804,11 +804,11 @@ loop_10:
         HuPrcVSleep();
         goto loop_10;
     }
-    var_r26 = frandmod(4);
+    var_r26 = frandmod(mp4_GWPlayerNum);
     if (lbl_1_bss_4D4[var_r26].unk30 == 3) {
-        for (var_r23 = 3; var_r23 != 0; var_r23--) {
+        for (var_r23 = mp4_GWPlayerNum - 1; var_r23 != 0; var_r23--) {
             var_r26++;
-            if (var_r26 >= 4) {
+            if (var_r26 >= mp4_GWPlayerNum) {
                 var_r26 = 0;
             }
             if (lbl_1_bss_4D4[var_r26].unk30 != 3)
@@ -998,11 +998,11 @@ loop_1:
         HuPrcVSleep();
     }
     HuPrcSleep(0xA);
-    var_r26 = frandmod(4);
+    var_r26 = frandmod(mp4_GWPlayerNum);
     if (lbl_1_bss_4D4[var_r26].unk30 == 3) {
-        for (var_r25 = 3; var_r25 != 0; var_r25--) {
+        for (var_r25 = mp4_GWPlayerNum - 1; var_r25 != 0; var_r25--) {
             var_r26 += 1;
-            if (var_r26 >= 4) {
+            if (var_r26 >= mp4_GWPlayerNum) {
                 var_r26 = 0;
             }
             if (lbl_1_bss_4D4[var_r26].unk30 != 3)
@@ -1127,8 +1127,15 @@ s8 fn_1_4E58(s32 arg0, s32 arg1)
 
     temp_r31 = &lbl_1_bss_4D4[arg0];
     if (GWPlayerCfg[arg0].iscom == 0) {
-        temp_r29 = HuPadStkX[temp_r31->unk2C];
-        temp_r28 = HuPadStkY[temp_r31->unk2C];
+        /* STARLIT 8-player: the second player on a shared pad steers with the C-stick */
+        if (GWPlayerCfg[arg0].pad_half) {
+            temp_r29 = HuPadSubStkX[temp_r31->unk2C];
+            temp_r28 = HuPadSubStkY[temp_r31->unk2C];
+        }
+        else {
+            temp_r29 = HuPadStkX[temp_r31->unk2C];
+            temp_r28 = HuPadStkY[temp_r31->unk2C];
+        }
         temp_f28 = fn_1_1D08(atan2d(temp_r29, temp_r28));
         temp_f28 -= lbl_1_bss_778;
         HuSetVecF(&spC, (f32)temp_r29, 0.0, (f32)temp_r28);
@@ -1199,7 +1206,7 @@ s32 fn_1_53F4(unkStruct3 *arg0, f32 arg8, f32 arg9, f32 argA)
 
     var_r28 = -1;
 
-    for (var_r30 = 0, var_f28 = 10000.0f; var_r30 < 4; var_r30++) {
+    for (var_r30 = 0, var_f28 = 10000.0f; var_r30 < mp4_GWPlayerNum; var_r30++) {
         if (var_r30 != arg0->unk24) {
             temp_r31 = &lbl_1_bss_4D4[var_r30];
             HuSetVecF(&sp30, arg8, arg9, argA);
@@ -1233,7 +1240,7 @@ s32 fn_1_561C(unkStruct3 *arg0, s32 *arg1)
     var_f28 = 10000.0f;
     var_r28 = 0;
 
-    for (; var_r29 < 4; var_r29++) {
+    for (; var_r29 < mp4_GWPlayerNum; var_r29++) {
         if (var_r29 != arg0->unk24) {
             temp_r30 = &lbl_1_bss_4D4[var_r29];
             HuSetVecF(&sp24, arg0->unk40.x, arg0->unk40.y, arg0->unk40.z);
@@ -1289,7 +1296,7 @@ void fn_1_5838(unkStruct3 *arg0)
             var_f26 += sp4C * cosd(var_f20);
             HuSetVecF(&spA8, var_f27, arg0->unk40.y, var_f26);
 
-            for (var_r29 = 0; var_r29 < 4; var_r29++) {
+            for (var_r29 = 0; var_r29 < mp4_GWPlayerNum; var_r29++) {
                 if (var_r29 == arg0->unk24)
                     continue;
                 var_r30 = &lbl_1_bss_4D4[var_r29];
@@ -1298,7 +1305,7 @@ void fn_1_5838(unkStruct3 *arg0)
                 if (sqrtf((sp90.z * sp90.z) + ((sp90.x * sp90.x) + (sp90.y * sp90.y))) < (arg0->unk60.x + var_r30->unk60.x))
                     break;
             }
-            if (var_r29 < 4)
+            if (var_r29 < mp4_GWPlayerNum)
                 break;
             AddX = 0.0f;
             AddZ = 0.0f;
@@ -1330,7 +1337,7 @@ void fn_1_5838(unkStruct3 *arg0)
             var_f26 = (var_r30->unk40.z + (sp64 * cosd(var_f25)));
             HuSetVecF(&spA8, var_f27, 0.0, var_f26);
 
-            for (var_r29 = 0; var_r29 < 4; var_r29++) {
+            for (var_r29 = 0; var_r29 < mp4_GWPlayerNum; var_r29++) {
                 if ((var_r29 == arg0->unk24) || (var_r29 == var_r24))
                     continue;
                 temp_r27 = &lbl_1_bss_4D4[var_r29];
@@ -1339,7 +1346,7 @@ void fn_1_5838(unkStruct3 *arg0)
                 if (sqrtf((sp90.x * sp90.x) + (sp90.z * sp90.z)) < (arg0->unk60.x + temp_r27->unk60.x))
                     break;
             }
-            if (var_r29 < 4)
+            if (var_r29 < mp4_GWPlayerNum)
                 break;
             AddX = 0.0f;
             AddZ = 0.0f;
@@ -1547,7 +1554,7 @@ void fn_1_6814(unkStruct3 *arg0)
         sp98 = 10000.0f;
         var_r20 = -1;
 
-        for (; var_r28 < 4; var_r28++) {
+        for (; var_r28 < mp4_GWPlayerNum; var_r28++) {
             if (var_r28 != arg0->unk24) {
                 temp_r29 = &lbl_1_bss_4D4[var_r28];
                 HuSetVecF(&sp104, arg0->unk40.x, 0.0, arg0->unk40.z);
@@ -2027,7 +2034,7 @@ void fn_1_ADC8(void)
             var_r29->user_data = temp_r28;
         }
         if (var_f31 == 90.0f) {
-            for (var_r31 = 0; var_r31 < 4; var_r31++) {
+            for (var_r31 = 0; var_r31 < mp4_GWPlayerNum; var_r31++) {
                 temp_r30 = &lbl_1_bss_4D4[var_r31];
                 CharMotionShiftSet(lbl_1_data_0[GWPlayerCfg[var_r31].character], temp_r30->unkC[3], 0.0f, 5.0f, HU3D_MOTATTR_NONE);
                 Hu3DMotionShiftSet(temp_r30->unk2, temp_r30->unk18[3], 0.0f, 5.0f, HU3D_MOTATTR_NONE);
@@ -2037,7 +2044,7 @@ void fn_1_ADC8(void)
     }
     HuPrcSleep(30);
 
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < mp4_GWPlayerNum; var_r31++) {
         temp_r30 = &lbl_1_bss_4D4[var_r31];
         PlayerFXPlay(temp_r30->unk24, 0x128);
         CharMotionShiftSet(lbl_1_data_0[GWPlayerCfg[var_r31].character], temp_r30->unkC[4], 0.0f, 5.0f, HU3D_MOTATTR_NONE);
@@ -2108,7 +2115,7 @@ void fn_1_B1C0(void)
     lbl_1_bss_794 = 3;
 
     while (1) {
-        for (var_r31 = 0, var_r28 = 0; var_r31 < 4; var_r31++) {
+        for (var_r31 = 0, var_r28 = 0; var_r31 < mp4_GWPlayerNum; var_r31++) {
             if (lbl_1_bss_4D4[var_r31].unk30 != 3) {
                 var_r28++;
             }
@@ -2119,15 +2126,17 @@ void fn_1_B1C0(void)
         lbl_1_bss_790++;
         HuPrcVSleep();
     }
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    /* STARLIT 8-player: results are per team slot (player & 3: the board has four slots and
+     * a team shares them); a team wins if either member is still standing. */
+    for (var_r31 = 0; var_r31 < mp4_GWPlayerNum; var_r31++) {
         if (lbl_1_bss_4D4[var_r31].unk30 != 3) {
-            lbl_1_bss_780[var_r31] = GWPlayerCfg[var_r31].character;
+            lbl_1_bss_780[var_r31 & 3] = GWPlayerCfg[var_r31].character;
             if (_CheckFlag(0x1000C) == 0) {
-                GWPlayer[var_r31].coin_win = 10;
+                GWPlayer[var_r31 & 3].coin_win = 10;
             }
         }
     }
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < mp4_GWPlayerNum; var_r31++) {
         lbl_1_bss_4D4[var_r31].unk30 = 4;
     }
     lbl_1_bss_794 = 4;

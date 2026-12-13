@@ -1174,6 +1174,11 @@ static void mp6_pump_keyboard_to_pad(void)
             status.stickX = scriptStickX;
             status.stickY = scriptStickY;
         }
+        mp6_input_script_cstick_get(&scriptStickX, &scriptStickY);
+        if (scriptStickX != 0 || scriptStickY != 0) {
+            status.substickX = scriptStickX;
+            status.substickY = scriptStickY;
+        }
     }
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__) /* touch controls: Android + browser */
     {

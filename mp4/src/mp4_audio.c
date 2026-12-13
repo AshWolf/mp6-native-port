@@ -34,7 +34,8 @@
 #define MP4_PAN_CENTER 64
 #define MP4_MUS_PLAY 2
 
-extern PlayerConfig mp4_GWPlayerCfg[4];
+extern PlayerConfig mp4_GWPlayerCfg[8];
+extern s16 mp4_GWPlayerNum;
 
 typedef struct {
     s16 ovl;
@@ -514,7 +515,7 @@ void Mp4Aud_HuAudSndCommonGrpSet(s16 grp, BOOL delGrpF)
     sndGroupBak = MP4_GRPSET_NONE;
 }
 
-/* Loads the four players' voice groups (MP4 group charNo + 10) as base groups. */
+/* Loads the players' voice groups (four, or eight in 8-player play) (MP4 group charNo + 10) as base groups. */
 void Mp4Aud_HuAudSndCharGrpSet(s16 ovl)
 {
     s16 i, charNo, loadNum = 0;
@@ -523,13 +524,13 @@ void Mp4Aud_HuAudSndCharGrpSet(s16 ovl)
     if (!Mp4AudReady()) {
         return;
     }
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < mp4_GWPlayerNum; i++) {
         charNo = mp4_GWPlayerCfg[i].character;
         if (charNo < 0 || charNo >= MP4_CHAR_MAX || charVoiceGroupStat[charNo] != 0) {
             loadNum++;
         }
     }
-    if (loadNum >= 4) {
+    if (loadNum >= mp4_GWPlayerNum) {
         return;
     }
     for (i = 0; i < MP4_CHAR_MAX; i++) {
@@ -541,7 +542,7 @@ void Mp4Aud_HuAudSndCharGrpSet(s16 ovl)
     if (mp4msm_del_group_base(0) < 0) {
         OSReport("mp4audio: deleting base groups failed\n");
     }
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < mp4_GWPlayerNum; i++) {
         charNo = mp4_GWPlayerCfg[i].character;
         if (charNo >= 0 && charNo < MP4_CHAR_MAX) {
             charVoiceGroupStat[charNo] = 1;
@@ -605,17 +606,17 @@ void Mp4Aud_CharFXStop(s16 charNo, s16 seId)
 
 s32 Mp4Aud_PlayerFXPlay(s16 player, s16 seId)
 {
-    return Mp4Aud_CharFXPlay(mp4_GWPlayerCfg[player & 3].character, seId);
+    return Mp4Aud_CharFXPlay(mp4_GWPlayerCfg[player & 7].character, seId);
 }
 
 s32 Mp4Aud_PlayerFXPlayPos(s16 player, s16 seId, Vec *pos)
 {
-    return Mp4Aud_CharFXPlayPos(mp4_GWPlayerCfg[player & 3].character, seId, pos);
+    return Mp4Aud_CharFXPlayPos(mp4_GWPlayerCfg[player & 7].character, seId, pos);
 }
 
 void Mp4Aud_PlayerFXStop(s16 player, s16 seId)
 {
-    Mp4Aud_CharFXStop(mp4_GWPlayerCfg[player & 3].character, seId);
+    Mp4Aud_CharFXStop(mp4_GWPlayerCfg[player & 7].character, seId);
 }
 
 /* ---- minigame lifecycle (mp4_runtime.c) ---- */
