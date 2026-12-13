@@ -2,22 +2,25 @@
 +++ b/src/board/camera.c
 @@ -12,0 +13 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -14,0 +15,2 @@
+@@ -14,0 +16,2 @@
 +#include "mp6_board_runtime.h"
 +#include "mp6_widescreen.h" /* WS: the shared live aspect / render-width source */
-@@ -95,0 +98 @@
+@@ -40 +43 @@
+-void mbPlayerPosGet(s16 playerNo, HuVecF *pos);
++void mbPlayerPosGet(int playerNo, HuVecF *pos);
+@@ -95,0 +99 @@
 +    mp6_board_runtime_reset(BoardNoGet());
-@@ -162,0 +166 @@
+@@ -162,0 +167 @@
 +    mp6_board_runtime_draw();
-@@ -195,2 +199 @@
+@@ -195,2 +200 @@
 -// Updates the board camera and audio listener each object-manager frame; registered by
 -// mbCameraInit.
 +
-@@ -200,0 +204 @@
+@@ -200,0 +205 @@
 +    mp6_board_runtime_tick();
-@@ -205,0 +210 @@
+@@ -205,0 +211 @@
 +
-@@ -746 +751,14 @@
+@@ -746 +752,14 @@
 -    boundX = 1.2f*(tanHalfFov*-viewPos.z);
 +    /* WS -- the board's own coarse visibility test, and the ONE place in
 +     * the board that hardcodes the 4:3 aspect as a literal instead of

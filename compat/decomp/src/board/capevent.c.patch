@@ -48,7 +48,22 @@
 +#undef CAPEVENT_VIEW_FIELD
 +_Static_assert(sizeof(CAPEFFGLOWKINOKOPARTICLESYSTEMWORK) ==
 +    sizeof(CAPEFFPARTICLESYSTEMWORK), "capsule particle system view size");
-@@ -5246 +5280,13 @@
+@@ -3189,2 +3223,7 @@
+-        particleWorkP->color.a = 255.0f
+-            * (1.0f - (particleWorkP->fadeTime / 16.0f));
++        /* MP6_NATIVE_PORT: fadeStep (0.33-0.99) rarely divides 16, so the
++         * last step overshoots and this goes negative (down to about -16).
++         * Same int-then-low-byte conversion as retail and the release
++         * build, without the undefined negative float -> u8. The particle
++         * is switched off just below, so that last value is never drawn. */
++        particleWorkP->color.a = ((int)(255.0f
++            * (1.0f - (particleWorkP->fadeTime / 16.0f)))) & 255;
+@@ -4235 +4274,3 @@
+-        particleWorkP->color.a = 255.0f * particleWorkP->time;
++        /* MP6_NATIVE_PORT: time goes below 0 on its last step; same
++         * int-then-low-byte conversion as mbev_CapEffExplodeOMExec. */
++        particleWorkP->color.a = ((int)(255.0f * particleWorkP->time)) & 255;
+@@ -5246 +5287,13 @@
 -    i >= 8;
 +    /* MP6_NATIVE_PORT: `i >= 8;` is a relational expression used as a
 +     * statement -- no code on MWCC, no code here, but clang's
@@ -63,13 +78,24 @@
 +     * so it belongs to its own investigation, not to a warning sweep.
 +     */
 +    (void)(i >= 8);
-@@ -5261 +5307,4 @@
+@@ -5261 +5314,4 @@
 -    i >= 8;
 +    /* MP6_NATIVE_PORT: same value-less comparison as
 +     * mbev_CapEffElectricKill above, same void cast, same reason. This one
 +     * does not go on to index with `i` at all. */
 +    (void)(i >= 8);
-@@ -5572,3 +5621,6 @@
+@@ -5428,0 +5485,7 @@
++            /* MP6_NATIVE_PORT: t runs to 15/7, so for j = 8..13 the sine is
++             * negative (j = 8 gives -110.6). Converting a negative double
++             * straight to u8 is undefined in C and stops debug builds. Retail
++             * (MWCC: fctiwz, then stb) and the native release build both
++             * truncate to int and keep the low byte, so do exactly that.
++             * Values 0..255 are unchanged. These end colours' alpha is never
++             * drawn: mbev_CapEffRayOMExec overwrites the lerped alpha. */
+@@ -5430 +5493 @@
+-                255.0 * sin(M_PI * (180.0f * t) / 180.0);
++                ((int)(255.0 * sin(M_PI * (180.0f * t) / 180.0))) & 255;
+@@ -5572,3 +5635,6 @@
 -            GXSetArray(GX_VA_POS, particleWorkP->prevVtx, sizeof(HuVecF));
 -            GXSetArray(GX_VA_CLR0, particleWorkP->colorLerp,
 -                sizeof(GXColor));
@@ -79,17 +105,17 @@
 +            mp6_gxarray_bind_span(GX_VA_CLR0, particleWorkP->colorLerp,
 +                sizeof(particleWorkP->colorLerp), sizeof(GXColor));
 +
-@@ -7545 +7597,2 @@
+@@ -7545 +7611,2 @@
 -    GXSetArray(GX_VA_POS, workP->vertices, sizeof(HuVecF));
 +    mp6_gxarray_bind_span(GX_VA_POS, workP->vertices,
 +        workP->num * 4 * sizeof(HuVecF), sizeof(HuVecF));
-@@ -7548,2 +7601,3 @@
+@@ -7548,2 +7615,3 @@
 -    GXSetArray(GX_VA_CLR0, &workP->data->color,
 -        sizeof(CAPEFFGLOWPARTICLEWORK));
 +    mp6_gxarray_bind_span(GX_VA_CLR0, &workP->data->color,
 +        (workP->num - 1) * sizeof(*workP->data) + sizeof(GXColor),
 +        sizeof(*workP->data));
-@@ -7552 +7606,2 @@
+@@ -7552 +7620,2 @@
 -    GXSetArray(GX_VA_TEX0, workP->texCoords, sizeof(HuVec2f));
 +    mp6_gxarray_bind_span(GX_VA_TEX0, workP->texCoords,
 +        workP->num * 4 * sizeof(HuVec2f), sizeof(HuVec2f));

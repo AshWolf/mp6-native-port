@@ -17,6 +17,9 @@
 @@ -388 +395 @@
 -void fn_1_99C(OMOBJ *obj)
 +void fn_1_99C(void)
+@@ -759 +766 @@
+-extern void mbSNpcStarExec(int playerNo, s16 masuId);
++extern void mbSNpcStarExec(int playerNo, int masuId);
 @@ -1063 +1070 @@
 -            mbWinTopInsertMesSet((u32)priceText, 0);
 +            mp6_board_window_top_insert_text(priceText, 0);

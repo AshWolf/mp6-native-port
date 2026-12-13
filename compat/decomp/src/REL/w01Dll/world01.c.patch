@@ -184,7 +184,16 @@
 -typedef float (*W01CurveEval)();
 +/* Native callbacks must preserve float arguments and full-width pointers. */
 +typedef float (*W01CurveEval)(HuVecF *, HuVecF *, HuVecF *, HuVecF *, float);
-@@ -590,0 +770,36 @@
+@@ -517,2 +696,2 @@
+-void mbev_CapTeresaFadeCreate(MBMODELID modelId);
+-void mbev_CapTeresaFadeKill(MBMODELID modelId);
++void mbev_CapTeresaFadeCreate(int modelId);
++void mbev_CapTeresaFadeKill(int modelId);
+@@ -520 +699 @@
+-void mbev_CapCallTeresa(s32 playerNo, s16 masuId);
++void mbev_CapCallTeresa(s32 playerNo, int masuId);
+@@ -589,0 +769,36 @@
++
 +static float mp6W01BezierEval(HuVecF *a, HuVecF *b, HuVecF *c,
 +    HuVecF *unused, float t)
 +{
@@ -220,7 +229,6 @@
 +
 +
 +#pragma pop
-+
 @@ -720,0 +936 @@
 +    OSReport("[W01] prolog\n");
 @@ -744,0 +961 @@

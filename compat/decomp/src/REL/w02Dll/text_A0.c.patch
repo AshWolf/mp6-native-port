@@ -430,144 +430,143 @@
 +typedef PathSpaces PathPathSpaces;
 +
 +typedef PositionModel PathBoardModels;
+@@ -1143 +890 @@
+-s16 mbev_CapMasuLinkNextGet(s16 spaceId, BOOL positionAddress);
++s16 mbev_CapMasuLinkNextGet(s16 spaceId, HuVecF *pos);
 @@ -1163 +910 @@
 -    u8 earlierState[4692];
 +    u8 earlierState[offsetof(PositionModel, flightOrigin)]; /* [MP6] GameCube offset 4692 */
-@@ -1166 +913,3 @@
--} BoardFlightWork;
-+} BoardFlightWork;
+@@ -1166,0 +914,2 @@
 +_Static_assert(offsetof(BoardFlightWork, destination) == offsetof(PositionModel, flightDestination),
 +               "the flight view follows the native board work");
 @@ -1185 +934 @@
 -    u8 earlierState[4780];
 +    u8 earlierState[offsetof(PositionModel, throwPathIndex)]; /* [MP6] GameCube offset 4780 */
-@@ -1189 +938,3 @@
--} ThrowPathWork;
-+} ThrowPathWork;
+@@ -1189,0 +939,2 @@
 +_Static_assert(offsetof(ThrowPathWork, paths) == offsetof(PositionModel, throwPaths), "throw path view");
 +_Static_assert(sizeof(throwpathsThrowPath) == sizeof(ThrowPath), "throw path stride");
-@@ -1218 +965,2 @@
+@@ -1218 +969,2 @@
 -    u8 renderParameters[20];
 +    u8 renderParameters[16];
 +    ANIMDATA *animation;
-@@ -1223 +971 @@
+@@ -1223 +975 @@
 -    u32 callbackAddress;
 +    void *callbackAddress;
-@@ -1708,0 +1457,5 @@
+@@ -1708,0 +1461,5 @@
 +    /* Raise only the finite room walls into the newly exposed upper corners. */
 +    /* Continue the lower, front apron in both X and Z, beneath the side walls. */
 +    mp6_widescreen_extend_floor_at(mbObjModelIDGet(backgroundModel), "yukas2", 0, 0, 0, 250, 2);
 +    mp6_widescreen_extend_edge_span(mbObjModelIDGet(backgroundModel), "kabeL", 1, 3500, 7500);
 +    mp6_widescreen_extend_edge_span(mbObjModelIDGet(backgroundModel), "kabeR", 1, 3500, 7500);
-@@ -2453,2 +2206,3 @@
+@@ -2453,2 +2210,3 @@
 -    mbObjDispSet((s16) (*(s32 *)((s8 *)(work) + 4812)), 1);
 -    (*(s32 *)((s8 *)(work) + 4984)) = 0;
 +    /* [MP6] GameCube offsets 4812 and 4984; named so they follow the native layout. */
 +    mbObjDispSet((s16)((PositionModel *)work)->mapDisplayModel, 1);
 +    ((PositionModel *)work)->particlesDisabled = 0;
-@@ -2479 +2233 @@
+@@ -2479 +2237 @@
 -        work->mapView = TRUE;
 +        work->particlesDisabled = TRUE;
-@@ -2491 +2245 @@
+@@ -2491 +2249 @@
 -        work->mapView = FALSE;
 +        work->particlesDisabled = FALSE;
-@@ -2756,0 +2511,4 @@
+@@ -2756,0 +2515,4 @@
 +    { /* [MP6] the conveyors' path strip is drawn solid (src/hsf/mp6_garage_conveyor.c) */
 +        extern void mp6_garage_conveyor_strip_solid(void);
 +        mp6_garage_conveyor_strip_solid();
 +    }
-@@ -3538,2 +3296,2 @@
+@@ -3538,2 +3300,2 @@
 -    *(HUPROCESS **) ((u8 *) &lbl_1_bss_18 + (processSlot * 4)) =
 -        HuPrcChildCreate(*(void (**)(void))((u8 *) &lbl_1_data_874 + (processSlot * 4)), 8196U,
 +    lbl_1_bss_18[processSlot] = /* [MP6] index, not GameCube 4-byte pointer offsets */
 +        HuPrcChildCreate(lbl_1_data_874[processSlot], 8196U,
-@@ -3549 +3307 @@
+@@ -3549 +3311 @@
 -            if (*(void **)((u8 *)&lbl_1_bss_18 + index * 4) != NULL) {
 +            if (lbl_1_bss_18[index] != NULL) {
-@@ -3722 +3480 @@
+@@ -3722 +3484 @@
 -    group = &work->groups[object->work[0]];
 +    group = &work->paths[object->work[0]];
-@@ -3738 +3496 @@
+@@ -3738 +3500 @@
 -            if (mbCapMasuDispTypeGet(group->spaceIds[particleIndex]) == 1) {
 +            if (mbCapMasuDispTypeGet(group->allSpaceIds[particleIndex]) == 1) {
-@@ -3784 +3542 @@
+@@ -3784 +3546 @@
 -        work->models[index] = fn_1_15E30(
 +        work->particleModels[index] = fn_1_15E30(
-@@ -3787,3 +3545,3 @@
+@@ -3787,3 +3549,3 @@
 -        fn_1_16E44(work->models[index], lbl_1_data_930, lbl_1_data_960);
 -        Hu3DModelLayerSet(work->models[index], 2);
 -        model = &Hu3DData[work->models[index]];
 +        fn_1_16E44(work->particleModels[index], lbl_1_data_930, lbl_1_data_960);
 +        Hu3DModelLayerSet(work->particleModels[index], 2);
 +        model = &Hu3DData[work->particleModels[index]];
-@@ -3826 +3584 @@
+@@ -3826 +3588 @@
 -        *(s32 *) ((u8 *) &lbl_1_bss_4C + (playerIndex * 4)) = 0;
 +        lbl_1_bss_4C[playerIndex] = NULL; /* [MP6] whole 8-byte pointers */
-@@ -4016 +3774 @@
+@@ -4016 +3778 @@
 -        if (*(void **)((u8 *)&lbl_1_bss_4C + index * 4) != NULL) {
 +        if (lbl_1_bss_4C[index] != NULL) {
-@@ -4109 +3867 @@
+@@ -4109 +3871 @@
 -    entryData = (*(s32 * *)((s8 *)(lbl_1_bss_10) + (92)));
 +    entryData = (s32 *)lbl_1_bss_10->data; /* [MP6] GameCube offset 92 */
-@@ -5052,3 +4810,3 @@
+@@ -5052,3 +4814,3 @@
 -        work->stationModel = mbObjCreate(DATANUM(DATA_capsulechar3, 0), motionData, 0);
 -        mbObjMotionSet((s16) work->stationModel, 2, HU3D_MOTATTR_LOOP);
 -        mbObjLayerSet((s16) work->stationModel, 3U);
 +        work->attachedModel = mbObjCreate(DATANUM(DATA_capsulechar3, 0), motionData, 0);
 +        mbObjMotionSet((s16) work->attachedModel, 2, HU3D_MOTATTR_LOOP);
 +        mbObjLayerSet((s16) work->attachedModel, 3U);
-@@ -5056,3 +4814,3 @@
+@@ -5056,3 +4818,3 @@
 -        mbObjHookSet((s16) work->liftBodyModel, "oyamahook", (s16) work->stationModel);
 -        mbObjMotionTimeSet((s16) work->liftBodyModel, 0.0f);
 -        mbObjDispSet((s16) work->liftBaseModel, 1);
 +        mbObjHookSet((s16) work->motionReferenceModel, "oyamahook", (s16) work->attachedModel);
 +        mbObjMotionTimeSet((s16) work->motionReferenceModel, 0.0f);
 +        mbObjDispSet((s16) work->stationLiftBaseModel, 1);
-@@ -5062,2 +4820,2 @@
+@@ -5062,2 +4824,2 @@
 -        mbObjPosSetV((s16) work->liftBaseModel, &position);
 -        mbObjRotSet((s16) work->liftBaseModel, 0.0f, -90.0f, 0.0f);
 +        mbObjPosSetV((s16) work->stationLiftBaseModel, &position);
 +        mbObjRotSet((s16) work->stationLiftBaseModel, 0.0f, -90.0f, 0.0f);
-@@ -5072 +4830 @@
+@@ -5072 +4834 @@
 -            mbObjPosSetV((s16) work->liftBaseModel, &position);
 +            mbObjPosSetV((s16) work->stationLiftBaseModel, &position);
-@@ -5075,2 +4833,2 @@
+@@ -5075,2 +4837,2 @@
 -        mbObjMotionSpeedSet((s16) work->liftBodyModel, 0.0f);
 -        mbObjMotionShiftSet((s16) work->stationModel, 3, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
 +        mbObjMotionSpeedSet((s16) work->motionReferenceModel, 0.0f);
 +        mbObjMotionShiftSet((s16) work->attachedModel, 3, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-@@ -5087,2 +4845,2 @@
+@@ -5087,2 +4849,2 @@
 -        mbObjMotionShiftSet((s16) work->stationModel, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
 -        model = work->capsuleGateModel;
 +        mbObjMotionShiftSet((s16) work->attachedModel, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
 +        model = work->attachmentModel;
-@@ -5117 +4875 @@
+@@ -5117 +4879 @@
 -        model = work->capsuleGateModel;
 +        model = work->attachmentModel;
-@@ -5167,3 +4925,3 @@
+@@ -5167,3 +4929,3 @@
 -        mbObjMotionShiftSet((s16) work->stationModel, 2,
 -                            mbObjMotionTimeGet((s16) work->liftBodyModel), 8.0f, HU3D_MOTATTR_LOOP);
 -        while (mbObjMotionShiftIDGet((s16) work->stationModel) != -1) {
 +        mbObjMotionShiftSet((s16) work->attachedModel, 2,
 +                            mbObjMotionTimeGet((s16) work->motionReferenceModel), 8.0f, HU3D_MOTATTR_LOOP);
 +        while (mbObjMotionShiftIDGet((s16) work->attachedModel) != -1) {
-@@ -5172,2 +4930,2 @@
+@@ -5172,2 +4934,2 @@
 -        mbObjMotionSpeedSet((s16) work->liftBodyModel, 1.0f);
 -        mbObjMotionTimeSet((s16) work->liftBodyModel, mbObjMotionTimeGet((s16) work->stationModel));
 +        mbObjMotionSpeedSet((s16) work->motionReferenceModel, 1.0f);
 +        mbObjMotionTimeSet((s16) work->motionReferenceModel, mbObjMotionTimeGet((s16) work->attachedModel));
-@@ -5212,2 +4970,2 @@
+@@ -5212,2 +4974,2 @@
 -        mbObjMotionSpeedSet((s16) work->liftBodyModel, 0.0f);
 -        mbObjMotionShiftSet((s16) work->stationModel, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
 +        mbObjMotionSpeedSet((s16) work->motionReferenceModel, 0.0f);
 +        mbObjMotionShiftSet((s16) work->attachedModel, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-@@ -5338 +5096 @@
+@@ -5338 +5100 @@
 -        mbObjMotionShiftSet((s16) work->stationModel, 4, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
 +        mbObjMotionShiftSet((s16) work->attachedModel, 4, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-@@ -5345 +5103 @@
+@@ -5345 +5107 @@
 -            mbObjPosSetV((s16) work->liftBaseModel, &position);
 +            mbObjPosSetV((s16) work->stationLiftBaseModel, &position);
-@@ -5357,4 +5115,4 @@
+@@ -5357,4 +5119,4 @@
 -        mbObjHookReset((s16) work->liftBodyModel);
 -        mbObjKill((s16) work->stationModel);
 -        work->stationModel = -1;
@@ -576,127 +575,127 @@
 +        mbObjKill((s16) work->attachedModel);
 +        work->attachedModel = -1;
 +        mbObjDispSet((s16) work->stationLiftBaseModel, 0);
-@@ -5555 +5313 @@
+@@ -5555 +5317 @@
 -    work->positionModel = primaryModel;
 +    work->modelId = primaryModel;
-@@ -6094 +5852 @@
+@@ -6094 +5856 @@
 -    modelId = mbObjModelIDGet(modelWork->positionModel);
 +    modelId = mbObjModelIDGet(modelWork->modelId);
-@@ -6177 +5935 @@
+@@ -6177 +5939 @@
 -    work->models = models = HuMemDirectMallocNum(HEAP_HEAP,
 +    work->flyingModels = models = HuMemDirectMallocNum(HEAP_HEAP,
-@@ -6180 +5938 @@
+@@ -6180 +5942 @@
 -    memset(work->models, 0, sizeof(EventFlyingEffect) * 32);
 +    memset(work->flyingModels, 0, sizeof(EventFlyingEffect) * 32);
-@@ -6210 +5968 @@
+@@ -6210 +5972 @@
 -    effect = work->models;
 +    effect = work->flyingModels;
-@@ -6212 +5970 @@
+@@ -6212 +5974 @@
 -    effect = &work->models[index];
 +    effect = &work->flyingModels[index];
-@@ -6220 +5978 @@
+@@ -6220 +5982 @@
 -        effect = work->models;
 +        effect = work->flyingModels;
-@@ -6312 +6070 @@
+@@ -6312 +6074 @@
 -    effect = work->models;
 +    effect = work->flyingModels;
-@@ -6404 +6162 @@
+@@ -6404 +6166 @@
 -    modelEntries = work->models;
 +    modelEntries = work->flyingModels;
-@@ -6428,2 +6186,2 @@
+@@ -6428,2 +6190,2 @@
 -    objectList = manager->models;
 -    if (manager->models != NULL) {
 +    objectList = manager->flyingModels;
 +    if (manager->flyingModels != NULL) {
-@@ -6436 +6194 @@
+@@ -6436 +6198 @@
 -        allocationToFree = manager->models;
 +        allocationToFree = manager->flyingModels;
-@@ -6439 +6197 @@
+@@ -6439 +6201 @@
 -    manager->models = NULL;
 +    manager->flyingModels = NULL;
-@@ -6462 +6220 @@
+@@ -6462 +6224 @@
 -        effect->flightSlot = -1;
 +        effect->state = -1;
-@@ -6614 +6372 @@
+@@ -6614 +6376 @@
 -        PSVECSubtract(&work->origin, position, &direction);
 +        PSVECSubtract(&work->flightOrigin, position, &direction);
-@@ -6642 +6400 @@
+@@ -6642 +6404 @@
 -    work->coins = coinAllocation;
 +    work->flyingCoins = coinAllocation;
-@@ -6644 +6402 @@
+@@ -6644 +6406 @@
 -    memset(work->coins, 0, sizeof(EventFlyingEffect) * 32);
 +    memset(work->flyingCoins, 0, sizeof(EventFlyingEffect) * 32);
-@@ -6697 +6455 @@
+@@ -6697 +6459 @@
 -    effect = work->coins;
 +    effect = work->flyingCoins;
-@@ -6726 +6484 @@
+@@ -6726 +6488 @@
 -    record = manager->coins;
 +    record = manager->flyingCoins;
-@@ -6747,2 +6505,2 @@
+@@ -6747,2 +6509,2 @@
 -    coinObjectList = manager->coins;
 -    if (manager->coins != NULL) {
 +    coinObjectList = manager->flyingCoins;
 +    if (manager->flyingCoins != NULL) {
-@@ -6755 +6513 @@
+@@ -6755 +6517 @@
 -        allocationToFree = manager->coins;
 +        allocationToFree = manager->flyingCoins;
-@@ -6758 +6516 @@
+@@ -6758 +6520 @@
 -    manager->coins = NULL;
 +    manager->flyingCoins = NULL;
-@@ -7066 +6824 @@
+@@ -7066 +6828 @@
 -            mbWinTopInsertMesSet((u32) numberText, 0);
 +            mp6_board_window_top_insert_text(numberText, 0);
-@@ -7069 +6827 @@
+@@ -7069 +6831 @@
 -                mbWinTopInsertMesSet((u32) costText[0], 1);
 +                mp6_board_window_top_insert_text(costText[0], 1);
-@@ -7071 +6829 @@
+@@ -7071 +6833 @@
 -                mbWinTopInsertMesSet((u32) costText[1], 2);
 +                mp6_board_window_top_insert_text(costText[1], 2);
-@@ -7073 +6831 @@
+@@ -7073 +6835 @@
 -                mbWinTopInsertMesSet((u32) costText[2], 3);
 +                mp6_board_window_top_insert_text(costText[2], 3);
-@@ -7075 +6833 @@
+@@ -7075 +6837 @@
 -                mbWinTopInsertMesSet((u32) costText[3], 4);
 +                mp6_board_window_top_insert_text(costText[3], 4);
-@@ -7077 +6835 @@
+@@ -7077 +6839 @@
 -                mbWinTopInsertMesSet((u32) costText[4], 5);
 +                mp6_board_window_top_insert_text(costText[4], 5);
-@@ -7080 +6838 @@
+@@ -7080 +6842 @@
 -                mbWinTopInsertMesSet((u32) costText[0], 1);
 +                mp6_board_window_top_insert_text(costText[0], 1);
-@@ -7082 +6840 @@
+@@ -7082 +6844 @@
 -                mbWinTopInsertMesSet((u32) costText[1], 2);
 +                mp6_board_window_top_insert_text(costText[1], 2);
-@@ -7084 +6842 @@
+@@ -7084 +6846 @@
 -                mbWinTopInsertMesSet((u32) costText[2], 3);
 +                mp6_board_window_top_insert_text(costText[2], 3);
-@@ -7086 +6844 @@
+@@ -7086 +6848 @@
 -                mbWinTopInsertMesSet((u32) costText[3], 4);
 +                mp6_board_window_top_insert_text(costText[3], 4);
-@@ -7088 +6846 @@
+@@ -7088 +6850 @@
 -                mbWinTopInsertMesSet((u32) costText[4], 5);
 +                mp6_board_window_top_insert_text(costText[4], 5);
-@@ -7219 +6977 @@
+@@ -7219 +6981 @@
 -            mbWinTopInsertMesSet((u32) numberText, 0);
 +            mp6_board_window_top_insert_text(numberText, 0);
-@@ -7370 +7128 @@
+@@ -7370 +7132 @@
 -            mbWinTopInsertMesSet((u32) numberText, 0);
 +            mp6_board_window_top_insert_text(numberText, 0);
-@@ -7965 +7723,4 @@
+@@ -7965 +7727,4 @@
 -        GXSetArray(GX_VA_POS, hook->positions, sizeof(HuVecF));
 +        /* [MP6] Real array sizes: Aurora uploads exactly this many bytes, and an
 +         * unsized array drew the conveyor spaces as faint purple ghosts. */
 +        mp6_gxarray_bind_span(GX_VA_POS, hook->positions,
 +            hook->particleCount * 4 * sizeof(HuVecF), sizeof(HuVecF));
-@@ -7968 +7729,3 @@
+@@ -7968 +7733,3 @@
 -        GXSetArray(GX_VA_CLR0, &hook->particles->color, sizeof(spriterenderSpriteParticle));
 +        mp6_gxarray_bind_span(GX_VA_CLR0, &hook->particles->color,
 +            hook->particleCount ? (hook->particleCount - 1) * sizeof(spriterenderSpriteParticle) + sizeof(GXColor) : 0,
 +            sizeof(spriterenderSpriteParticle));
-@@ -7971 +7734,2 @@
+@@ -7971 +7738,2 @@
 -        GXSetArray(GX_VA_TEX0, hook->textureCoordinates, sizeof(HuVec2f));
 +        mp6_gxarray_bind_span(GX_VA_TEX0, hook->textureCoordinates,
 +            hook->particleCount * 4 * sizeof(HuVec2f), sizeof(HuVec2f));
-@@ -8249,0 +8014,2 @@
+@@ -8249,0 +8018,2 @@
 +
 +/* Native overlay storage is restored only at the REL load boundary. */

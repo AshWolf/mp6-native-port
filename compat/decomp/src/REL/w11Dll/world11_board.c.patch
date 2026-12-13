@@ -5,6 +5,12 @@
 @@ -273 +274 @@
 -    mbWinInsertMesSet(windowId, (u32)"4", 1);
 +    mp6_board_window_insert_text(windowId, "4", 1);
+@@ -463 +464 @@
+-extern void mbWipeSpecialCreate(s16 mode, s16 type, s16 maxTime);
++extern void mbWipeSpecialCreate(int mode, int type, int maxTime);
+@@ -465 +466 @@
+-extern void mbWipeFadeOutTime(s16 maxTime);
++extern void mbWipeFadeOutTime(int maxTime);
 @@ -670,0 +672,3 @@
 +
 +/* Native overlay storage is restored only at the REL load boundary. */

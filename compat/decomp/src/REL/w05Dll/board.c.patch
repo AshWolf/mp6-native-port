@@ -4,6 +4,9 @@
 +#include "stdio.h"
 +#include "mp6_board_compat.h"
 +#include "mp6_board_window.h"
+@@ -78 +81 @@
+-void mbMapSprAdd(s16 spriteId, s16 spaceId);
++void mbMapSprAdd(int spriteId, s16 spaceId);
 @@ -215,0 +219 @@
 +static W05_DRAW_WORK *lbl_1_bss_surface;
 @@ -782,0 +787,10 @@

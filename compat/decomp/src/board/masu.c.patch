@@ -18,6 +18,9 @@
 +{
 +    masuev_Mp4CustomHook = hook;
 +}
+@@ -97 +112 @@
+-extern void mbev_CapCallKettou(int playerNo, s16 id, BOOL stopF);
++extern void mbev_CapCallKettou(int playerNo, int id, BOOL stopF);
 @@ -127,0 +143 @@
 +    8, /* MP4: MASU_TYPE_MP4_CUSTOM, drawn with the orb-space cell for now */
 @@ -135 +151 @@

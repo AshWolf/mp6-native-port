@@ -6,6 +6,9 @@
 +/* MP6_NATIVE_PORT: exact by-value signature from capevent.c. */
 +extern int mbev_CapEffRingAdd(OMOBJ *obj, HuVecF pos, HuVecF rot,
 +    HuVecF scale, int kind, int time, int bank, GXColor color);
+@@ -164 +165 @@
+-extern void mbev_CapEffElectricModelSet(OMOBJ *obj, MBMODELID modelId,
++extern void mbev_CapEffElectricModelSet(OMOBJ *obj, int modelId,
 @@ -185,2 +186,2 @@
 -extern void mbev_CapEffRingHitAdd(OMOBJ *obj, HuVecF pos, HuVecF rot,
 -    HuVecF scale);
