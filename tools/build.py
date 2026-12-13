@@ -1711,6 +1711,7 @@ RMLUI_UI_SOURCES = [
     "src/gx/ui/graphics_tuner.cpp",
     "src/gx/ui/prelaunch.cpp",
     "src/gx/ui/settings.cpp",
+    "src/gx/ui/skins.cpp",  # in-game Characters section (skins.hpp)
 ]
 
 

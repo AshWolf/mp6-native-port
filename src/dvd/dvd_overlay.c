@@ -59,6 +59,35 @@ typedef struct {
 static OverlayFile *g_overlay;   /* [g_overlayCount], NULL until init */
 static uint32_t g_overlayCount;
 static int g_overlayRoots;
+static char *g_overlayRootPath[OVERLAY_ROOT_CAP]; /* kept for mp6_dvd_overlay_root_path */
+
+/* ---- Live skin list ------------------------------------------------------
+ * A second, small mod list that is re-read while the game runs: MP6_SKIN_LIST, else
+ * <MP4 dir>/mods/characters/active.txt (same format as the mod list). Its folders sit above the
+ * normal list, and a change takes effect for every file opened afterwards: the next board start,
+ * minigame or MP4 minigame that loads a character picks up the new files. porting/mkchar.py writes
+ * it. A file that doesn't exist is an empty list. */
+#define DYN_ROOT_CAP 16
+#define DYN_POLL_MS 400
+#define DYN_SIG_CAP 8192
+
+typedef struct {
+    char *hostPath;
+    uint32_t length;
+    uint32_t gen;
+} DynFile;
+
+static char *const *g_entryPaths;     /* the FST's path table (owned by dvd_files.c) */
+static uint32_t g_entryCount;
+static DynFile *g_dynFile;            /* [g_entryCount], filled lazily per generation */
+static char *g_dynRoot[DYN_ROOT_CAP];
+static int g_dynRoots;
+static uint32_t g_dynGen = 1;
+static char g_dynListPath[OVERLAY_PATH_CAP];
+static int g_dynListResolved;
+static char g_dynSig[DYN_SIG_CAP];
+static int g_dynSigLen = -1;
+static uint64_t g_dynNextPollMs;
 
 static void overlay_strip_components(char *path, int n)
 {
@@ -151,6 +180,63 @@ static int overlay_read_roots(const char *listPath, char **roots, int cap)
     return count;
 }
 
+static uint64_t overlay_now_ms(void)
+{
+    return mp6_host_monotonic_ns() / 1000000u;
+}
+
+static void dyn_resolve_list_path(void)
+{
+    const char *env = getenv("MP6_SKIN_LIST");
+    char guess[OVERLAY_PATH_CAP];
+    g_dynListResolved = 1;
+    g_dynListPath[0] = '\0';
+    if (env != NULL) {
+        if (env[0] != '\0') mp6_path_copy_checked(g_dynListPath, sizeof(g_dynListPath), env);
+        return;
+    }
+    if (mp6_path_copy_checked(guess, sizeof(guess), __FILE__) != 0) return;
+    overlay_strip_components(guess, 4);
+    if (guess[0] == '\0' ||
+        mp6_path_join_checked(g_dynListPath, sizeof(g_dynListPath), guess, "mods/characters/active.txt") != 0) {
+        g_dynListPath[0] = '\0';
+    }
+}
+
+/* Re-reads the skin list when its text changed (checked at most every DYN_POLL_MS). */
+static void dyn_poll(void)
+{
+    char buf[DYN_SIG_CAP];
+    int len = 0, i;
+    FILE *f;
+    uint64_t now;
+
+    if (g_entryPaths == NULL) return;
+    now = overlay_now_ms();
+    if (now < g_dynNextPollMs) return;
+    g_dynNextPollMs = now + DYN_POLL_MS;
+    if (!g_dynListResolved) dyn_resolve_list_path();
+    if (g_dynListPath[0] == '\0') return;
+
+    f = mp6_fopen_utf8(g_dynListPath, "rb");
+    if (f != NULL) {
+        len = (int)fread(buf, 1, sizeof(buf) - 1, f);
+        if (len < 0) len = 0;
+        fclose(f);
+    }
+    if (len == g_dynSigLen && memcmp(buf, g_dynSig, (size_t)len) == 0) return;
+    memcpy(g_dynSig, buf, (size_t)len);
+    g_dynSigLen = len;
+
+    for (i = 0; i < g_dynRoots; i++) free(g_dynRoot[i]);
+    g_dynRoots = 0;
+    if (len > 0) g_dynRoots = overlay_read_roots(g_dynListPath, g_dynRoot, DYN_ROOT_CAP);
+    g_dynGen++;
+    printf("[SKINS] skin list changed: %d folder(s)\n", g_dynRoots);
+    for (i = 0; i < g_dynRoots; i++) printf("[SKINS]   %s\n", g_dynRoot[i]);
+    fflush(stdout);
+}
+
 /* Size of the host file at path, or -1 when there is none. */
 static int64_t overlay_probe(const char *path)
 {
@@ -214,6 +300,9 @@ void mp6_dvd_overlay_init(char *const *entryPaths, uint32_t entryCount)
     uint32_t i;
 
     if (g_overlay != NULL || entryPaths == NULL || entryCount == 0) return;
+    g_entryPaths = entryPaths;
+    g_entryCount = entryCount;
+    g_dynFile = (DynFile *)calloc(entryCount, sizeof(DynFile));
     if (!overlay_list_path(listPath, sizeof(listPath))) return;
     rootCount = overlay_read_roots(listPath, roots, OVERLAY_ROOT_CAP);
     printf("[MODS] mod list \"%s\": %d folder(s)\n", listPath, rootCount);
@@ -265,14 +354,68 @@ void mp6_dvd_overlay_init(char *const *entryPaths, uint32_t entryCount)
         } else {
             printf("[MODS] \"%s\": %d file(s)\n", roots[r], hits[r]);
         }
-        free(roots[r]);
+        g_overlayRootPath[r] = roots[r]; /* kept: the MP4 disc overlay reads <root>/mp4/ */
     }
     printf("[MODS] %d disc file(s) replaced\n", total);
     fflush(stdout);
 }
 
+/* The live skin list's file for entry, or NULL. */
+static const DynFile *dyn_get(uint32_t entry)
+{
+    DynFile *d;
+    int r;
+    if (g_dynFile == NULL || entry >= g_entryCount || g_entryPaths[entry] == NULL) return NULL;
+    d = &g_dynFile[entry];
+    if (d->gen != g_dynGen) {
+        free(d->hostPath);
+        d->hostPath = NULL;
+        d->gen = g_dynGen;
+        for (r = 0; r < g_dynRoots; r++) {
+            char hostPath[OVERLAY_PATH_CAP];
+            int64_t size;
+            if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_dynRoot[r], g_entryPaths[entry]) != 0) continue;
+            size = overlay_probe(hostPath);
+            if (size < 0 || size > 0x7FFFFFFF) continue;
+            d->hostPath = (char *)malloc(strlen(hostPath) + 1);
+            if (d->hostPath == NULL) break;
+            strcpy(d->hostPath, hostPath);
+            d->length = (uint32_t)size;
+            printf("[SKINS] %s <- \"%s\" (%u bytes)\n", g_entryPaths[entry], hostPath, (unsigned)size);
+            fflush(stdout);
+            break;
+        }
+    }
+    return d->hostPath != NULL ? d : NULL;
+}
+
+uint32_t mp6_dvd_overlay_generation(void)
+{
+    dyn_poll();
+    return g_dynGen;
+}
+
+int mp6_dvd_overlay_search_count(void)
+{
+    return g_dynRoots + g_overlayRoots;
+}
+
+const char *mp6_dvd_overlay_search_path(int i)
+{
+    if (i < 0) return NULL;
+    if (i < g_dynRoots) return g_dynRoot[i];
+    return mp6_dvd_overlay_root_path(i - g_dynRoots);
+}
+
 const char *mp6_dvd_overlay_get(uint32_t entry, uint32_t *length)
 {
+    const DynFile *dyn;
+    dyn_poll();
+    dyn = dyn_get(entry);
+    if (dyn != NULL) {
+        if (length != NULL) *length = dyn->length;
+        return dyn->hostPath;
+    }
     if (g_overlay == NULL || entry >= g_overlayCount || g_overlay[entry].hostPath == NULL) return NULL;
     if (length != NULL) *length = g_overlay[entry].length;
     return g_overlay[entry].hostPath;
@@ -281,4 +424,9 @@ const char *mp6_dvd_overlay_get(uint32_t entry, uint32_t *length)
 int mp6_dvd_overlay_root_count(void)
 {
     return g_overlayRoots;
+}
+
+const char *mp6_dvd_overlay_root_path(int i)
+{
+    return (i >= 0 && i < g_overlayRoots) ? g_overlayRootPath[i] : NULL;
 }

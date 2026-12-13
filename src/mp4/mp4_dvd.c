@@ -9,6 +9,7 @@
  * file seam. Nothing here runs until MP4 content is first requested, so a
  * machine without the MP4 disc never touches it. */
 #include "mp4_dvd.h"
+#include "../dvd/dvd_overlay.h"
 #include "be.h"
 #include "mp6_path.h"
 #include "mp6_utf8_file.h"
@@ -31,6 +32,7 @@ typedef struct {
     Mp6HostFile *file;
     uint32_t lastUse;
     uint32_t users;
+    uint32_t gen; /* mp6_dvd_overlay_generation() when opened */
 } Mp4DiscFile;
 
 static char g_mp4FilesRoot[MP4_PATH_CAP];
@@ -43,6 +45,18 @@ static char **g_mp4Paths;       /* [g_mp4MaxEntry]: disc-relative path of FILE e
 static Mp4DiscFile *g_mp4Files; /* [g_mp4MaxEntry] */
 static int g_mp4HandleCount;
 static uint32_t g_mp4UseClock;
+
+/* Mod replacements for MP4 disc files. A mod folder on the shared mod list (dvd_overlay.c) may hold
+ * an "mp4" subfolder laid out like the MP4 disc's files/ partition (mp4/data/mariomdl0.bin, ...);
+ * a file it carries is served instead of the disc's, from the first folder on the list that has
+ * it. Looked up the first time each file is asked for. A replacement may have any size. */
+typedef struct {
+    char *hostPath;
+    uint32_t length;
+    uint32_t gen; /* mp6_dvd_overlay_generation() the lookup was made under; 0 = not yet */
+} Mp4Replacement;
+
+static Mp4Replacement *g_mp4Repl; /* [g_mp4MaxEntry] */
 
 static uint32_t mp4_fst_u32(uint32_t entry, uint32_t field)
 {
@@ -159,8 +173,13 @@ static void mp4_discard(void)
         for (i = 0; i < g_mp4MaxEntry; i++) free(g_mp4Paths[i]);
         free(g_mp4Paths);
     }
+    if (g_mp4Repl != NULL) {
+        for (i = 0; i < g_mp4MaxEntry; i++) free(g_mp4Repl[i].hostPath);
+        free(g_mp4Repl);
+    }
     free(g_mp4Files);
     free(g_mp4Fst);
+    g_mp4Repl = NULL;
     g_mp4Paths = NULL;
     g_mp4Files = NULL;
     g_mp4Fst = NULL;
@@ -209,7 +228,8 @@ static void mp4_load_once(void)
     g_mp4Strings = (const char *)(g_mp4Fst + g_mp4MaxEntry * 12u);
     g_mp4Paths = (char **)calloc(g_mp4MaxEntry, sizeof(char *));
     g_mp4Files = (Mp4DiscFile *)calloc(g_mp4MaxEntry, sizeof(Mp4DiscFile));
-    if (g_mp4Paths == NULL || g_mp4Files == NULL || !mp4_walk(0, "", 0)) {
+    g_mp4Repl = (Mp4Replacement *)calloc(g_mp4MaxEntry, sizeof(Mp4Replacement));
+    if (g_mp4Paths == NULL || g_mp4Files == NULL || g_mp4Repl == NULL || !mp4_walk(0, "", 0)) {
         fprintf(stderr, "[MP4] out of memory/path capacity building the MP4 FST table\n");
         mp4_discard();
         return;
@@ -424,6 +444,41 @@ static int32_t mp4_file_index(int32_t entry)
     return (int32_t)i;
 }
 
+/* The mod file replacing MP4 file entry i, or NULL. */
+static const Mp4Replacement *mp4_replacement(uint32_t i)
+{
+    Mp4Replacement *r = &g_mp4Repl[i];
+    uint32_t gen = mp6_dvd_overlay_generation();
+    int k;
+    if (r->gen == gen) return r->hostPath != NULL ? r : NULL;
+    free(r->hostPath);
+    r->hostPath = NULL;
+    r->gen = gen;
+    for (k = 0; k < mp6_dvd_overlay_search_count(); k++) {
+        char sub[MP4_PATH_CAP];
+        char host[MP4_PATH_CAP];
+        Mp6HostFile *file;
+        int64_t size;
+        if (mp6_path_join_checked(sub, sizeof(sub), mp6_dvd_overlay_search_path(k), "mp4") != 0 ||
+            mp6_path_join_checked(host, sizeof(host), sub, g_mp4Paths[i]) != 0) {
+            continue;
+        }
+        file = mp6_host_file_open(host);
+        if (file == NULL) continue;
+        size = mp6_host_file_size(file);
+        mp6_host_file_close(file);
+        if (size <= 0 || size > 0x7FFFFFFF) continue;
+        r->hostPath = (char *)malloc(strlen(host) + 1);
+        if (r->hostPath == NULL) return NULL;
+        strcpy(r->hostPath, host);
+        r->length = (uint32_t)size;
+        printf("[MODS] MP4 %s <- \"%s\" (%u bytes)\n", g_mp4Paths[i], host, (unsigned)size);
+        fflush(stdout);
+        return r;
+    }
+    return NULL;
+}
+
 const char *mp4_dvd_entry_relpath(int32_t entry)
 {
     if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? m->relPath : NULL; }
@@ -435,7 +490,10 @@ uint32_t mp4_dvd_entry_length(int32_t entry)
 {
     if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? m->length : 0; }
     int32_t i = mp4_file_index(entry);
-    return i < 0 ? 0 : mp4_fst_field2((uint32_t)i);
+    const Mp4Replacement *r;
+    if (i < 0) return 0;
+    r = mp4_replacement((uint32_t)i);
+    return r != NULL ? r->length : mp4_fst_field2((uint32_t)i);
 }
 
 static void mp4_evict_idle(void)
@@ -461,10 +519,21 @@ Mp6HostFile *mp4_dvd_acquire(int32_t entry)
     if (MOD_DVD_IS_ENTRY(entry)) { ModFile *m = mod_file_get(entry); return m ? mod_acquire(m) : NULL; }
     if (i < 0) return NULL;
     d = &g_mp4Files[i];
+    if (d->file != NULL && d->users == 0 && d->gen != mp6_dvd_overlay_generation()) {
+        /* the live skin list changed since this handle was opened: reopen whatever serves it now */
+        mp6_host_file_close(d->file);
+        d->file = NULL;
+        g_mp4HandleCount--;
+    }
     if (d->file == NULL) {
         Mp6HostFile *file;
         int64_t size;
-        if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_mp4FilesRoot, g_mp4Paths[i]) != 0) return NULL;
+        const Mp4Replacement *repl = mp4_replacement((uint32_t)i);
+        if (repl != NULL) {
+            if (mp6_path_copy_checked(hostPath, sizeof(hostPath), repl->hostPath) != 0) return NULL;
+        } else if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_mp4FilesRoot, g_mp4Paths[i]) != 0) {
+            return NULL;
+        }
         file = mp6_host_file_open(hostPath);
         if (file == NULL) {
             printf("[MP4] \"%s\" is in the MP4 FST but missing on disk (looked for \"%s\")\n",
@@ -472,7 +541,7 @@ Mp6HostFile *mp4_dvd_acquire(int32_t entry)
             return NULL;
         }
         size = mp6_host_file_size(file);
-        if (size < 0 || (uint64_t)size != mp4_fst_field2((uint32_t)i)) {
+        if (size < 0 || (repl == NULL && (uint64_t)size != mp4_fst_field2((uint32_t)i))) {
             fprintf(stderr, "[MP4] host file size for \"%s\" is %lld, fst.bin requires %u -- refusing\n",
                     g_mp4Paths[i], (long long)size, (unsigned)mp4_fst_field2((uint32_t)i));
             mp6_host_file_close(file);
@@ -480,6 +549,7 @@ Mp6HostFile *mp4_dvd_acquire(int32_t entry)
         }
         if (g_mp4HandleCount >= MP4_HANDLE_CAP) mp4_evict_idle();
         d->file = file;
+        d->gen = mp6_dvd_overlay_generation();
         g_mp4HandleCount++;
     }
     d->users++;

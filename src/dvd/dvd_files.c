@@ -115,6 +115,7 @@ typedef struct {
     Mp6HostFile *file; /* NULL until first opened, or after eviction */
     u32 lastUse;       /* g_discUseClock stamp, for eviction */
     u32 users;         /* game handles (g_openReal entries) on it */
+    u32 gen;           /* mp6_dvd_overlay_generation() when the handle was opened */
 } DiscFile;
 
 static DiscFile *g_discFiles; /* [g_fstMaxEntry], allocated with the FST */
@@ -795,6 +796,12 @@ static Mp6HostFile *disc_file_acquire(const char *relpath, s32 entrynum)
 
     if (g_discFiles == NULL || entrynum < 0 || (u32)entrynum >= g_fstMaxEntry) return NULL;
     d = &g_discFiles[entrynum];
+    if (d->file != NULL && d->users == 0 && d->gen != mp6_dvd_overlay_generation()) {
+        /* the live skin list changed since this handle was opened: reopen whatever serves it now */
+        mp6_host_file_close(d->file);
+        d->file = NULL;
+        g_discHandleCount--;
+    }
     if (d->file == NULL) {
         mp6_resolve_dvd_paths();
         if (entry_host_path(hostPath, sizeof(hostPath), (u32)entrynum) != 0) {
@@ -822,6 +829,7 @@ static Mp6HostFile *disc_file_acquire(const char *relpath, s32 entrynum)
         }
         if (g_discHandleCount >= MP6_DISC_HANDLE_CAP) disc_evict_idle();
         d->file = file;
+        d->gen = mp6_dvd_overlay_generation();
         g_discHandleCount++;
     }
     d->users++;

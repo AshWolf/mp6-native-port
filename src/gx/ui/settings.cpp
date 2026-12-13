@@ -19,6 +19,7 @@
 #include "pane.hpp"
 #include "ui.hpp"
 #include "story_art.hpp"
+#include "skins.hpp" /* [MP6] Extras tab: Characters (model skins) */
 #include "storybook_view.hpp"
 #include <aurora/rmlui.hpp>
 #include "lib/rmlui/WebGPURenderInterface.hpp"
@@ -1579,6 +1580,42 @@ void SettingsWindow::build_extras(Rml::Element *content)
                 .isModified = [] { return mp6_freecam_enabled() != 0; },
             });
 
+        leftPane.add_section("Characters");
+        for (int slotIx = 0; slotIx < skins::slot_count(); ++slotIx) {
+            leftPane.register_control(leftPane.add_select_button({
+                                          .key = skins::slot(slotIx).label,
+                                          .getValue = [slotIx] { return Rml::String { skins::value_text(slotIx) }; },
+                                          .isModified = [slotIx] { return skins::selected(slotIx) >= 0; },
+                                      }),
+                rightPane, [slotIx](Pane &pane) {
+                    pane.clear();
+                    pane.add_button({
+                            .text = "Stock",
+                            .isSelected = [slotIx] { return skins::selected(slotIx) < 0; },
+                        })
+                        .on_pressed([slotIx] { skins::stock(slotIx); });
+                    const int count = skins::model_count();
+                    for (int m = 0; m < count; ++m) {
+                        if (!skins::can_use(m, slotIx)) continue;
+                        Rml::String label = skins::model_name(m);
+                        if (!skins::is_built(m, slotIx)) label += " (first use builds it)";
+                        pane.add_button({
+                                .text = label,
+                                .isSelected = [slotIx, m] { return skins::selected(slotIx) == m; },
+                            })
+                            .on_pressed([slotIx, m] { skins::choose(slotIx, m); });
+                    }
+                    const std::string hint = skins::library_hint();
+                    if (!hint.empty()) pane.add_rml("<br/>" + Rml::String(hint));
+                    pane.add_rml("<br/>Put one of your 3D models over this character. Voice, name and "
+                                 "animations stay the character's own. Applies the next time the board "
+                                 "or a minigame loads; figures already on screen keep their old look."
+                                 "<br/><br/>Models you haven't used on this character yet are built in "
+                                 "the background (a few seconds to a minute) and switch on when done.");
+                    if (!skins::last_error().empty()) pane.add_rml("<br/>" + Rml::String(skins::last_error()));
+                });
+        }
+
         leftPane.add_section("Unlocks");
         config_bool_select(leftPane, rightPane,
             {
@@ -1768,6 +1805,16 @@ void SettingsWindow::update()
     const Insets oldBodyPadding = mBodyPadding;
     update_safe_area();
     const bool safeAreaChanged = !(mBodyPadding == oldBodyPadding);
+    // [MP6] Extras > Characters: rows follow the skin library and a background build.
+    if (visible() && mStoryChapter == "Extras") {
+        static unsigned seenSkinRev = 0;
+        skins::poll();
+        if (skins::revision() != seenSkinRev) {
+            seenSkinRev = skins::revision();
+            mStoryRowsDirty = true; // re-reads the value labels
+            mStoryStateDirty = true;
+        }
+    }
     const bool controlsDirty = mStoryRowsDirty || mStoryStateDirty || sourceChanged || touchLayoutChanged ||
         fontChanged || controlViewportChanged || safeAreaChanged || mDetailFocusPending != 0 ||
         mRoot->IsClassSet("detail-open");

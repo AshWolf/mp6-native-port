@@ -20,4 +20,16 @@ const char *mp6_dvd_overlay_get(uint32_t entry, uint32_t *length);
 /* How many mod folders the active list named (0 = untouched disc). */
 int mp6_dvd_overlay_root_count(void);
 
+/* The i-th mod folder (0 = highest priority), or NULL. Valid for the process. */
+const char *mp6_dvd_overlay_root_path(int i);
+
+/* The live skin list (see dvd_overlay.c): folders re-read while the game runs, above the mod list.
+ * generation() changes whenever the list does; handles opened under an older one are stale. */
+uint32_t mp6_dvd_overlay_generation(void);
+
+/* Every folder to search for replacement files, highest priority first: the live skin folders,
+ * then the mod list's. Used by the MP4 disc overlay (its files live under <folder>/mp4/). */
+int mp6_dvd_overlay_search_count(void);
+const char *mp6_dvd_overlay_search_path(int i);
+
 #endif /* MP6_DVD_OVERLAY_H */
