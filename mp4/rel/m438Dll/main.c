@@ -3070,7 +3070,9 @@ s32 fn_1_AE18(u32 arg0, f32 arg8, Vec *arg1, Vec *arg2)
         VECAdd(&sp40, &lbl_1_data_60C[var_r30], &sp34);
         sp18 = temp_r17 + lbl_1_data_5E8[var_r30];
         (void)temp_r17;
-        var_r21 = &(&lbl_1_bss_C[lbl_1_data_708[var_r30]])[0xAB];
+        /* STARLIT: same cell, indexed from the grid centre (0xAB): the original took
+         * &lbl_1_bss_C[-19] first, an out-of-bounds index that debug builds stop on. */
+        var_r21 = &lbl_1_bss_C[0xAB + lbl_1_data_708[var_r30]];
         var_f31 = 0.0f;
         var_r29 = 0;
         var_r22 = sp18;

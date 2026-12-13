@@ -1,18 +1,92 @@
 --- a/src/board/mgcall.c
 +++ b/src/board/mgcall.c
-@@ -29,0 +30,2 @@
+@@ -29,0 +30,3 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
 +#include "mp6_boot.h" /* STARLIT: mp6_test_mg_battle */
-@@ -178 +180,3 @@
++#include "mp6_mg_weights.h" /* STARLIT: weighted draws, history kept across parties */
+@@ -178 +181,3 @@
 -#define MGCALL_MESSAGE_POINTER_BASE (1u << 31)
 +/* STARLIT: text pointers start at the window code's encoded-message limit, not at 2 GB: ported
 + * games' names (src/mp4/) live in the exe image below that. */
 +#define MGCALL_MESSAGE_POINTER_BASE 0x01000000u
-@@ -450 +454,3 @@
+@@ -336,0 +342,2 @@
++    /* STARLIT: refill the memory from the saved history, so repeats don't return at a new party. */
++    mp6_mgw_party_start(mgCallHisPtr, mgCallHisSize, mgCallHisOfsTbl, 9);
+@@ -450 +457,3 @@
 -    if (workP->type == MG_TYPE_4P && mbRandMod(100) < 10 && mbPlayerMaxCoinGet() >= 10) {
 +    /* STARLIT: MP6_TEST_MG_BATTLE=1 (test only) turns every 4-player roll into a Battle. */
 +    if (workP->type == MG_TYPE_4P && (mp6_test_mg_battle() || mbRandMod(100) < 10)
 +        && mbPlayerMaxCoinGet() >= 10) {
-@@ -2116,0 +2123,2 @@
+@@ -854,0 +864 @@
++    mp6_mgw_reset(); /* STARLIT: drop a pick left by an earlier list (Battle, counting) */
+@@ -1009 +1019 @@
+-    focusNo = mbRandMod(listNum);
++    focusNo = mp6_mgw_focus(mbRandMod(listNum), listNum); /* STARLIT: the weighted pick's slot */
+@@ -1124,0 +1135 @@
++    int freshNum; /* STARLIT */
+@@ -1160,0 +1172 @@
++    freshNum = num; /* STARLIT: games not in the memory come first in tempTbl */
+@@ -1194,0 +1207,2 @@
++    /* STARLIT: choose the game the roulette will land on by weight (mgweights.txt). */
++    mp6_mgw_select(type, tempTbl, freshNum);
+@@ -1201,0 +1216 @@
++    mp6_mgw_place(tempTbl, num, height); /* STARLIT: put it in a random shown slot */
+@@ -1381,0 +1397 @@
++    mp6_mgw_select(type, tempTbl, num); /* STARLIT: weighted pick, as MgRouletteNumGet */
+@@ -1388,0 +1405 @@
++    mp6_mgw_place(tempTbl, num, height);
+@@ -1948,0 +1966,32 @@
++/* STARLIT: ported MP4 Battle games (MG_FLAG_PORTED rows that Mp4MgTypeMap types MG_TYPE_BATTLE:
++ * m438, m439, m440, m441, m455) join this list but have no card in battleMgDataTbl -- the lookup
++ * below ran off the table's end (j == 6). They show their MP4 instruction picture instead
++ * (MgDataTbl.instPic, an MP4 data number the data layer loads), shrunk to about an MP6 card's
++ * size (MP6's cards are 128x128 with a frame; MP4's pictures are 320x320 -> 0.35). */
++#define MGCALL_BATTLE_CARD_W 152.0f
++#define MGCALL_BATTLE_CARD_H 112.0f
++
++static float MgCallBattlePicScaleGet(s16 espId)
++{
++    HUSPRITE *sp;
++    ANIMPAT *pat;
++    float scale;
++
++    if (espId < 0) {
++        return 1.0f;
++    }
++    sp = &HuSprData[HuSprGrpData[espGrpIDGet()].sprId[espId]];
++    if (sp->data == NULL || sp->data->patNum <= 0 || sp->data->pat == NULL) {
++        return 1.0f;
++    }
++    pat = &sp->data->pat[0];
++    if (pat->sizeX <= 0 || pat->sizeY <= 0) {
++        return 1.0f;
++    }
++    scale = MGCALL_BATTLE_CARD_W / pat->sizeX;
++    if (MGCALL_BATTLE_CARD_H / pat->sizeY < scale) {
++        scale = MGCALL_BATTLE_CARD_H / pat->sizeY;
++    }
++    return scale > 1.0f ? 1.0f : scale;
++}
++
+@@ -1950,0 +2000 @@
++    float picScale[3]; /* STARLIT: card scale (1 for MP6's own cards) */
+@@ -2002 +2052,7 @@
+-        if (!GwSystem.curTime) {
++        picScale[i] = 1.0f;
++        if (j >= 6) { /* STARLIT: not one of MP6's six (a ported game): its instruction picture */
++            workP->battleSprId[i] = espEntry(
++                MgDataTbl[list[i]].instPic[GwSystem.curTime ? 1 : 0][0], 200, 0);
++            picScale[i] = MgCallBattlePicScaleGet(workP->battleSprId[i]);
++            espScaleSet(workP->battleSprId[i], picScale[i], picScale[i]);
++        } else if (!GwSystem.curTime) {
+@@ -2019 +2075 @@
+-        workP->battleWinId[i] = mbWinCreateHelp(battleMgDataTbl[j][0]);
++        workP->battleWinId[i] = mbWinCreateHelp(MgDataTbl[list[i]].nameMes); /* STARLIT: same name for MP6's */
+@@ -2116,0 +2173,2 @@
 +                    /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                    mp6_quick_play_hold("minigame pick");
+@@ -2206 +2264 @@
+-                    time * scaleX, time);
++                    picScale[i] * time * scaleX, picScale[i] * time); /* STARLIT: picScale */
+@@ -2623,0 +2682 @@
++    mp6_mgw_played(type, no); /* STARLIT: saved history and comeback */

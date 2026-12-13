@@ -99,16 +99,18 @@
 @@ -374 +310 @@
 -        void *data = (void *)lbl_1_bss_14A8;
 +        void *data = (void *)(intptr_t)lbl_1_bss_14A8;
-@@ -773 +709,4 @@
+@@ -471,0 +408 @@
++    GXEnd(); /* STARLIT: close the primitive before the list ends (Aurora counts it at GXEnd) */
+@@ -773 +710,4 @@
 -        GXSetArray(GX_VA_CLR0, &renderer->particles->color, sizeof(ResultDrawParticle));
 +        /* [MP6] An interior pointer has no heap size to look up: give Aurora the span. */
 +        mp6_gxarray_bind_span(GX_VA_CLR0, &renderer->particles->color,
 +            renderer->particleCount ? (renderer->particleCount - 1) * sizeof(ResultDrawParticle) + sizeof(GXColor) : 0,
 +            sizeof(ResultDrawParticle));
-@@ -832 +771 @@
+@@ -832 +772 @@
 -    hookData->callback = (void *)callback;
 +    hookData->callback = (void *)(intptr_t)callback;
-@@ -870,0 +810,3 @@
+@@ -870,0 +811,3 @@
 +
 +/* Native overlay storage is restored only at the REL load boundary. */
 +
