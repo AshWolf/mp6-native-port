@@ -17,6 +17,7 @@
 /* The custom board keeps its own save data in GwSystem.boardWork from this offset on; the bytes
  * before it hold the active-board tag. */
 #define MOD_BOARD_WORK_OFS 4
+#define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
 enum {
@@ -60,6 +61,11 @@ typedef struct {
     int freelookPadTile;               /* freelook_pad: the blocks repeat every this many blocks */
     int freelookNear;                  /* freelook_pattern: no padding blocks this many blocks from the board */
     char freelookPattern[65];          /* freelook_pattern: tile x tile block models, '.' none, "" any */
+    int roomTemplateFirst;             /* room_templates: model number of template 0; -1 = no templates */
+    int roomTemplateNum;               /* room_templates: how many template models */
+    int roomCellsSet;                  /* room_cells given for every light_grid room */
+    unsigned char roomTemplate[MOD_BOARD_ROOM_MAX]; /* room_cells: template of each room (light_grid order) */
+    unsigned char roomRot[MOD_BOARD_ROOM_MAX];      /* room_cells: quarter turns anticlockwise (seen from above) */
 } MODBOARDINFO;
 
 /* Looks for data/w30.bin .. w39.bin and (re)reads their settings files. Returns how many exist. */

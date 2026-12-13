@@ -1,14 +1,19 @@
 --- a/src/board/dice.c
 +++ b/src/board/dice.c
-@@ -1 +1 @@
+@@ -1 +1,2 @@
 -// Runs the board's dice rolls, dice effects, and floating result numbers.
 +#include <stdio.h>
-@@ -23,0 +24 @@
++#include "mp6_events.h" /* [MOD] test events */
+@@ -23,0 +25 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -980,0 +982,2 @@
+@@ -925,0 +928,3 @@
++    if (work->playerNo < GW_PLAYER_MAX && !GwPlayer[work->playerNo].comF) {
++        mp6_event_post("board.dice", work->playerNo, "wait"); /* [MOD] test scripts: a human's die is up */
++    }
+@@ -980,0 +986,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("dice block");
-@@ -1512,0 +1513,13 @@
+@@ -1512,0 +1520,13 @@
 +
 +    /* Native OM slots are reusable: a deleted opening/roll number must not
 +     * remain in the lookup table and make a later special die wait on the
@@ -22,7 +27,7 @@
 +        }
 +    }
 +
-@@ -2507 +2520,8 @@
+@@ -2507 +2527,8 @@
 -    DICE_NUM_VTX *vtxBuf;
 +    /* MP6_NATIVE_PORT: vtxBuf is assigned only inside the HSF_OBJ_MESH branch
 +     * of the object loop, so a model with no mesh returned an indeterminate

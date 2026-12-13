@@ -44,6 +44,11 @@
  *   freelook_pattern = 2 01.. ...2 .3.. ....  ; which padding block goes where in that pattern, one
  *                                       ; row per word ('.' none: just darkness); none within the
  *                                       ; first number of blocks of the board
+ *   room_templates = 2 31               ; room lighting with templates: models 2..32 are rooms built at the
+ *                                       ; origin; the board draws them itself, one per light_grid room, lit
+ *                                       ; on its own (dark rooms are not drawn)
+ *   room_cells = 0.1 4.0 ...            ; template.quarter-turns (anticlockwise from above) of every
+ *                                       ; light_grid room, rows from the south-west going east
  *
  * MP6 board names: treetop, garage, faire, snowflake, castaway, clockwork. */
 #include "dolphin.h"
@@ -182,6 +187,7 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->lightLevels[2] = 0.45f;
     info->lightLevels[3] = 0.12f;
     info->freelookModel[0] = info->freelookModel[1] = -1;
+    info->roomTemplateFirst = -1;
     info->freelookPadVariants = info->freelookPadTile = 1;
 }
 
@@ -302,7 +308,7 @@ static void IniRead(MODBOARDINFO *info)
             float size, x, y;
             int nx, ny;
             if (sscanf(value, "%f %f %f %d %d", &size, &x, &y, &nx, &ny) == 5 && size > 0.0f && nx > 0 &&
-                ny > 0 && nx * ny <= 64) {
+                ny > 0 && nx * ny <= MOD_BOARD_ROOM_MAX) {
                 info->lightGrid[0] = size;
                 info->lightGrid[1] = x;
                 info->lightGrid[2] = y;
@@ -325,6 +331,33 @@ static void IniRead(MODBOARDINFO *info)
                 p++;
             }
             info->freelookPattern[n] = '\0';
+        } else if (strcmp(key, "room_templates") == 0) {
+            int first, num;
+            if (sscanf(value, "%d %d", &first, &num) == 2 && first >= 0 && num > 0) {
+                info->roomTemplateFirst = first;
+                info->roomTemplateNum = num;
+            }
+        } else if (strcmp(key, "room_cells") == 0) {
+            /* template.rotation per room, in light_grid order; read after light_grid */
+            char *p = value;
+            int n = 0, want = info->lightGridNum[0] * info->lightGridNum[1];
+            while (*p != '\0' && n < MOD_BOARD_ROOM_MAX) {
+                long t = strtol(p, &p, 10);
+                long r = 0;
+                if (*p == '.') {
+                    r = strtol(p + 1, &p, 10);
+                }
+                info->roomTemplate[n] = (unsigned char)(t < 0 ? 0 : t > 255 ? 255 : t);
+                info->roomRot[n] = (unsigned char)(r & 3);
+                n++;
+                while (*p == ' ' || *p == '\t') {
+                    p++;
+                }
+            }
+            info->roomCellsSet = want > 0 && n == want;
+            if (!info->roomCellsSet) {
+                OSReport("[CUSTOM] %s.ini: room_cells has %d rooms, light_grid has %d\n", info->id, n, want);
+            }
         } else if (strcmp(key, "freelook_pad") == 0) {
             float pad;
             int hide, first, variants = 1, tile = 1;

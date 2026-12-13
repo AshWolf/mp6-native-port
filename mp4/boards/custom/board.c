@@ -50,8 +50,8 @@
 #define CUSTOM_BOARD_ID (boardInfo->id)
 #define CUSTOM_DIR MOD_DATANUM(boardIndex, 0) /* data/w3n.bin in the mod folder */
 #define CUSTOM_FILE(i) MOD_DATANUM(boardIndex, (i))
-#define CUSTOM_FILE_MAX 64
-#define CUSTOM_MODEL_MAX 16
+#define CUSTOM_FILE_MAX 96
+#define CUSTOM_MODEL_MAX 64 /* room templates are one model each */
 #define CUSTOM_STAR_MAX 12
 
 extern void mbStarMoveHookSet(void (*hook)(void));
@@ -72,7 +72,6 @@ typedef struct {
     u8 starIndex;
     u8 starCount;
     u8 starOrder[CUSTOM_STAR_MAX];
-    u8 roomSeen[8]; /* light_grid rooms a player has been in, one bit each */
 } CUSTOMWORK;
 typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MOD_BOARD_WORK_OFS ? 1 : -1];
 
@@ -111,8 +110,7 @@ static float padX, padZ;     /* pattern period */
 static BOOL padBoardHiddenF; /* the board models are hidden: the view is far out in the padding */
 /* Room lighting (settings "light_grid"): materials named L<i>_<j>_... light with their room. */
 #define LIGHT_MAT_MAX 2048 /* a 16x16 board's room materials plus padding */
-#define LIGHT_ROOM_MAX 64 /* roomSeen (save data, 8 bytes) holds 64 rooms; boards with more rooms get no
-                            * lighting until per-room state moves out of CUSTOMWORK */
+#define LIGHT_ROOM_MAX MOD_BOARD_ROOM_MAX /* 16x16 */
 #define LIGHT_ROOM_PAD -1
 typedef struct {
     HSF_MATERIAL *mat;
@@ -130,6 +128,31 @@ static OMOBJ *lightObj;
 #define MASU_MATTR_DARK 0x40000000
 static s16 masuRoom[MASU_MAX + 1]; /* room numbers pass 127 on boards over 11x11 */
 static u8 darkModelHid[HU3D_MODEL_MAX];
+/* Per-room state that outlives the board overlay: minigames reload it, and modw30_reset leaves this
+ * alone. Cleared when a party starts or the board changes. Not in the save file (the board's saved
+ * bytes, GwSystem.boardWork, are 28). */
+typedef struct {
+    int board;                   /* boardIndex it belongs to, -1 = none yet */
+    u8 seen[LIGHT_ROOM_MAX / 8]; /* rooms a player has been in, one bit each */
+    u8 tmpl[LIGHT_ROOM_MAX];     /* room_templates boards: each room's template */
+    u8 rot[LIGHT_ROOM_MAX];      /* and its quarter turns, anticlockwise from above */
+} ROOMSTORE;
+static ROOMSTORE roomStore = { -1 };
+/* Room templates (settings "room_templates" + "room_cells"): every room is a template model built at
+ * the origin, drawn by the board itself at its place and turn, with that room's light. */
+#define ROOM_VIEW 6000.0f   /* rooms further than this from the view centre are not drawn */
+#define ROOM_DRAW_MIN 0.02f /* rooms darker than this are not drawn at all */
+#define TMPL_MAT_MAX 2048
+typedef struct {
+    HSF_MATERIAL *mat;
+    u8 color[3];
+    u8 litColor[3];
+} TMPLMAT;
+static BOOL roomTmplF;
+static TMPLMAT tmplMat[TMPL_MAT_MAX];
+static int tmplMatTotal;
+static s16 tmplMatFirst[CUSTOM_MODEL_MAX];
+static s16 tmplMatNum[CUSTOM_MODEL_MAX];
 
 void modw30_reset(void)
 {
@@ -142,6 +165,8 @@ void modw30_reset(void)
     lightMatNum = 0;
     lightObj = NULL;
     memset(darkModelHid, 0, sizeof(darkModelHid));
+    roomTmplF = FALSE;
+    tmplMatTotal = 0;
     ghostNum = 0;
     memset(ghostTwin, 0, sizeof(ghostTwin));
     cameraLookAtOrig = NULL;
@@ -574,8 +599,11 @@ static void PadDraw(s16 layer, HuVecF *view, BOOL *drawnF)
     }
 }
 
+static void RoomTmplDraw(s16 layer, const HuVecF *view, BOOL *drawnF);
+
 /* Normal play: models near an edge (not the board models, which have their own seam copies) are
- * drawn again one period over. Free-look: only the padding blocks. */
+ * drawn again one period over. Free-look: only the padding blocks. Room-template boards draw their
+ * rooms here too (RoomTmplDraw). */
 static void EdgeCopyLayerHook(s16 layerNo)
 {
     s16 layer = layerNo - HU3D_LAYER_HOOK_POST;
@@ -587,14 +615,27 @@ static void EdgeCopyLayerHook(s16 layerNo)
     int i, ox, oz;
 
     if (freeLookF) {
-        /* out of sight of the board: hide it, it may otherwise show at the edge of the fog */
-        BOOL farF = fabsf(view.x - boardCenter.x) > wrapX * 0.5f + PAD_VIEW ||
-                    fabsf(view.z - boardCenter.z) > wrapZ * 0.5f + PAD_VIEW;
+        if (roomTmplF) {
+            RoomTmplDraw(layer, &view, &drawnF);
+        } else {
+            /* out of sight of the board: hide it, it may otherwise show at the edge of the fog */
+            BOOL farF = fabsf(view.x - boardCenter.x) > wrapX * 0.5f + PAD_VIEW ||
+                        fabsf(view.z - boardCenter.z) > wrapZ * 0.5f + PAD_VIEW;
 
-        if (layer == 0 && farF != padBoardHiddenF) {
-            PadBoardDispSet(!farF);
+            if (layer == 0 && farF != padBoardHiddenF) {
+                PadBoardDispSet(!farF);
+            }
+            PadDraw(layer, &view, &drawnF);
         }
-        PadDraw(layer, &view, &drawnF);
+        if (drawnF) {
+            Hu3DDrawPost();
+        }
+        return;
+    }
+    if (roomTmplF) {
+        RoomTmplDraw(layer, &view, &drawnF);
+    }
+    if (wrapX <= 0.0f && wrapZ <= 0.0f) {
         if (drawnF) {
             Hu3DDrawPost();
         }
@@ -655,8 +696,14 @@ static void FreeLookHook(BOOL enterF)
         }
         /* held at least this far out once it is out of sight of the board */
         float far = PAD_VIEW + (boardInfo->freelookNear + 1) * boardInfo->freelookPad;
+        float farX = wrapX * 0.5f + far, farZ = wrapZ * 0.5f + far;
 
-        mbScrollWrapFarSet(padX, padZ, wrapX * 0.5f + far, wrapZ * 0.5f + far, boardCenter.x, boardCenter.z);
+        if (roomTmplF) {
+            /* past the Star-light ring (one board-width out) there is only darkness */
+            farX = wrapX * 1.5f + ROOM_VIEW;
+            farZ = wrapZ * 1.5f + ROOM_VIEW;
+        }
+        mbScrollWrapFarSet(padX, padZ, farX, farZ, boardCenter.x, boardCenter.z);
     } else {
         if (padBoardHiddenF) {
             PadBoardDispSet(TRUE);
@@ -672,6 +719,13 @@ static void FreeLookSetup(void)
 
     freeLookF = FALSE;
     padBoardHiddenF = FALSE;
+    if (roomTmplF && wrapX > 0.0f && wrapZ > 0.0f) {
+        padX = wrapX; /* far out, the view moves back by whole boards */
+        padZ = wrapZ;
+        mbScrollHookSet(FreeLookHook);
+        OSReport("[CUSTOM] free-look: the board, Star light one board out, darkness beyond\n");
+        return;
+    }
     if (boardInfo->freelookPad <= 0.0f || boardInfo->freelookModel[1] < 0 || wrapX <= 0.0f || wrapZ <= 0.0f) {
         return;
     }
@@ -688,6 +742,25 @@ static void FreeLookSetup(void)
 }
 
 /* ---- Room lighting ---- */
+
+static BOOL TemplateModelIs(int m)
+{
+    return roomTmplF && m >= boardInfo->roomTemplateFirst &&
+           m < boardInfo->roomTemplateFirst + boardInfo->roomTemplateNum && m < modelNum;
+}
+
+/* A new party (or another board): no room found yet, every room as the settings place it. */
+static void RoomStoreReset(void)
+{
+    int rooms = boardInfo->lightGridNum[0] * boardInfo->lightGridNum[1];
+
+    memset(&roomStore, 0, sizeof(roomStore));
+    roomStore.board = boardIndex;
+    if (boardInfo->roomCellsSet && rooms <= LIGHT_ROOM_MAX) {
+        memcpy(roomStore.tmpl, boardInfo->roomTemplate, rooms);
+        memcpy(roomStore.rot, boardInfo->roomRot, rooms);
+    }
+}
 
 /* The light_grid room a game position is in (wrapping), or -1 off the grid. */
 static int RoomAt(const HuVecF *pos)
@@ -729,7 +802,7 @@ static void RoomLevelsCalc(void)
     int r, d;
 
     for (r = 0; r < rooms; r++) {
-        roomLevel[r] = (work->roomSeen[r >> 3] & (1 << (r & 7))) ? 2 : 3;
+        roomLevel[r] = (roomStore.seen[r >> 3] & (1 << (r & 7))) ? 2 : 3;
     }
     if (starMasuId > 0) {
         HuVecF pos;
@@ -764,8 +837,8 @@ static void RoomSeenUpdate(void)
         }
         mbMasuPosGet(GwPlayer[i].masuId, &pos);
         r = RoomAt(&pos);
-        if (r >= 0 && !(work->roomSeen[r >> 3] & (1 << (r & 7)))) {
-            work->roomSeen[r >> 3] |= (u8)(1 << (r & 7));
+        if (r >= 0 && !(roomStore.seen[r >> 3] & (1 << (r & 7)))) {
+            roomStore.seen[r >> 3] |= (u8)(1 << (r & 7));
             OSReport("[CUSTOM] light: player %d found room %d,%d\n", i, r % boardInfo->lightGridNum[0],
                 r / boardInfo->lightGridNum[0]);
         }
@@ -895,6 +968,19 @@ static void LightSetup(void)
         if (hsf == NULL) {
             continue;
         }
+        if (TemplateModelIs(m)) {
+            tmplMatFirst[m] = (s16)tmplMatTotal;
+            tmplMatNum[m] = 0;
+            for (k = 0; k < hsf->materialNum && tmplMatTotal < TMPL_MAT_MAX; k++) {
+                tmplMat[tmplMatTotal].mat = &hsf->material[k];
+                memcpy(tmplMat[tmplMatTotal].color, hsf->material[k].color, 3);
+                memcpy(tmplMat[tmplMatTotal].litColor, hsf->material[k].litColor, 3);
+                tmplMatTotal++;
+                tmplMatNum[m]++;
+            }
+            mbObjDispSet(modelMdl[m], FALSE); /* drawn per room by RoomTmplDraw */
+            continue;
+        }
         OSReport("[CUSTOM] light: model %d has %d materials, the first \"%s\"\n", m, hsf->materialNum,
             hsf->materialNum > 0 && hsf->material[0].name ? hsf->material[0].name : "");
         for (k = 0; k < hsf->materialNum && lightMatNum < LIGHT_MAT_MAX; k++) {
@@ -940,6 +1026,80 @@ static void LightSetup(void)
     DarkHideUpdate();
     lightObj = omAddObjEx(mbObjMan, 0x100, 0, 0, -1, LightExec);
     OSReport("[CUSTOM] light: %d materials in %d rooms\n", lightMatNum, rooms);
+    if (roomTmplF) {
+        OSReport("[CUSTOM] rooms: %d templates (models %d..%d), %d materials\n", boardInfo->roomTemplateNum,
+            boardInfo->roomTemplateFirst, boardInfo->roomTemplateFirst + boardInfo->roomTemplateNum - 1,
+            tmplMatTotal);
+    }
+}
+
+/* Draws the rooms near the view from their templates, each with its own light; rooms too dark to
+ * see are not drawn. Normal play: the grid repeats at the wrap, so the seam never shows. Free-look:
+ * the board itself, plus the rooms a Star lights (bright and lit) one board-width out all round;
+ * beyond that, darkness. */
+static void RoomTmplDraw(s16 layer, const HuVecF *view, BOOL *drawnF)
+{
+    float size = boardInfo->lightGrid[0];
+    float ox = boardInfo->lightGrid[1]; /* Blender x y of the grid's south-west corner */
+    float oy = boardInfo->lightGrid[2];
+    int nx = boardInfo->lightGridNum[0];
+    int ny = boardInfo->lightGridNum[1];
+    int ci0 = (int)floorf((view->x - ROOM_VIEW - ox) / size);
+    int ci1 = (int)floorf((view->x + ROOM_VIEW - ox) / size);
+    int cj0 = (int)floorf((-view->z - ROOM_VIEW - oy) / size); /* Blender y is game -z */
+    int cj1 = (int)floorf((-view->z + ROOM_VIEW - oy) / size);
+    int ci, cj, k;
+
+    for (ci = ci0; ci <= ci1; ci++) {
+        for (cj = cj0; cj <= cj1; cj++) {
+            BOOL homeF = ci >= 0 && ci < nx && cj >= 0 && cj < ny;
+            int r = PadMod(cj, ny) * nx + PadMod(ci, nx);
+            int t = roomStore.tmpl[r];
+            int m = boardInfo->roomTemplateFirst + t;
+            float f = roomLight[r];
+            float fc = f > 1.0f ? 1.0f : f;
+            HU3D_MODEL *modelP;
+            Mtx temp, final;
+
+            if (((ci < 0 || ci >= nx) && wrapX <= 0.0f) || ((cj < 0 || cj >= ny) && wrapZ <= 0.0f)) {
+                continue;
+            }
+            if (freeLookF && !homeF &&
+                (ci < -nx || ci >= 2 * nx || cj < -ny || cj >= 2 * ny || roomLevel[r] > 1)) {
+                continue;
+            }
+            if (f < ROOM_DRAW_MIN || t >= boardInfo->roomTemplateNum || m >= modelNum) {
+                continue;
+            }
+            modelP = &Hu3DData[mbObjModelIDGet(modelMdl[m])];
+            if (!modelP->hsf || modelP->layerNo != layer || (modelP->cameraBit & Hu3DCameraBit) == 0) {
+                continue;
+            }
+            /* opaque meshes draw now, with the colours set here (translucent ones would be drawn
+             * later, in Hu3DDrawPost, with the last room's colours: templates have none) */
+            for (k = tmplMatFirst[m]; k < tmplMatFirst[m] + tmplMatNum[m]; k++) {
+                TMPLMAT *tm = &tmplMat[k];
+                int c;
+
+                for (c = 0; c < 3; c++) {
+                    float col = tm->color[c] * fc;
+                    float lit = tm->litColor[c] * f;
+
+                    tm->mat->color[c] = (u8)(col > 255.0f ? 255.0f : col);
+                    tm->mat->litColor[c] = (u8)(lit > 255.0f ? 255.0f : lit);
+                }
+            }
+            if (!*drawnF) {
+                Hu3DDrawPreInit();
+                *drawnF = TRUE;
+            }
+            mtxRot(temp, 0.0f, roomStore.rot[r] * 90.0f, 0.0f);
+            mtxTransCat(temp, ox + (ci + 0.5f) * size, modelP->pos.y, -(oy + (cj + 0.5f) * size));
+            PSMTXConcat(Hu3DCameraMtx, temp, final);
+            PSMTXConcat(final, modelP->mtx, final);
+            Hu3DDraw(modelP, final, &modelP->scale);
+        }
+    }
 }
 
 static void EdgeCopySetup(BOOL onF)
@@ -1278,6 +1438,15 @@ static void CustomCreate(void)
     if (mbSaveNewF) {
         memset(work, 0, sizeof(CUSTOMWORK));
     }
+    if (mbSaveNewF || roomStore.board != boardIndex) {
+        RoomStoreReset();
+    }
+    {
+        int rooms = boardInfo->lightGridNum[0] * boardInfo->lightGridNum[1];
+
+        roomTmplF = boardInfo->roomTemplateFirst >= 0 && boardInfo->roomCellsSet &&
+                    boardInfo->lightGrid[0] > 0.0f && rooms > 0 && rooms <= LIGHT_ROOM_MAX;
+    }
     mbObjDirSet(CUSTOM_DIR, CUSTOM_DIR); /* one model set for day and night */
     spaceNum = ArchiveScan();
     if (spaceNum < 0) {
@@ -1303,6 +1472,8 @@ static void CustomCreate(void)
     mbStarMoveHookSet(StarMove);
     if (wrapX > 0.0f || wrapZ > 0.0f) {
         mbev_MasuMoveStartSet(WrapMoveStart);
+    }
+    if (wrapX > 0.0f || wrapZ > 0.0f || roomTmplF) {
         EdgeCopySetup(TRUE);
     }
     mbev_MasuMp4CustomSet(Mp4OrbGiftMasuExec);
@@ -1334,7 +1505,7 @@ static void CustomKill(void)
     freeLookF = FALSE;
     lightMatNum = 0;
     lightObj = NULL;
-    if (wrapX > 0.0f || wrapZ > 0.0f) {
+    if (wrapX > 0.0f || wrapZ > 0.0f || roomTmplF) {
         EdgeCopySetup(FALSE);
     }
     if (boardInfo != NULL && boardInfo->fogSet) {
