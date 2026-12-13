@@ -28,6 +28,22 @@
  *   orbit_centre = 0 0                  ; orbit centre in Blender x y (default: the spaces' centre)
  *   orbit_radius = 600 1400             ; the orbit fades in between these distances from the
  *                                       ; centre (default: 20% and 40% of the board's size)
+ *   wrap        = 3600 3600             ; the board wraps round: a link between spaces that are
+ *                                       ; about this far apart in Blender x (y) is walked as one
+ *                                       ; step across the edge (0 = no wrap on that axis)
+ *   fog         = 1500 4500 40 36 20    ; fog start and end distance from the camera, colour
+ *   light_grid  = 1200 -3600 -3600 6 6  ; room lighting: room size, Blender x y of the south-west
+ *                                       ; corner, rooms east and north. A material named
+ *                                       ; L<i>_<j>_... belongs to room i east, j north; one named
+ *                                       ; P_... is padding (always dark)
+ *   light_levels = 1.25 0.85 0.45 0.12  ; brightness of Star, next-to-Star, visited, unvisited rooms
+ *   freelook_pad = 2400 1 2 4 4         ; free-look shows endless padding outside the board: model 1
+ *                                       ; (the seam copies) is hidden; models 2..5 (4 variants) are
+ *                                       ; 2400-square padding blocks, corner at 0 0, tiled outside the
+ *                                       ; board in a 4 x 4 pattern; the view never comes back round
+ *   freelook_pattern = 2 01.. ...2 .3.. ....  ; which padding block goes where in that pattern, one
+ *                                       ; row per word ('.' none: just darkness); none within the
+ *                                       ; first number of blocks of the board
  *
  * MP6 board names: treetop, garage, faire, snowflake, castaway, clockwork. */
 #include "dolphin.h"
@@ -161,6 +177,12 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->sunDir[1] = -1.0f;
     info->sunDir[2] = -0.55f;
     info->cameraZoom = 1.0f;
+    info->lightLevels[0] = 1.25f;
+    info->lightLevels[1] = 0.85f;
+    info->lightLevels[2] = 0.45f;
+    info->lightLevels[3] = 0.12f;
+    info->freelookModel[0] = info->freelookModel[1] = -1;
+    info->freelookPadVariants = info->freelookPadTile = 1;
 }
 
 static void IniRead(MODBOARDINFO *info)
@@ -258,6 +280,61 @@ static void IniRead(MODBOARDINFO *info)
             if (sscanf(value, "%f %f", &inner, &outer) == 2 && inner >= 0.0f && outer > inner) {
                 info->orbitRadius[0] = inner;
                 info->orbitRadius[1] = outer;
+            }
+        } else if (strcmp(key, "wrap") == 0) {
+            float w, d;
+            if (sscanf(value, "%f %f", &w, &d) == 2 && w >= 0.0f && d >= 0.0f) {
+                info->wrap[0] = w;
+                info->wrap[1] = d;
+            }
+        } else if (strcmp(key, "fog") == 0) {
+            float start, end;
+            int r, g, b;
+            if (sscanf(value, "%f %f %d %d %d", &start, &end, &r, &g, &b) == 5 && end > start) {
+                info->fog[0] = start;
+                info->fog[1] = end;
+                info->fogColor[0] = (unsigned char)(r < 0 ? 0 : r > 255 ? 255 : r);
+                info->fogColor[1] = (unsigned char)(g < 0 ? 0 : g > 255 ? 255 : g);
+                info->fogColor[2] = (unsigned char)(b < 0 ? 0 : b > 255 ? 255 : b);
+                info->fogSet = 1;
+            }
+        } else if (strcmp(key, "light_grid") == 0) {
+            float size, x, y;
+            int nx, ny;
+            if (sscanf(value, "%f %f %f %d %d", &size, &x, &y, &nx, &ny) == 5 && size > 0.0f && nx > 0 &&
+                ny > 0 && nx * ny <= 64) {
+                info->lightGrid[0] = size;
+                info->lightGrid[1] = x;
+                info->lightGrid[2] = y;
+                info->lightGridNum[0] = nx;
+                info->lightGridNum[1] = ny;
+            }
+        } else if (strcmp(key, "light_levels") == 0) {
+            float l[4];
+            if (sscanf(value, "%f %f %f %f", &l[0], &l[1], &l[2], &l[3]) == 4) {
+                memcpy(info->lightLevels, l, sizeof(l));
+            }
+        } else if (strcmp(key, "freelook_pattern") == 0) {
+            char *p = value;
+            int near = (int)strtol(p, &p, 10), n = 0;
+            info->freelookNear = near < 0 ? 0 : near;
+            while (*p != '\0' && n < 64) {
+                if (*p == '.' || (*p >= '0' && *p <= '9')) {
+                    info->freelookPattern[n++] = *p;
+                }
+                p++;
+            }
+            info->freelookPattern[n] = '\0';
+        } else if (strcmp(key, "freelook_pad") == 0) {
+            float pad;
+            int hide, first, variants = 1, tile = 1;
+            if (sscanf(value, "%f %d %d %d %d", &pad, &hide, &first, &variants, &tile) >= 3 && pad >= 0.0f &&
+                variants >= 1 && tile >= 1) {
+                info->freelookPad = pad;
+                info->freelookModel[0] = hide;
+                info->freelookModel[1] = first;
+                info->freelookPadVariants = variants;
+                info->freelookPadTile = tile;
             }
         } else {
             OSReport("[CUSTOM] %s.ini: unknown setting \"%s\"\n", info->id, key);

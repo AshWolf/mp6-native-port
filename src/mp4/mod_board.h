@@ -45,6 +45,21 @@ typedef struct {
     int orbitCentreSet;                /* orbit_centre given (else the spaces' centre) */
     float orbitCentre[2];              /* orbit_centre: Blender x y (game x, -z) */
     float orbitRadius[2];              /* orbit_radius: inner, outer; 0 0 = from the board size */
+    float wrap[2];                     /* wrap: the board repeats every wrap[0] in Blender x and
+                                        * wrap[1] in Blender y (game x, z); 0 = no wrap */
+    int fogSet;                        /* fog given */
+    float fog[2];                      /* fog: start and end distance from the camera */
+    unsigned char fogColor[3];         /* fog colour */
+    float lightGrid[3];                /* light_grid: room size, then the Blender x y of the grid's
+                                        * south-west corner; size 0 = no room lighting */
+    int lightGridNum[2];               /* light_grid: rooms east, rooms north */
+    float lightLevels[4];              /* light_levels: bright, lit, dim, dark brightness */
+    float freelookPad;                 /* freelook_pad: padding block size */
+    int freelookModel[2];              /* freelook_pad: model hidden in free-look, first padding block model */
+    int freelookPadVariants;           /* freelook_pad: padding block models */
+    int freelookPadTile;               /* freelook_pad: the blocks repeat every this many blocks */
+    int freelookNear;                  /* freelook_pattern: no padding blocks this many blocks from the board */
+    char freelookPattern[65];          /* freelook_pattern: tile x tile block models, '.' none, "" any */
 } MODBOARDINFO;
 
 /* Looks for data/w30.bin .. w39.bin and (re)reads their settings files. Returns how many exist. */

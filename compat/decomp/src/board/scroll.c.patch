@@ -2,15 +2,95 @@
 +++ b/src/board/scroll.c
 @@ -2,0 +3 @@
 +#include "mp6_widescreen.h"
-@@ -19,0 +21 @@
+@@ -19,0 +21,2 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -337,0 +340,2 @@
++#include "mp6_events.h" /* [MOD] free-look wrap test events */
+@@ -171,0 +175,63 @@
++/* [MOD] Free-look on a board that repeats (custom board "wrap" setting): past an edge the view
++ * jumps back one period, so it loops. 0 = no wrap on that axis. Cleared by mbScrollInit. */
++static float scrollWrapPeriod[2];
++static float scrollWrapCentre[2];
++static float scrollWrapFar[2];
++
++void mbScrollWrapSet(float periodX, float periodZ, float centreX, float centreZ)
++{
++    scrollWrapPeriod[0] = periodX;
++    scrollWrapPeriod[1] = periodZ;
++    scrollWrapCentre[0] = centreX;
++    scrollWrapCentre[1] = centreZ;
++    scrollWrapFar[0] = scrollWrapFar[1] = 0.0f;
++}
++
++/* Moves the scroll point back inside one period, and the camera with it so the view holds. */
++/* STARLIT: endless free-look outside a board. Once the view is further than far from the centre,
++ * it is pulled back toward the board by whole periods, but never nearer than far, so it stays out
++ * in whatever repeats every period there and never comes back round. */
++void mbScrollWrapFarSet(float periodX, float periodZ, float farX, float farZ, float centreX, float centreZ)
++{
++    mbScrollWrapSet(periodX, periodZ, centreX, centreZ);
++    scrollWrapFar[0] = farX;
++    scrollWrapFar[1] = farZ;
++}
++
++static float ScrollWrapShift(float d, float period, float far)
++{
++    float shift = 0.0f;
++
++    if (far > 0.0f) {
++        while (d + shift > far + period) shift -= period;
++        while (d + shift < -far - period) shift += period;
++    } else {
++        while (d + shift > period * 0.5f) shift -= period;
++        while (d + shift < -period * 0.5f) shift += period;
++    }
++    return shift;
++}
++
++static void ScrollWrap(HuVecF *pos)
++{
++    MBCAMERA *cameraP = mbCameraGet();
++    float shift;
++
++    if (scrollWrapPeriod[0] > 0.0f) {
++        shift = ScrollWrapShift(pos->x - scrollWrapCentre[0], scrollWrapPeriod[0], scrollWrapFar[0]);
++        pos->x += shift;
++        cameraP->center.x += shift;
++        if (shift != 0.0f) {
++            mp6_event_post("board.scrollwrap", (long)shift, "x");
++        }
++    }
++    if (scrollWrapPeriod[1] > 0.0f) {
++        shift = ScrollWrapShift(pos->z - scrollWrapCentre[1], scrollWrapPeriod[1], scrollWrapFar[1]);
++        pos->z += shift;
++        cameraP->center.z += shift;
++        if (shift != 0.0f) {
++            mp6_event_post("board.scrollwrap", (long)shift, "z");
++        }
++    }
++}
++
+@@ -173,0 +240 @@
++    scrollWrapPeriod[0] = scrollWrapPeriod[1] = 0.0f;
+@@ -336,0 +404 @@
++    mp6_event_post("board.scroll", 1, "open"); /* [MOD] */
+@@ -337,0 +406,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("map view");
-@@ -769,0 +774,2 @@
+@@ -391,0 +462,3 @@
++        }
++        if (mode == 0) {
++            ScrollWrap(&scrollPos); /* [MOD] */
+@@ -431 +504,5 @@
+-        return FALSE;
++        /* [MOD] No collision model (custom boards): look straight at the scroll point, which
++         * already sits on the ground plane. Retail returned FALSE and left the target unset, so
++         * the view never followed the stick. */
++        *endPos = *target;
++        return TRUE;
+@@ -769,0 +847,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("board map");
-@@ -1289 +1290,2 @@
+@@ -1289 +1368,2 @@
 -    C_MTXOrtho(projection, 0.0f, 480.0f, 0.0f, 576.0f, 0.0f, 100.0f);
 +    C_MTXOrtho(projection, 0.0f, 480.0f, -mp6_widescreen_half_width_delta(),
 +        576.0f + mp6_widescreen_half_width_delta(), 0.0f, 100.0f);

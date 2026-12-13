@@ -30,6 +30,7 @@
 #include "game/board/opening.h"
 #include "game/board/player.h"
 #include "game/board/window.h"
+#include "mp6_console.h"
 #include "game/data.h"
 #include "game/gamework.h"
 #include "game/hu3d.h"
@@ -60,6 +61,10 @@ extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */
 extern BOOL mbSaveNewF;                               /* board/board.c */
 extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.c MOD patch */
 extern void mbOpeningWelcomeSet(u32 mess);                       /* board/opening.c MOD patch */
+extern void mbScrollWrapSet(float periodX, float periodZ, float centreX, float centreZ); /* board/scroll.c MOD patch */
+extern void mbScrollHookSet(void (*hook)(BOOL enterF));                                 /* board/scroll.c */
+extern void mbScrollWrapFarSet(float periodX, float periodZ, float farX, float farZ, float centreX,
+    float centreZ);                                                                        /* board/scroll.c */
 typedef void (*VoidFunc)(void);
 
 /* Saved across overlays (minigames) in GwSystem.boardWork, after the active-board tag. */
@@ -67,6 +72,7 @@ typedef struct {
     u8 starIndex;
     u8 starCount;
     u8 starOrder[CUSTOM_STAR_MAX];
+    u8 roomSeen[8]; /* light_grid rooms a player has been in, one bit each */
 } CUSTOMWORK;
 typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MOD_BOARD_WORK_OFS ? 1 : -1];
 
@@ -87,11 +93,56 @@ static float orbitCentre[2]; /* game x, z */
 static float orbitRadius[2];
 static float orbitYaw;
 static BOOL orbitYawSet;
+/* Wrap (settings "wrap"): the repeat period in game x and z, 0 = none. */
+static float wrapX, wrapZ;
+/* Ghost spaces: unlinked copies of real spaces, placed one period past an edge so the board looks
+ * continuous there. ghostTwin[id] is the real space a ghost copies, 0 for real spaces. */
+static s16 ghostTwin[MASU_MAX + 1];
+static int ghostNum;
+static HuVecF wrapStepDest[GW_PLAYER_MAX]; /* where this step walks to: past the edge */
+static HuVecF wrapStepShift[GW_PLAYER_MAX]; /* then player and camera move back by this */
+/* Free-look padding (settings "freelook_pad"): while free-look is open the seam model is hidden and
+ * padding blocks are drawn all round the board, tiled in a repeating pattern. Once the view is far
+ * enough out that the board can't be seen, it is held inside that pattern (scroll.c far wrap), so
+ * the padding goes on forever and never leads back to the board. */
+#define PAD_VIEW 6000.0f /* padding blocks further than this from the view centre are not drawn */
+static BOOL freeLookF;
+static float padX, padZ;     /* pattern period */
+static BOOL padBoardHiddenF; /* the board models are hidden: the view is far out in the padding */
+/* Room lighting (settings "light_grid"): materials named L<i>_<j>_... light with their room. */
+#define LIGHT_MAT_MAX 768
+#define LIGHT_ROOM_MAX 64
+#define LIGHT_ROOM_PAD -1
+typedef struct {
+    HSF_MATERIAL *mat;
+    s16 room;           /* room number j * rooms east + i, or LIGHT_ROOM_PAD */
+    s8 padLevel;        /* LIGHT_ROOM_PAD: P<level>_... (P_... is dark) */
+    u8 color[3];
+    u8 litColor[3];
+} LIGHTMAT;
+static LIGHTMAT lightMat[LIGHT_MAT_MAX];
+static int lightMatNum;
+static float roomLight[LIGHT_ROOM_MAX];
+static s8 roomLevel[LIGHT_ROOM_MAX];
+static OMOBJ *lightObj;
+/* Spaces in dark rooms are hidden, and so is anything standing on them (orbs). */
+#define MASU_MATTR_DARK 0x40000000
+static s8 masuRoom[MASU_MAX + 1];
+static u8 darkModelHid[HU3D_MODEL_MAX];
 
 void modw30_reset(void)
 {
     int i;
 
+    wrapX = wrapZ = 0.0f;
+    freeLookF = FALSE;
+    padX = padZ = 0.0f;
+    padBoardHiddenF = FALSE;
+    lightMatNum = 0;
+    lightObj = NULL;
+    memset(darkModelHid, 0, sizeof(darkModelHid));
+    ghostNum = 0;
+    memset(ghostTwin, 0, sizeof(ghostTwin));
     cameraLookAtOrig = NULL;
     orbitYaw = 0.0f;
     orbitYawSet = FALSE;
@@ -253,10 +304,13 @@ static float SpacesPrepare(void)
     starListNum = 0;
     for (i = 1; i <= num; i++) {
         if (mbMasuTypeGet(i) == 7) {
-            if (starListNum < CUSTOM_STAR_MAX) {
+            if (starListNum < CUSTOM_STAR_MAX && ghostTwin[i] == 0) {
                 starList[starListNum++] = i;
             }
             mbMasuTypeSet(i, 1);
+        }
+        if (ghostTwin[i] != 0) {
+            continue; /* ghosts lie outside the board proper */
         }
         mbMasuPosGet(i, &pos);
         if (pos.x < minPos.x) minPos.x = pos.x;
@@ -294,6 +348,628 @@ static BOOL MasuTypeExists(int type)
     return FALSE;
 }
 
+/* ---- Wrap ----
+ * With "wrap = W D" the board repeats every W in x and D in z, like a torus. A link between two
+ * spaces that lie about a period apart (the last space on one edge and the first on the opposite
+ * edge) is walked as one ordinary step across the edge: the board takes over that step
+ * (mbPlayerMoveHookSet), walks the player to where the far space would be if the board continued
+ * past the edge, then moves the player and the camera back by one period in the same frame.
+ * The board model repeats its edge rooms past every edge, and unlinked "ghost" spaces there copy
+ * the real spaces' types, so the view after the shift is the same as before it. */
+
+/* The period vector that best explains the step a -> b; zero when the step doesn't wrap. */
+static void WrapShiftCalc(const HuVecF *a, const HuVecF *b, HuVecF *shift)
+{
+    shift->x = wrapX > 0.0f ? roundf((b->x - a->x) / wrapX) * wrapX : 0.0f;
+    shift->y = 0.0f;
+    shift->z = wrapZ > 0.0f ? roundf((b->z - a->z) / wrapZ) * wrapZ : 0.0f;
+}
+
+/* Finds the ghost spaces (no links in or out, not the start) and the real space each one copies. */
+static void WrapSetup(void)
+{
+    static u8 linkedF[MASU_MAX + 1];
+    int num = mbMasuRawNumGet();
+    int i, j, l;
+
+    wrapX = boardInfo->wrap[0];
+    wrapZ = boardInfo->wrap[1]; /* Blender y is game -z; the period's sign doesn't matter */
+    ghostNum = 0;
+    memset(ghostTwin, 0, sizeof(ghostTwin));
+    if (wrapX <= 0.0f && wrapZ <= 0.0f) {
+        return;
+    }
+    if (num > MASU_MAX) {
+        num = MASU_MAX;
+    }
+    memset(linkedF, 0, sizeof(linkedF));
+    for (i = 1; i <= num; i++) {
+        MASU *masu = mbMasuGet(i);
+
+        if (masu->linkNum > 0) {
+            linkedF[i] = TRUE;
+        }
+        for (l = 0; l < masu->linkNum && l < MASU_LINK_MAX; l++) {
+            if (masu->linkTbl[l] >= 1 && masu->linkTbl[l] <= num) {
+                linkedF[masu->linkTbl[l]] = TRUE;
+            }
+        }
+    }
+    for (i = 1; i <= num; i++) {
+        HuVecF gpos;
+
+        if (linkedF[i] || (mbMasuGet(i)->flag & MASU_FLAG_START)) {
+            continue;
+        }
+        mbMasuPosGet(i, &gpos);
+        for (j = 1; j <= num; j++) {
+            HuVecF rpos;
+            HuVecF shift;
+
+            if (!linkedF[j]) {
+                continue;
+            }
+            mbMasuPosGet(j, &rpos);
+            WrapShiftCalc(&rpos, &gpos, &shift);
+            if ((shift.x != 0.0f || shift.z != 0.0f) && fabsf(gpos.x - shift.x - rpos.x) < 4.0f &&
+                fabsf(gpos.z - shift.z - rpos.z) < 4.0f && fabsf(gpos.y - rpos.y) < 4.0f) {
+                ghostTwin[i] = (s16)j;
+                ghostNum++;
+                break;
+            }
+        }
+        if (ghostTwin[i] == 0) {
+            OSReport("[CUSTOM] wrap: unlinked space %d copies no space\n", i);
+        }
+    }
+    OSReport("[CUSTOM] wrap %.0f x %.0f: %d ghost spaces\n", wrapX, wrapZ, ghostNum);
+}
+
+/* Ghost spaces show their real space's current type. */
+static void GhostSync(void)
+{
+    int num = mbMasuRawNumGet();
+    int i;
+
+    for (i = 1; i <= num && i <= MASU_MAX; i++) {
+        if (ghostTwin[i] != 0) {
+            mbMasuTypeSet(i, mbMasuTypeGet(ghostTwin[i]));
+        }
+    }
+}
+
+/* mbPlayerMoveHookSet: walks the wrapping step past the edge, then moves player and camera by
+ * the period (wrapStepShift = real space - the spot past the edge). */
+static void WrapStep(int playerNo)
+{
+    MBCAMERA *cameraP = mbCameraGet();
+    HuVecF pos;
+
+    mbPlayerWorkGet(playerNo)->masuMoveF = TRUE;
+    mbPlayerMasuMovePos(playerNo, &wrapStepDest[playerNo], TRUE);
+    mbPlayerWorkGet(playerNo)->masuMoveF = FALSE;
+    mbPlayerPosGet(playerNo, &pos);
+    pos.x += wrapStepShift[playerNo].x; /* from past the edge to the real space */
+    pos.z += wrapStepShift[playerNo].z;
+    mbPlayerPosSetV(playerNo, &pos);
+    cameraP->center.x += wrapStepShift[playerNo].x;
+    cameraP->center.z += wrapStepShift[playerNo].z;
+    OSReport("[CUSTOM] wrap: player %d crossed to space %d (shift %.0f, %.0f)\n", playerNo,
+        GwPlayer[playerNo].masuIdNext, wrapStepShift[playerNo].x, wrapStepShift[playerNo].z);
+}
+
+/* Edge copies: after each draw layer, every model near an edge (players, the Star, effects,
+ * anything but the board model itself) is drawn again one period over, so it also shows past
+ * the opposite edge, where a player about to cross can see it. The board model already contains
+ * its own copies. */
+#define WRAP_COPY_MARGIN 1500.0f
+
+static BOOL EdgeCopySkip(HU3D_MODELID modelId)
+{
+    int i;
+
+    for (i = 0; i < modelNum; i++) {
+        if (mbObjModelIDGet(modelMdl[i]) == modelId) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+#define WRAP_COPY_VIEW 4200.0f /* copies further than this from the view centre are not drawn */
+
+static BOOL BoardModelIs(HU3D_MODELID modelId)
+{
+    return EdgeCopySkip(modelId);
+}
+
+static void EdgeCopyDraw(HU3D_MODEL *modelP, float x, float z, BOOL *drawnF)
+{
+    Mtx temp, final;
+
+    if (!*drawnF) {
+        Hu3DDrawPreInit();
+        *drawnF = TRUE;
+    }
+    mtxRot(temp, modelP->rot.x, modelP->rot.y, modelP->rot.z);
+    mtxScaleCat(temp, modelP->scale.x, modelP->scale.y, modelP->scale.z);
+    mtxTransCat(temp, x, modelP->pos.y, z);
+    PSMTXConcat(Hu3DCameraMtx, temp, final);
+    PSMTXConcat(final, modelP->mtx, final);
+    Hu3DDraw(modelP, final, &modelP->scale);
+}
+
+static BOOL PadModelIs(int i)
+{
+    int first = boardInfo->freelookModel[1];
+
+    return first >= 0 && i >= first && i < first + boardInfo->freelookPadVariants && i < modelNum;
+}
+
+/* Free-look: the board models other than the seam copies and the padding blocks */
+static void PadBoardDispSet(BOOL dispF)
+{
+    int i;
+
+    padBoardHiddenF = !dispF;
+    for (i = 0; i < modelNum; i++) {
+        if (i != boardInfo->freelookModel[0] && !PadModelIs(i)) {
+            mbObjDispSet(modelMdl[i], dispF);
+        }
+    }
+}
+
+static int PadMod(int a, int n)
+{
+    a %= n;
+    return a < 0 ? a + n : a;
+}
+
+/* Free-look: padding blocks on every block square outside the board near the view. Squares are
+ * counted from the board's north-west corner (light grid order: east and south). */
+static void PadDraw(s16 layer, HuVecF *view, BOOL *drawnF)
+{
+    float block = boardInfo->freelookPad;
+    int tile = boardInfo->freelookPadTile;
+    int variants = boardInfo->freelookPadVariants;
+    int first = boardInfo->freelookModel[1];
+    float x0 = boardCenter.x - wrapX * 0.5f; /* west edge */
+    float z0 = boardCenter.z + wrapZ * 0.5f; /* blocks are built going north from z0 */
+    int nx = (int)(wrapX / block + 0.5f), nz = (int)(wrapZ / block + 0.5f);
+    int bx0 = (int)floorf((view->x - PAD_VIEW - x0) / block), bx1 = (int)floorf((view->x + PAD_VIEW - x0) / block);
+    int bz0 = (int)floorf((z0 - view->z - PAD_VIEW) / block), bz1 = (int)floorf((z0 - view->z + PAD_VIEW) / block);
+    int bx, bz;
+    for (bx = bx0; bx <= bx1; bx++) {
+        for (bz = bz0; bz <= bz1; bz++) {
+            int mx = PadMod(bx, tile), mz = PadMod(bz, tile);
+            int dx = bx < 0 ? -bx : bx >= nx ? bx - nx + 1 : 0;
+            int dz = bz < 0 ? -bz : bz >= nz ? bz - nz + 1 : 0;
+            int v;
+            HU3D_MODEL *modelP;
+
+            if (dx == 0 && dz == 0) {
+                continue; /* the board */
+            }
+            if (boardInfo->freelookPattern[0] != '\0') {
+                char c = mz * tile + mx < (int)strlen(boardInfo->freelookPattern)
+                    ? boardInfo->freelookPattern[mz * tile + mx] : '.';
+
+                if (c == '.' || (dx > dz ? dx : dz) <= boardInfo->freelookNear) {
+                    continue; /* darkness */
+                }
+                v = c - '0';
+                if (v >= variants) {
+                    continue;
+                }
+            } else {
+                v = PadMod(mx * 3 + mz * 5 + mx * mz * 7 + (mx ^ mz), variants);
+            }
+            modelP = &Hu3DData[mbObjModelIDGet(modelMdl[first + v])];
+            if (!modelP->hsf || modelP->layerNo != layer) {
+                continue;
+            }
+            EdgeCopyDraw(modelP, x0 + bx * block, z0 - bz * block, drawnF);
+        }
+    }
+}
+
+/* Normal play: models near an edge (not the board models, which have their own seam copies) are
+ * drawn again one period over. Free-look: only the padding blocks. */
+static void EdgeCopyLayerHook(s16 layerNo)
+{
+    s16 layer = layerNo - HU3D_LAYER_HOOK_POST;
+    float halfX = wrapX * 0.5f + WRAP_COPY_MARGIN;
+    float halfZ = wrapZ * 0.5f + WRAP_COPY_MARGIN;
+    HuVecF view = mbCameraGet()->center;
+    HU3D_MODEL *modelP;
+    BOOL drawnF = FALSE;
+    int i, ox, oz;
+
+    if (freeLookF) {
+        /* out of sight of the board: hide it, it may otherwise show at the edge of the fog */
+        BOOL farF = fabsf(view.x - boardCenter.x) > wrapX * 0.5f + PAD_VIEW ||
+                    fabsf(view.z - boardCenter.z) > wrapZ * 0.5f + PAD_VIEW;
+
+        if (layer == 0 && farF != padBoardHiddenF) {
+            PadBoardDispSet(!farF);
+        }
+        PadDraw(layer, &view, &drawnF);
+        if (drawnF) {
+            Hu3DDrawPost();
+        }
+        return;
+    }
+    for (modelP = &Hu3DData[0], i = 0; i < HU3D_MODEL_MAX; i++, modelP++) {
+        if (!modelP->hsf || modelP->layerNo != layer || (modelP->cameraBit & Hu3DCameraBit) == 0) {
+            continue;
+        }
+        if (modelP->attr & (HU3D_ATTR_DISPOFF | HU3D_ATTR_MOTION_OFF | HU3D_ATTR_REFLECT_MODEL | HU3D_ATTR_HOOK | HU3D_ATTR_CAMERA)) {
+            continue;
+        }
+        if (modelP->scale.x == 0.0f && modelP->scale.y == 0.0f && modelP->scale.z == 0.0f) {
+            continue;
+        }
+        if (BoardModelIs(i)) {
+            continue;
+        }
+        for (ox = -1; ox <= 1; ox++) {
+            for (oz = -1; oz <= 1; oz++) {
+                float x = modelP->pos.x + ox * wrapX;
+                float z = modelP->pos.z + oz * wrapZ;
+
+                if ((ox == 0 && oz == 0) || (ox != 0 && wrapX <= 0.0f) || (oz != 0 && wrapZ <= 0.0f)) {
+                    continue;
+                }
+                if (fabsf(x - boardCenter.x) > halfX || fabsf(z - boardCenter.z) > halfZ) {
+                    continue;
+                }
+                if (fabsf(x - view.x) > WRAP_COPY_VIEW || fabsf(z - view.z) > WRAP_COPY_VIEW) {
+                    continue;
+                }
+                EdgeCopyDraw(modelP, x, z, &drawnF);
+            }
+        }
+    }
+    if (drawnF) {
+        Hu3DDrawPost();
+    }
+}
+
+/* mbScrollHookSet: free-look opens / closes (the screen is faded out both times). */
+static void FreeLookHook(BOOL enterF)
+{
+    int hide = boardInfo->freelookModel[0];
+    int num = mbMasuRawNumGet();
+    int i;
+
+    freeLookF = enterF;
+    if (hide >= 0 && hide < modelNum) {
+        mbObjDispSet(modelMdl[hide], !enterF);
+    }
+    if (enterF) {
+        for (i = 1; i <= num && i <= MASU_MAX; i++) {
+            if (ghostTwin[i] != 0) {
+                mbMasuTypeSet(i, 0); /* ghosts would float in the padding */
+            }
+        }
+        /* held at least this far out once it is out of sight of the board */
+        float far = PAD_VIEW + (boardInfo->freelookNear + 1) * boardInfo->freelookPad;
+
+        mbScrollWrapFarSet(padX, padZ, wrapX * 0.5f + far, wrapZ * 0.5f + far, boardCenter.x, boardCenter.z);
+    } else {
+        if (padBoardHiddenF) {
+            PadBoardDispSet(TRUE);
+        }
+        GhostSync();
+        mbScrollWrapSet(wrapX, wrapZ, boardCenter.x, boardCenter.z);
+    }
+}
+
+static void FreeLookSetup(void)
+{
+    int i;
+
+    freeLookF = FALSE;
+    padBoardHiddenF = FALSE;
+    if (boardInfo->freelookPad <= 0.0f || boardInfo->freelookModel[1] < 0 || wrapX <= 0.0f || wrapZ <= 0.0f) {
+        return;
+    }
+    padX = boardInfo->freelookPad * boardInfo->freelookPadTile;
+    padZ = padX;
+    for (i = 0; i < modelNum; i++) {
+        if (PadModelIs(i)) {
+            mbObjDispSet(modelMdl[i], FALSE); /* only drawn as copies */
+        }
+    }
+    mbScrollHookSet(FreeLookHook);
+    OSReport("[CUSTOM] free-look padding: %d blocks of %.0f from model %d, pattern repeats every %.0f\n",
+        boardInfo->freelookPadVariants, boardInfo->freelookPad, boardInfo->freelookModel[1], padX);
+}
+
+/* ---- Room lighting ---- */
+
+/* The light_grid room a game position is in (wrapping), or -1 off the grid. */
+static int RoomAt(const HuVecF *pos)
+{
+    float size = boardInfo->lightGrid[0];
+    int nx = boardInfo->lightGridNum[0];
+    int ny = boardInfo->lightGridNum[1];
+    int i = (int)floorf((pos->x - boardInfo->lightGrid[1]) / size);
+    int j = (int)floorf((-pos->z - boardInfo->lightGrid[2]) / size); /* Blender y is game -z */
+
+    if (wrapX > 0.0f) {
+        i = ((i % nx) + nx) % nx;
+    }
+    if (wrapZ > 0.0f) {
+        j = ((j % ny) + ny) % ny;
+    }
+    if (i < 0 || i >= nx || j < 0 || j >= ny) {
+        return -1;
+    }
+    return j * nx + i;
+}
+
+static int RoomNeighbour(int room, int di, int dj)
+{
+    int nx = boardInfo->lightGridNum[0];
+    int ny = boardInfo->lightGridNum[1];
+    int i = room % nx + di;
+    int j = room / nx + dj;
+
+    i = ((i % nx) + nx) % nx;
+    j = ((j % ny) + ny) % ny;
+    return j * nx + i;
+}
+
+/* 0 bright (a Star's room), 1 lit (next to one), 2 dim (visited), 3 dark. */
+static void RoomLevelsCalc(void)
+{
+    int rooms = boardInfo->lightGridNum[0] * boardInfo->lightGridNum[1];
+    int r, d;
+
+    for (r = 0; r < rooms; r++) {
+        roomLevel[r] = (work->roomSeen[r >> 3] & (1 << (r & 7))) ? 2 : 3;
+    }
+    if (starMasuId > 0) {
+        HuVecF pos;
+        int star;
+
+        mbMasuPosGet(starMasuId, &pos);
+        star = RoomAt(&pos);
+        if (star >= 0) {
+            static const s8 nb[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+
+            for (d = 0; d < 4; d++) {
+                r = RoomNeighbour(star, nb[d][0], nb[d][1]);
+                if (roomLevel[r] > 1) {
+                    roomLevel[r] = 1;
+                }
+            }
+            roomLevel[star] = 0;
+        }
+    }
+}
+
+static void RoomSeenUpdate(void)
+{
+    int i;
+
+    for (i = 0; i < GW_PLAYER_MAX; i++) {
+        HuVecF pos;
+        int r;
+
+        if (GwPlayer[i].masuId <= 0) {
+            continue;
+        }
+        mbMasuPosGet(GwPlayer[i].masuId, &pos);
+        r = RoomAt(&pos);
+        if (r >= 0 && !(work->roomSeen[r >> 3] & (1 << (r & 7)))) {
+            work->roomSeen[r >> 3] |= (u8)(1 << (r & 7));
+            OSReport("[CUSTOM] light: player %d found room %d,%d\n", i, r % boardInfo->lightGridNum[0],
+                r / boardInfo->lightGridNum[0]);
+        }
+    }
+}
+
+static void LightApply(void)
+{
+    int k;
+
+    for (k = 0; k < lightMatNum; k++) {
+        LIGHTMAT *lm = &lightMat[k];
+        float f = lm->room == LIGHT_ROOM_PAD ? boardInfo->lightLevels[(int)lm->padLevel] : roomLight[lm->room];
+        float fc = f > 1.0f ? 1.0f : f;
+        int c;
+
+        for (c = 0; c < 3; c++) {
+            float col = lm->color[c] * fc;
+            float lit = lm->litColor[c] * f;
+
+            lm->mat->color[c] = (u8)(col > 255.0f ? 255.0f : col);
+            lm->mat->litColor[c] = (u8)(lit > 255.0f ? 255.0f : lit);
+        }
+    }
+}
+
+static BOOL RoomDarkIs(int r)
+{
+    float threshold = (boardInfo->lightLevels[2] + boardInfo->lightLevels[3]) * 0.5f;
+
+    return r >= 0 && boardInfo->lightLevels[2] > boardInfo->lightLevels[3] && roomLight[r] < threshold;
+}
+
+static BOOL DarkModelIs(int i)
+{
+    HU3D_MODEL *modelP = &Hu3DData[i];
+    int r, id, p, num = mbMasuRawNumGet();
+
+    if (BoardModelIs(i)) {
+        return FALSE;
+    }
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        if (mbPlayerModelIDGet(p) == i) {
+            return FALSE;
+        }
+    }
+    r = RoomAt(&modelP->pos);
+    if (!RoomDarkIs(r)) {
+        return FALSE;
+    }
+    for (id = 1; id <= num && id <= MASU_MAX; id++) {
+        HuVecF pos;
+
+        if (masuRoom[id] != r) {
+            continue;
+        }
+        mbMasuPosGet(id, &pos);
+        if (fabsf(pos.x - modelP->pos.x) < 80.0f && fabsf(pos.z - modelP->pos.z) < 80.0f) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void DarkHideUpdate(void)
+{
+    int num = mbMasuRawNumGet();
+    int id, i;
+
+    for (id = 1; id <= num && id <= MASU_MAX; id++) {
+        u32 attr = mbMasuMAttrGet(id);
+        u32 want = RoomDarkIs(masuRoom[id]) ? (attr | MASU_MATTR_DARK) : (attr & ~MASU_MATTR_DARK);
+
+        if (want != attr) {
+            mbMasuMAttrSet(id, want);
+        }
+    }
+    for (i = 0; i < HU3D_MODEL_MAX; i++) {
+        HU3D_MODEL *modelP = &Hu3DData[i];
+
+        if (!modelP->hsf) {
+            darkModelHid[i] = FALSE;
+            continue;
+        }
+        if (darkModelHid[i]) {
+            if (!DarkModelIs(i)) {
+                modelP->attr &= ~HU3D_ATTR_DISPOFF;
+                darkModelHid[i] = FALSE;
+            }
+        } else if (!(modelP->attr & HU3D_ATTR_DISPOFF) && DarkModelIs(i)) {
+            modelP->attr |= HU3D_ATTR_DISPOFF;
+            darkModelHid[i] = TRUE;
+        }
+    }
+}
+
+static void LightExec(OMOBJ *obj)
+{
+    int rooms = boardInfo->lightGridNum[0] * boardInfo->lightGridNum[1];
+    int r;
+
+    RoomSeenUpdate();
+    RoomLevelsCalc();
+    for (r = 0; r < rooms; r++) {
+        roomLight[r] += (boardInfo->lightLevels[(int)roomLevel[r]] - roomLight[r]) * 0.06f;
+    }
+    LightApply();
+    DarkHideUpdate();
+}
+
+static void LightSetup(void)
+{
+    int rooms = boardInfo->lightGridNum[0] * boardInfo->lightGridNum[1];
+    int m, k, r;
+
+    lightMatNum = 0;
+    if (boardInfo->lightGrid[0] <= 0.0f || rooms <= 0 || rooms > LIGHT_ROOM_MAX) {
+        return;
+    }
+    for (m = 0; m < modelNum; m++) {
+        HSF_DATA *hsf = Hu3DData[mbObjModelIDGet(modelMdl[m])].hsf;
+
+        if (hsf == NULL) {
+            continue;
+        }
+        OSReport("[CUSTOM] light: model %d has %d materials, the first \"%s\"\n", m, hsf->materialNum,
+            hsf->materialNum > 0 && hsf->material[0].name ? hsf->material[0].name : "");
+        for (k = 0; k < hsf->materialNum && lightMatNum < LIGHT_MAT_MAX; k++) {
+            HSF_MATERIAL *mat = &hsf->material[k];
+            int i, j, room;
+
+            if (mat->name == NULL) {
+                continue;
+            }
+            if (mat->name[0] == 'L' && sscanf(mat->name + 1, "%d_%d", &i, &j) == 2 && i >= 0 &&
+                i < boardInfo->lightGridNum[0] && j >= 0 && j < boardInfo->lightGridNum[1]) {
+                room = j * boardInfo->lightGridNum[0] + i;
+            } else if (mat->name[0] == 'P' && mat->name[1] == '_') {
+                room = LIGHT_ROOM_PAD;
+                lightMat[lightMatNum].padLevel = 3;
+            } else if (mat->name[0] == 'P' && mat->name[1] >= '0' && mat->name[1] <= '3' && mat->name[2] == '_') {
+                room = LIGHT_ROOM_PAD;
+                lightMat[lightMatNum].padLevel = (s8)(mat->name[1] - '0');
+            } else {
+                continue;
+            }
+            lightMat[lightMatNum].mat = mat;
+            lightMat[lightMatNum].room = (s16)room;
+            memcpy(lightMat[lightMatNum].color, mat->color, 3);
+            memcpy(lightMat[lightMatNum].litColor, mat->litColor, 3);
+            lightMatNum++;
+        }
+    }
+    for (k = 1; k <= mbMasuRawNumGet() && k <= MASU_MAX; k++) {
+        HuVecF pos;
+
+        mbMasuPosGet(k, &pos);
+        masuRoom[k] = (s8)RoomAt(&pos);
+    }
+    mbMasuDispMAttrSet(MASU_MATTR_DARK);
+    memset(darkModelHid, 0, sizeof(darkModelHid));
+    RoomSeenUpdate();
+    RoomLevelsCalc();
+    for (r = 0; r < rooms; r++) {
+        roomLight[r] = boardInfo->lightLevels[(int)roomLevel[r]];
+    }
+    LightApply();
+    DarkHideUpdate();
+    lightObj = omAddObjEx(mbObjMan, 0x100, 0, 0, -1, LightExec);
+    OSReport("[CUSTOM] light: %d materials in %d rooms\n", lightMatNum, rooms);
+}
+
+static void EdgeCopySetup(BOOL onF)
+{
+    s16 layer;
+
+    for (layer = 0; layer < HU3D_LAYER_MAX; layer++) {
+        if (onF) {
+            Hu3DLayerHookSet(layer + HU3D_LAYER_HOOK_POST, EdgeCopyLayerHook);
+        } else {
+            Hu3DLayerHookReset(layer + HU3D_LAYER_HOOK_POST);
+        }
+    }
+}
+
+/* mbev_MasuMoveStartSet: runs before each step, with the space being walked to. */
+static int WrapMoveStart(int playerNo, s16 id)
+{
+    HuVecF from;
+    HuVecF to;
+    HuVecF shift;
+
+    mbMasuPosGet(GwPlayer[playerNo].masuId, &from);
+    mbMasuPosGet(id, &to);
+    WrapShiftCalc(&from, &to, &shift);
+    if (shift.x != 0.0f || shift.z != 0.0f) {
+        wrapStepShift[playerNo] = shift;
+        wrapStepDest[playerNo].x = to.x - shift.x;
+        wrapStepDest[playerNo].y = to.y;
+        wrapStepDest[playerNo].z = to.z - shift.z;
+        mbPlayerMoveHookSet(playerNo, WrapStep);
+    }
+    return 0;
+}
+
 /* ---- Star ---- */
 
 static void StarOrderShuffle(void)
@@ -327,6 +1003,7 @@ static void StarMasuActivate(void)
         work->starIndex % work->starCount + 1, work->starCount);
     mbMasuTypeSet(starMasuId, 7);
     mbStarMasuNextSet(starMasuId);
+    GhostSync();
 }
 
 /* mbStarMoveHookSet: after a star purchase the old space reverts and the next candidate is used. */
@@ -386,6 +1063,10 @@ static void CustomLightSet(void)
     const u8 *sun = boardInfo->sun[night];
 
     Hu3DBGColorSet(sky[0], sky[1], sky[2]);
+    if (boardInfo->fogSet) {
+        Hu3DFogSet(boardInfo->fog[0], boardInfo->fog[1], boardInfo->fogColor[0], boardInfo->fogColor[1],
+            boardInfo->fogColor[2]);
+    }
     if (modelNum > 0 && Hu3DModelLightInfoSet(mbObjModelIDGet(modelMdl[0]), TRUE) > 0) {
         return;
     }
@@ -397,6 +1078,9 @@ static void CustomLightSet(void)
 
 static void CustomLightReset(void)
 {
+    if (boardInfo != NULL && boardInfo->fogSet) {
+        Hu3DFogClear();
+    }
 }
 
 /* ---- Shop ----
@@ -508,6 +1192,47 @@ static void CustomCameraLookAt(MBCAMERA *cameraP)
     cameraP->zoom = zoom;
 }
 
+/* Test aid on wrapping boards: console "wrapcam <x> <z> [zoom]" holds the view on a point (game
+ * x, z), "wrapcam off" lets go. The board's own camera keeps running underneath. */
+static BOOL camHoldF;
+static float camHold[3];
+static MBCAMERALOOKATFUNC wrapLookAtNext;
+
+static void WrapCameraLookAt(MBCAMERA *cameraP)
+{
+    if (camHoldF) {
+        /* The view's target is read from center after this, so it stays moved; the board camera
+         * pulls back towards its focus once the hold is let go. */
+        cameraP->center.x = camHold[0];
+        cameraP->center.z = camHold[1];
+        if (camHold[2] > 0.0f) {
+            cameraP->zoom = camHold[2];
+        }
+    }
+    wrapLookAtNext(cameraP);
+}
+
+static void WrapCamCmd(int argc, const char *const *argv)
+{
+    if (argc >= 3) {
+        camHold[0] = (float)atof(argv[1]);
+        camHold[1] = (float)atof(argv[2]);
+        camHold[2] = argc >= 4 ? (float)atof(argv[3]) : 0.0f;
+        camHoldF = TRUE;
+    } else {
+        camHoldF = FALSE;
+    }
+    OSReport("[CUSTOM] wrapcam %s (%.0f, %.0f)\n", camHoldF ? "hold" : "off", camHold[0], camHold[1]);
+}
+
+static void WrapCameraSetup(void)
+{
+    camHoldF = FALSE;
+    wrapLookAtNext = mbCameraGet()->lookAtFunc;
+    mbCameraLookAtFuncSet(WrapCameraLookAt);
+    mp6_console_register("wrapcam", "wrapcam <x> <z> [zoom] | off -- hold the board view on a point", WrapCamCmd);
+}
+
 static void CameraSetup(float size)
 {
     if (!boardInfo->cameraOrbit && boardInfo->cameraZoom == 1.0f && boardInfo->cameraPitch == 0.0f) {
@@ -554,9 +1279,13 @@ static void CustomCreate(void)
         OSPanic(__FILE__, __LINE__, "custom board: no space file in data/%s.bin", CUSTOM_BOARD_ID);
     }
     mbMasuInit(spaceNum);
+    WrapSetup();
     size = SpacesPrepare();
 
     mbScrollInit(0);                    /* free camera without collision bounds */
+    if (wrapX > 0.0f || wrapZ > 0.0f) {
+        mbScrollWrapSet(wrapX, wrapZ, boardCenter.x, boardCenter.z); /* free-look loops too */
+    }
     mbCapThrowColCreate(MB_MODEL_NONE); /* orb throws skip the collision test */
     if (MasuTypeExists(9)) {
         mbev_ShopInit(ShopDataNumGet(boardInfo->shop));
@@ -567,6 +1296,10 @@ static void CustomCreate(void)
     }
     StarMasuActivate();
     mbStarMoveHookSet(StarMove);
+    if (wrapX > 0.0f || wrapZ > 0.0f) {
+        mbev_MasuMoveStartSet(WrapMoveStart);
+        EdgeCopySetup(TRUE);
+    }
     mbev_MasuMp4CustomSet(Mp4OrbGiftMasuExec);
     mbev_MasuHatenaSet(CustomMasuHatena);
     mbLightFuncSet(CustomLightSet, CustomLightReset);
@@ -581,11 +1314,27 @@ static void CustomCreate(void)
     mbOpeningViewSet(&openingRot, &boardCenter, dist);
     mbMapCameraSet(NULL, &boardCenter, dist * 1.3f);
     CameraSetup(size);
+    if (wrapX > 0.0f || wrapZ > 0.0f) {
+        WrapCameraSetup();
+    }
+    if (wrapX > 0.0f || wrapZ > 0.0f) {
+        FreeLookSetup();
+    }
+    LightSetup();
     HuDataDirClose(CUSTOM_DIR);
 }
 
 static void CustomKill(void)
 {
+    freeLookF = FALSE;
+    lightMatNum = 0;
+    lightObj = NULL;
+    if (wrapX > 0.0f || wrapZ > 0.0f) {
+        EdgeCopySetup(FALSE);
+    }
+    if (boardInfo != NULL && boardInfo->fogSet) {
+        Hu3DFogClear(); /* minigames start without the board's fog */
+    }
 }
 
 /* Picks the board to play: the party's active board, else MP6_MOD_BOARD=n, else the first one
