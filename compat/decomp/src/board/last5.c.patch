@@ -16,3 +16,6 @@
 @@ -68 +62 @@
 -void mbObjHookReset(int modelId);
 +void mbObjHookReset(s16 modelId);
+@@ -101 +95 @@
+-#define LAST5_CAPSULE_MASU_LIST_MAX 256
++#define LAST5_CAPSULE_MASU_LIST_MAX MASU_MAX /* STARLIT: was 256 */

@@ -106,7 +106,7 @@
 +                        & PAD_BUTTON_START))) {
 @@ -887 +963 @@
 -    s16 masuList[256];
-+    s16 masuList[MASU_MAX]; /* STARLIT: was 256 */
++    static s16 masuList[MASU_MAX]; /* STARLIT: was 256; static, too big for a process stack */
 @@ -980 +1056 @@
 -            distance = OpeningCurveLength((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            distance = OpeningCurveLength(OpeningCurveEval,

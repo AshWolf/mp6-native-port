@@ -2,7 +2,7 @@
 +++ b/include/game/board/masu.h
 @@ -7 +7,4 @@
 -#define MASU_MAX 256
-+/* STARLIT: 1024 spaces (MP6: 256) for large custom boards. Ids are 1-based, so a board holds
++/* STARLIT: 2048 spaces (MP6: 256) for large custom boards. Ids are 1-based, so a board holds
 + * at most MASU_MAX - 1. Orbs placed on ids at or above MASU_SAVE_MAX are not in the save file. */
-+#define MASU_MAX 1024
++#define MASU_MAX 2048
 +#define MASU_SAVE_MAX 256 /* GwSystem.masuCapsule[] in save data */

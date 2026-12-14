@@ -40,7 +40,9 @@ int mp6_test_capsule_sweep_pick(int playerNo, int turnNo)
     for (int capsule = 0; capsule < MP6_CAPSULE_COUNT; ++capsule) {
         /* listFlag: the capsule appears in the shop and capsule machines,
          * i.e. a player can hold it. */
-        if (mbCapListExcludeCheck((s16)capsule)) {
+        /* 48 (CAPSULE_YAMERU) is the shop's "quit" entry, not an orb: a CPU handed it
+         * stalls on its message forever. */
+        if (capsule != 48 && mbCapListExcludeCheck((s16)capsule)) {
             listed[count++] = capsule;
         }
     }

@@ -61,6 +61,7 @@ typedef struct {
     int freelookPadTile;               /* freelook_pad: the blocks repeat every this many blocks */
     int freelookNear;                  /* freelook_pattern: no padding blocks this many blocks from the board */
     char freelookPattern[65];          /* freelook_pattern: tile x tile block models, '.' none, "" any */
+    int twoWay;                        /* two_way: links go both ways; players never turn back */
     int roomTemplateFirst;             /* room_templates: model number of template 0; -1 = no templates */
     int roomTemplateNum;               /* room_templates: how many template models */
     int roomCellsSet;                  /* room_cells given for every light_grid room */

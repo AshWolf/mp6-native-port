@@ -46,6 +46,21 @@
 @@ -1466 +1465 @@
 -            mbev_CapEffDustHeavyAdd(work->explodeObj, actorPos);
 +            mbev_CapEffDustHeavyAdd(work->explodeObj, &actorPos);
+@@ -2206,2 +2205,2 @@
+-    s8 *capsuleMasuList;
+-    s8 *trapMasuList;
++    s16 *capsuleMasuList; /* STARLIT: was s8 (space ids pass 127) */
++    s16 *trapMasuList; /* STARLIT: was s8 */
+@@ -2343,2 +2342,2 @@
+-    capsuleMasuList = mbev_CapMalloc(&work->objWork, 256);
+-    memset(capsuleMasuList, 0, 256);
++    capsuleMasuList = mbev_CapMalloc(&work->objWork, sizeof(s16) * MASU_MAX); /* STARLIT: was 256 bytes */
++    memset(capsuleMasuList, 0, sizeof(s16) * MASU_MAX);
+@@ -2365,2 +2364,2 @@
+-    trapMasuList = mbev_CapMalloc(&work->objWork, 256);
+-    memset(trapMasuList, 0, 256);
++    trapMasuList = mbev_CapMalloc(&work->objWork, sizeof(s16) * MASU_MAX);
++    memset(trapMasuList, 0, sizeof(s16) * MASU_MAX);
 @@ -2756 +2755 @@
 -    mbev_CapEffDustHeavyAdd(work->explodeObj, playerPos);
 +    mbev_CapEffDustHeavyAdd(work->explodeObj, &playerPos);

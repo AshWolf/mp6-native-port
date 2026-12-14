@@ -44,6 +44,8 @@
  *   freelook_pattern = 2 01.. ...2 .3.. ....  ; which padding block goes where in that pattern, one
  *                                       ; row per word ('.' none: just darkness); none within the
  *                                       ; first number of blocks of the board
+ *   two_way = 1                         ; paths have no arrows: spaces link both ways and a player
+ *                                       ; never turns back the way they came (dead ends need a loop)
  *   room_templates = 2 31               ; room lighting with templates: models 2..32 are rooms built at the
  *                                       ; origin; the board draws them itself, one per light_grid room, lit
  *                                       ; on its own (dark rooms are not drawn)
@@ -331,6 +333,8 @@ static void IniRead(MODBOARDINFO *info)
                 p++;
             }
             info->freelookPattern[n] = '\0';
+        } else if (strcmp(key, "two_way") == 0) {
+            info->twoWay = atoi(value) != 0;
         } else if (strcmp(key, "room_templates") == 0) {
             int first, num;
             if (sscanf(value, "%d %d", &first, &num) == 2 && first >= 0 && num > 0) {

@@ -131,11 +131,15 @@ static u8 darkModelHid[HU3D_MODEL_MAX];
 /* Per-room state that outlives the board overlay: minigames reload it, and modw30_reset leaves this
  * alone. Cleared when a party starts or the board changes. Not in the save file (the board's saved
  * bytes, GwSystem.boardWork, are 28). */
+#define TRAIL_MAX 16 /* two_way: spaces remembered behind each player (orb range behind is 5 shown) */
 typedef struct {
     int board;                   /* boardIndex it belongs to, -1 = none yet */
     u8 seen[LIGHT_ROOM_MAX / 8]; /* rooms a player has been in, one bit each */
     u8 tmpl[LIGHT_ROOM_MAX];     /* room_templates boards: each room's template */
     u8 rot[LIGHT_ROOM_MAX];      /* and its quarter turns, anticlockwise from above */
+    s16 trail[GW_PLAYER_MAX][TRAIL_MAX]; /* two_way: spaces each player walked, most recent first
+                                          * ([0] = the one they came from), 0 = none */
+    s16 last[GW_PLAYER_MAX];     /* two_way: where that player was last seen */
 } ROOMSTORE;
 static ROOMSTORE roomStore = { -1 };
 /* Room templates (settings "room_templates" + "room_cells"): every room is a template model built at
@@ -149,6 +153,8 @@ typedef struct {
     u8 litColor[3];
 } TMPLMAT;
 static BOOL roomTmplF;
+static BOOL twoWayF;       /* settings "two_way": see TwoWaySetup */
+static OMOBJ *twoWayObj;
 static TMPLMAT tmplMat[TMPL_MAT_MAX];
 static int tmplMatTotal;
 static s16 tmplMatFirst[CUSTOM_MODEL_MAX];
@@ -167,6 +173,8 @@ void modw30_reset(void)
     memset(darkModelHid, 0, sizeof(darkModelHid));
     roomTmplF = FALSE;
     tmplMatTotal = 0;
+    twoWayF = FALSE;
+    twoWayObj = NULL;
     ghostNum = 0;
     memset(ghostTwin, 0, sizeof(ghostTwin));
     cameraLookAtOrig = NULL;
@@ -1116,6 +1124,277 @@ static void EdgeCopySetup(BOOL onF)
 }
 
 /* mbev_MasuMoveStartSet: runs before each step, with the space being walked to. */
+/* ---- Two-way paths (settings "two_way") ----
+ * Spaces link both ways in the space file, and a player never turns back. MP6's movement and
+ * searches (CPU orb targets, Star routes, orb range) expect links that only lead forward, and
+ * several searches loop forever on two-way links. So the board points every link away from the
+ * turn player: a breadth-first search from the player's space, and each space links only to spaces
+ * one step further on. That has no cycles, the player's own space offers exactly the no-U-turn
+ * choices, and searches from it see shortest routes. All this board's cycles are even (room to
+ * room is 5 steps), so no link joins two spaces at the same distance and none is lost.
+ *
+ * "Behind" is the player's own trail (user's call): before they move, the spaces they last walked
+ * are left out of the search and each links to the next one towards the player, the last to the
+ * player's space, like the way in on an MP6 board. MP6's orb range behind (it walks links
+ * backwards) then follows the trail. Once the player sets off (walkF) only the step back is left
+ * out, so loops (a dead end's turnaround) can come back through trail spaces.
+ * Redone as each step starts (mbev_Branch picks at once on arrival) and when the turn passes. */
+static s16 adjNum[MASU_MAX + 1];
+static u16 adjTbl[MASU_MAX + 1][MASU_LINK_MAX];
+static int dagDist[MASU_MAX + 1];
+static u8 dagOut[MASU_MAX + 1];      /* behind the player: not in the forward search */
+static s16 dagQueue[MASU_MAX + 1];
+static s16 dagRoot;
+static s16 dagKey[TRAIL_MAX];        /* the trail the links were last pointed with */
+static BOOL dagWalkF;
+static BOOL dagValidF;
+static BOOL twoWayWalkF;             /* the turn player has set off */
+static int twoWayTurnPlayer = -1;
+static s8 orbSeen[MASU_MAX + 1];       /* test log: orbs already reported */
+
+static BOOL AdjIs(s16 a, s16 b)
+{
+    int k;
+
+    if (a <= 0 || a > MASU_MAX) {
+        return FALSE;
+    }
+    for (k = 0; k < adjNum[a]; k++) {
+        if (adjTbl[a][k] == (u16)b) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* Breadth-first from seed (skipping the step seed -> skip and spaces behind), distances from base. */
+static void DagSearch(s16 seed, s16 skip, int base)
+{
+    int head = 0, tail = 0, k;
+
+    dagDist[seed] = base;
+    dagQueue[tail++] = seed;
+    while (head < tail) {
+        s16 id = dagQueue[head++];
+
+        for (k = 0; k < adjNum[id]; k++) {
+            s16 n = (s16)adjTbl[id][k];
+
+            if ((id == seed && n == skip) || n <= 0 || n > MASU_MAX || dagOut[n]) {
+                continue;
+            }
+            if (dagDist[n] < 0) {
+                dagDist[n] = dagDist[id] + 1;
+                dagQueue[tail++] = n;
+            }
+        }
+    }
+}
+
+/* The part of a trail that counts as behind root: consecutive, no repeats, and none of it (past
+ * the first) next to root, which would be a way forward too (a loop back). */
+static int TrailBehind(s16 root, const s16 *trail, s16 *chain)
+{
+    int i, k, n = 0;
+
+    for (i = 0; i < TRAIL_MAX; i++) {
+        s16 t = trail[i];
+
+        if (t <= 0 || t == root || !AdjIs(n == 0 ? root : chain[n - 1], t) || (n > 0 && AdjIs(root, t))) {
+            break;
+        }
+        for (k = 0; k < n && chain[k] != t; k++) {
+        }
+        if (k < n) {
+            break;
+        }
+        chain[n++] = t;
+    }
+    return n;
+}
+
+/* Points every link away from root; walkF: only the step back to trail[0] is left out, else the
+ * trail behind root links towards it. */
+static void TwoWayOrient(s16 root, const s16 *trail, BOOL walkF)
+{
+    int num = mbMasuRawNumGet();
+    s16 chain[TRAIL_MAX];
+    int chainNum = 0;
+    int id, k, base = 0;
+    s16 from = trail[0];
+
+    if (root <= 0 || root > num || num > MASU_MAX || adjNum[root] <= 0) {
+        return;
+    }
+    if (dagValidF && root == dagRoot && walkF == dagWalkF && memcmp(trail, dagKey, sizeof(dagKey)) == 0) {
+        return;
+    }
+    memset(dagOut, 0, num + 1);
+    for (id = 0; id <= num; id++) {
+        dagDist[id] = -1;
+    }
+    if (!walkF) {
+        chainNum = TrailBehind(root, trail, chain);
+        for (k = 0; k < chainNum; k++) {
+            dagOut[chain[k]] = TRUE;
+        }
+    }
+    DagSearch(root, from, 0);
+    if (walkF && from > 0 && from <= num && dagDist[from] < 0) {
+        DagSearch(from, root, base += 100000);
+    }
+    for (id = 1; id <= num; id++) {
+        if (adjNum[id] > 0 && dagDist[id] < 0 && !dagOut[id]) {
+            DagSearch(id, 0, base += 100000);
+        }
+    }
+    for (id = 1; id <= num; id++) {
+        MASU *masuP;
+        int n = 0;
+
+        if (adjNum[id] <= 0 || dagOut[id]) {
+            continue;
+        }
+        masuP = mbMasuGet(id);
+        for (k = 0; k < adjNum[id]; k++) {
+            s16 l = (s16)adjTbl[id][k];
+
+            if (!dagOut[l] && dagDist[l] == dagDist[id] + 1 && !(id == root && l == from)) {
+                masuP->linkTbl[n++] = (u16)l;
+            }
+        }
+        masuP->linkNum = (u16)n;
+    }
+    for (k = 0; k < chainNum; k++) { /* the trail leads in to the player */
+        MASU *masuP = mbMasuGet(chain[k]);
+
+        masuP->linkTbl[0] = (u16)(k == 0 ? root : chain[k - 1]);
+        masuP->linkNum = 1;
+    }
+    if (!walkF) {
+        /* check: MP6's backward walk (orb range behind) follows the trail */
+        s16 parents[MASU_LINK_MAX * 4];
+        s16 at = root;
+        int match = 0;
+
+        while (match < chainNum && mbMasuLinkParentGet(at, parents) == 1 && parents[0] == chain[match]) {
+            at = parents[0];
+            match++;
+        }
+        OSReport("[CUSTOM] two-way: space %d, %d trail spaces behind, backward walk follows %d\n", root,
+            chainNum, match);
+    }
+    dagRoot = root;
+    memcpy(dagKey, trail, sizeof(dagKey));
+    dagWalkF = walkF;
+    dagValidF = TRUE;
+}
+
+/* Remembers a step to id: from goes on the front of the trail, which never holds id itself. */
+static void TrailPush(int p, s16 from, s16 id)
+{
+    s16 *trail = roomStore.trail[p];
+    int k;
+
+    memmove(&trail[1], &trail[0], sizeof(s16) * (TRAIL_MAX - 1));
+    trail[0] = from;
+    for (k = 0; k < TRAIL_MAX; k++) {
+        if (trail[k] == id) {
+            memset(&trail[k], 0, sizeof(s16) * (TRAIL_MAX - k));
+            break;
+        }
+    }
+    roomStore.last[p] = id;
+}
+
+/* A step from the player's space to id. */
+static void TwoWayStep(int playerNo, s16 id)
+{
+    TrailPush(playerNo, GwPlayer[playerNo].masuId, id);
+    if (playerNo == GwSystem.turnPlayerNo) {
+        twoWayWalkF = TRUE;
+    }
+    TwoWayOrient(id, roomStore.trail[playerNo], TRUE);
+}
+
+static void TwoWayExec(OMOBJ *obj)
+{
+    int p;
+
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        s16 cur = GwPlayer[p].masuId;
+
+        /* mid-step the player is still on trail[0]; anything else new was a jump (warp, event)
+         * unless it is next door */
+        if (cur != roomStore.last[p] && cur != roomStore.trail[p][0]) {
+            if (AdjIs(roomStore.last[p], cur)) {
+                TrailPush(p, roomStore.last[p], cur);
+            } else {
+                memset(roomStore.trail[p], 0, sizeof(roomStore.trail[p]));
+                roomStore.last[p] = cur;
+            }
+        }
+    }
+    p = GwSystem.turnPlayerNo;
+    { /* test log: a newly placed orb, and whether it is on the placer's trail */
+        int id, num = mbMasuRawNumGet(), k;
+
+        for (id = 1; id <= num && id <= MASU_MAX; id++) {
+            BOOL orbF = mbMasuCapsuleGet((s16)id) != -1;
+
+            if (orbF && !orbSeen[id] && p >= 0 && p < GW_PLAYER_MAX) {
+                for (k = 0; k < TRAIL_MAX && roomStore.trail[p][k] != id; k++) {
+                }
+                OSReport("[CUSTOM] two-way: orb %d on space %d by player %d: %s (player on %d)\n",
+                    mbMasuCapsuleGet((s16)id), id, p, k < TRAIL_MAX ? "behind" : "not behind",
+                    GwPlayer[p].masuId);
+            }
+            orbSeen[id] = orbF;
+        }
+    }
+    if (p != twoWayTurnPlayer) {
+        twoWayTurnPlayer = p;
+        twoWayWalkF = FALSE; /* a new turn: not set off yet */
+    }
+    if (p >= 0 && p < GW_PLAYER_MAX && GwPlayer[p].masuId == roomStore.last[p]) {
+        TwoWayOrient(GwPlayer[p].masuId, roomStore.trail[p], twoWayWalkF);
+    }
+}
+
+static void TwoWaySetup(void)
+{
+    int num = mbMasuRawNumGet();
+    int id, k, pairs = 0;
+
+    twoWayF = boardInfo->twoWay;
+    twoWayObj = NULL;
+    if (!twoWayF) {
+        return;
+    }
+    for (id = 1; id <= num && id <= MASU_MAX; id++) {
+        MASU *masuP = mbMasuGet(id);
+
+        adjNum[id] = (s16)masuP->linkNum;
+        for (k = 0; k < masuP->linkNum && k < MASU_LINK_MAX; k++) {
+            adjTbl[id][k] = masuP->linkTbl[k];
+        }
+    }
+    for (id = 1; id <= num && id <= MASU_MAX; id++) {
+        for (k = 0; k < adjNum[id]; k++) {
+            pairs += AdjIs((s16)adjTbl[id][k], (s16)id);
+        }
+    }
+    dagValidF = FALSE;
+    twoWayWalkF = FALSE;
+    twoWayTurnPlayer = -1;
+    memset(orbSeen, 0, sizeof(orbSeen));
+    for (k = 1; k <= num && k <= MASU_MAX; k++) {
+        orbSeen[k] = mbMasuCapsuleGet((s16)k) != -1;
+    }
+    twoWayObj = omAddObjEx(mbObjMan, 0x100, 0, 0, -1, TwoWayExec);
+    OSReport("[CUSTOM] two-way paths: %d spaces, %d two-way links\n", num, pairs / 2);
+}
+
 static int WrapMoveStart(int playerNo, s16 id)
 {
     HuVecF from;
@@ -1131,6 +1410,18 @@ static int WrapMoveStart(int playerNo, s16 id)
         wrapStepDest[playerNo].y = to.y;
         wrapStepDest[playerNo].z = to.z - shift.z;
         mbPlayerMoveHookSet(playerNo, WrapStep);
+    }
+    return 0;
+}
+
+/* Every step: two-way links, then the wrap. */
+static int MoveStart(int playerNo, s16 id)
+{
+    if (twoWayF) {
+        TwoWayStep(playerNo, id);
+    }
+    if (wrapX > 0.0f || wrapZ > 0.0f) {
+        return WrapMoveStart(playerNo, id);
     }
     return 0;
 }
@@ -1470,8 +1761,9 @@ static void CustomCreate(void)
     }
     StarMasuActivate();
     mbStarMoveHookSet(StarMove);
-    if (wrapX > 0.0f || wrapZ > 0.0f) {
-        mbev_MasuMoveStartSet(WrapMoveStart);
+    TwoWaySetup();
+    if (wrapX > 0.0f || wrapZ > 0.0f || twoWayF) {
+        mbev_MasuMoveStartSet(MoveStart);
     }
     if (wrapX > 0.0f || wrapZ > 0.0f || roomTmplF) {
         EdgeCopySetup(TRUE);
