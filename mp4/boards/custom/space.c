@@ -125,7 +125,6 @@ static BOOL nightF;
 static s16 starMasu;     /* the Star's (or Ztar's) space */
 static s16 roadMdl = -1; /* mbObj ids */
 static s16 stationMdl = -1;
-static OMOBJ *execObj;
 static float stationC[2]; /* station centre, game x z */
 static char mesBuf[4][256];
 static int mesNo;
@@ -585,6 +584,18 @@ static void RoadDaySetup(void)
 static void SpaceTurnStart(void)
 {
     int p;
+
+    if (!coinsDoneF) { /* test lever: after the opening, which hands out the starting coins */
+        const char *v = getenv("SPACE_TEST_COINS");
+
+        coinsDoneF = TRUE;
+        if (v != NULL) {
+            for (p = 0; p < GW_PLAYER_MAX; p++) {
+                mbPlayerCoinSet(p, atoi(v));
+            }
+            OSReport("[SPACE] test: every player has %d coins\n", atoi(v));
+        }
+    }
 
     for (p = 0; p < GW_PLAYER_MAX; p++) {
         int fee;
@@ -1182,24 +1193,6 @@ static int SpaceMoveEnd(int playerNo, s16 id)
     return 0;
 }
 
-/* ---- Every frame ---- */
-
-static void SpaceExec(OMOBJ *obj)
-{
-    if (!coinsDoneF && GwSystem.turnNo == 1 && GwSystem.turnPlayerNo >= 0) {
-        const char *v = getenv("SPACE_TEST_COINS");
-        int p;
-
-        coinsDoneF = TRUE;
-        if (v != NULL) {
-            for (p = 0; p < GW_PLAYER_MAX; p++) {
-                mbPlayerCoinSet(p, atoi(v));
-            }
-            OSReport("[SPACE] test: every player has %d coins\n", atoi(v));
-        }
-    }
-}
-
 /* ---- Setup ---- */
 
 static void TestWeatherApply(void)
@@ -1256,7 +1249,6 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
 
     ctx = *c;
     activeF = FALSE;
-    execObj = NULL;
     roadMdl = stationMdl = -1;
     save = (SPACESAVE *)c->save;
     if (c->newF) {
@@ -1298,7 +1290,6 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     mbev_MasuHatenaSet(SpaceHatena);
     mbev_MasuMoveEndSet(SpaceMoveEnd);
     mbev_TurnStartSet(SpaceTurnStart);
-    execObj = omAddObjEx(mbObjMan, 0x100, 0, 0, -1, SpaceExec);
     OSReport("[SPACE] script on: %s, station %s, centre (%.0f, %.0f)\n", nightF ? "night" : "day",
         save->turned ? "turned" : "as built", stationC[0], stationC[1]);
     return TRUE;
@@ -1310,5 +1301,4 @@ void SpaceScriptKill(void)
         mbStarMasuFuncSet(NULL);
     }
     activeF = FALSE;
-    execObj = NULL;
 }
