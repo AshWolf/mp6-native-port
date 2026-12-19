@@ -122,7 +122,6 @@ static SPACESAVE *save;
 static BOARDSCRIPTCTX ctx;
 static BOOL activeF;
 static BOOL nightF;
-static s16 starMasu;     /* the Star's (or Ztar's) space */
 static s16 roadMdl = -1; /* mbObj ids */
 static s16 stationMdl = -1;
 static float stationC[2]; /* station centre, game x z */
@@ -490,12 +489,26 @@ static void PlayerPlace(int p, s16 id)
     mbPlayerPosSetV(p, &pos);
 }
 
+extern void mbev_StarMasu(int playerNo);
+static s16 starMasu; /* the Star's (or Ztar's) space */
+
+/* A player an event put on the Star's (or Ztar's) space is offered it, as if they had walked past:
+ * otherwise they would walk off it next turn without the offer. */
+static void StarLandCheck(int p, s16 id)
+{
+    if (id == starMasu && mbMasuTypeGet(id) == 7) {
+        OSReport("[SPACE] player %d was put on the %s space: offered it\n", p, nightF ? "Ztar" : "Star");
+        mbev_StarMasu(p);
+    }
+}
+
 /* An event moves the player along the board to id (a straight slide), and they stay there. */
 static void PlayerSlide(int p, s16 id, int time)
 {
     mbPlayerMasuMoveSpeed(p, id, (s16)time, TRUE);
     PlayerPlace(p, id);
     mbPlayerMotIdleSet(p);
+    StarLandCheck(p, id);
 }
 
 static void FaceCamera(int p)
@@ -665,6 +678,7 @@ static void RoadHappening(int playerNo, s16 masuId)
         }
         PlayerPlace(playerNo, id);
         mbPlayerMotIdleSet(playerNo);
+        StarLandCheck(playerNo, id);
         OSReport("[SPACE] road boost: player %d %s -> %s\n", playerNo, Name(masuId), Name(id));
         break;
     }
@@ -1168,6 +1182,7 @@ static void ShuttleOffer(int p, int area)
     PlayerPlace(p, sd.stop[dest]);
     mbCameraPlayerViewSetFast(p, MB_CAMERA_VIEW_WALK);
     mbWipeFadeIn();
+    StarLandCheck(p, sd.stop[dest]);
     OSReport("[SPACE] shuttle: player %d rides from the %s to the %s\n", p, areaName[area], areaName[dest]);
     mp6_event_post("space.shuttle", dest, "ride");
     mbMoveNumDispSet(p, TRUE);
