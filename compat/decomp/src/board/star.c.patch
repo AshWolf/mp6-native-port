@@ -37,3 +37,27 @@
 +        /* Native: as above, use the supplied vector, not host pointer bytes.
 +         * The previous port already used this input for positioned awards. */
 +        objNo = ZtarPlayerCreate(playerNo, pos);
+@@ -2591,0 +2606,22 @@
++
++/* STARLIT: a board that moves a space (Aurora Lane Galaxy's turning station) keeps the Star or Ztar
++ * over it: their objects follow the space's position across the board (height unchanged). */
++void mbStarMasuObjFollow(int masuId)
++{
++    HuVecF pos;
++    int objNo;
++
++    mbMasuPosGet(masuId, &pos);
++    if ((objNo = StarMasuNoGet(masuId)) >= 0) {
++        STARWORK *work = starOMObj[objNo]->data;
++
++        work->pos.x = pos.x;
++        work->pos.z = pos.z;
++    }
++    if ((objNo = ZtarMasuNoGet(masuId)) >= 0) {
++        STARWORK *work = ztarOMObj[objNo]->data;
++
++        work->pos.x = pos.x;
++        work->pos.z = pos.z;
++    }
++}
+\ No newline at end of file

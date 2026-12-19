@@ -4,12 +4,18 @@
  * (station, ring lanes, Bowser's airship, moons) sit round a centre that is a sun by day and a black
  * hole by night. This file adds the board's own rules to the generic custom board:
  *
- *   - Rainbow Road is night only (row 2): by day the exits' links onto it are cut and its spaces
+ *   - Rainbow Road is night only (row 2) and two-way: a player gets on at either end of a crossing
+ *     and walks it either way, never turning back on it. By day its links are cut and its spaces
  *     hidden. Anyone still on it at dawn is fished out by Lakitu: 10 coins (or all they have), and
- *     back to the exit they got on at. The day/night models are the generic day_models /
+ *     back to the end they got on at. The day/night models are the generic day_models /
  *     night_models settings (row 1).
+ *   - The station (layout v2: an outer ring and a hub ring, joined by ramps) turns as one piece on
+ *     its tornado: its spaces, orbs, shop, Star and riders go round with it, and only the roads and
+ *     the shuttle meet it at other spaces (half way round the outer ring).
+ *   - CPUs at junctions head for the Star, else (by day) the shuttle when the Star is elsewhere,
+ *     else a shop.
  *   - The Star moves to another area when bought; at night the Star spot sells the Ztar instead
- *     (10 coins, then the buyer curses a planet) and the spot stays put (rows 3, 6).
+ *     (the sidecar's price, 5, then the buyer curses a planet) and the spot stays put (rows 3, 6).
  *   - The shuttle: passing an area's stop by day offers a 10-coin ride to another area (row 7).
  *   - Weather on Happening spaces, by area (row 4). A Happening only affects the player who landed
  *     on it: lightning (-5 coins, or golden +5), sandstorm (blown 3 spaces toward the airship's
@@ -33,6 +39,7 @@
  *   SPACE_TEST_COINS=n       every player starts with n coins
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
+ *   SPACE_TEST_SHUTTLE_SPARE=n  CPUs ride the shuttle with the fare + n coins (default COM_SHUTTLE_SPARE)
  * (MP6_MOD_TEST_NIGHT=1, in board.c, starts a party at night.) */
 #include "dolphin.h"
 #include "game/board/audio.h"
@@ -67,6 +74,11 @@ extern int mbCapMasuNextGet(int playerNo);
 extern void mbWipeFadeOut(void);
 extern void mbWipeFadeIn(void);
 extern void mbev_TurnStartSet(void (*hook)(void));
+extern void mbBranchComStarHookSet(int (*hook)(int playerNo, int linkNum, s16 *linkTbl, BOOL debugF));
+extern int mbMasuFind_TypeStepGet2(s16 id, s16 type, BOOL hookF, BOOL dispF);
+extern int mbPlayerCapsuleMaxGet(void);
+extern void mbStarMasuObjFollow(int masuId); /* star.c patch */
+extern void mbev_ShopPosRefresh(void);       /* shopevent.c patch */
 
 #define AREA_NUM 4
 #define AREA_S 0
@@ -75,33 +87,49 @@ extern void mbev_TurnStartSet(void (*hook)(void));
 #define AREA_M 3
 #define AREA_SPACE_MAX 32
 #define ROAD_MAX 32
+#define CROSS_MAX 8      /* Rainbow Road crossings */
+#define CROSS_LEN_MAX 8  /* road spaces on one crossing */
+#define RING_MAX 16
+#define STATION_MAX 40   /* both rings and what hangs off them (shop stands) */
 #define SPOT_MAX 16
-#define LINK_MAX 8
+#define SHOP_MAX 4
+#define SPACE_CAP 512    /* spaces whose own links are kept (the road's ends are rebuilt from them) */
 #define MASU_MATTR_HIDE 0x40000000      /* same bit board.c uses for dark rooms */
 #define MASU_MATTR_PIN_DK 0x08000000    /* masu.c patch: type 6 always DK */
 #define MASU_MATTR_PIN_KOOPA 0x10000000 /* masu.c patch: type 6 always Bowser */
+#define MASU_FLAG_SHOP_STAND 0x0020     /* MP6's shop path link (shopevent.c SHOP_MASU_ATTR_PATH_LINK) */
 #define SIDECAR_MAX 16384
 #define LAKITU_FEE 10
+#define COM_SHUTTLE_SPARE 0 /* CPUs ride when the Star is elsewhere and they have the fare + this */
+#define COM_SHOP_COINS 10   /* CPUs head for a shop at a junction with this many coins and room */
 
 static const char areaKey[AREA_NUM] = { 'S', 'R', 'A', 'M' };
 static const char *const areaName[AREA_NUM] = { "Station", "Rings", "Airship", "Moons" };
+
+/* A Rainbow Road crossing: its road spaces in order from end[0] to end[1] (area spaces). */
+typedef struct {
+    s16 end[2];
+    s16 sp[CROSS_LEN_MAX];
+    int num;
+} CROSSING;
 
 /* What the sidecar says, as MP6 space ids (1-based). */
 typedef struct {
     s16 area[AREA_NUM][AREA_SPACE_MAX];
     int areaNum[AREA_NUM];
-    s16 nightLink[LINK_MAX][2]; /* exit, first road space */
-    int nightLinkNum;
+    CROSSING cross[CROSS_MAX];
+    int crossNum;
     s16 road[ROAD_MAX];
     int roadNum;
-    s8 roadSeg[ROAD_MAX];       /* which crossing (nightLink) each road space is on */
-    s16 arrival[LINK_MAX];      /* where each crossing comes off the road */
+    s8 roadCross[ROAD_MAX];      /* which crossing each road space is on */
     s16 spot[SPOT_MAX];
     int spotNum;
-    s16 stop[AREA_NUM];
-    s16 station[AREA_SPACE_MAX];
-    int stationNum;
-    int shift;
+    s16 stop[AREA_NUM];          /* as built; StopGet gives the station's after a turn */
+    s16 outer[RING_MAX], inner[RING_MAX];
+    int outerNum, innerNum;
+    int shiftOuter, shiftInner;  /* a half turn moves each ring this many spaces round */
+    s16 shop[SHOP_MAX];
+    int shopNum;
     s16 tail;
     s16 pinned[4][2];            /* space, 1 DK / 2 Bowser */
     int pinnedNum;
@@ -113,7 +141,8 @@ typedef struct {
 typedef struct {
     u8 spot;    /* the Star's spot (index into spot[]), 0xFF none yet */
     u8 turned;  /* the station has turned an odd number of times */
-    u8 pad[6];
+    u8 roadEntry[GW_PLAYER_MAX]; /* on Rainbow Road: 1 + crossing * 2 + the end they got on at; 0 off it */
+    u8 pad[2];
 } SPACESAVE;
 typedef char SpaceSaveSizeCheck[sizeof(SPACESAVE) <= BOARD_SCRIPT_SAVE_SIZE ? 1 : -1];
 
@@ -125,6 +154,13 @@ static BOOL nightF;
 static s16 roadMdl = -1; /* mbObj ids */
 static s16 stationMdl = -1;
 static float stationC[2]; /* station centre, game x z */
+static s16 stationId[STATION_MAX]; /* everything that turns with the station */
+static HuVecF stationPos[STATION_MAX]; /* their positions as built */
+static int stationIdNum;
+static u8 baseLinkNum[SPACE_CAP];   /* area spaces' own links (no road links), as built */
+static u16 baseLink[SPACE_CAP][MASU_LINK_MAX];
+static s8 crossDir[CROSS_MAX];      /* night: each crossing leads away from end[crossDir] */
+static s8 roadExit[GW_PLAYER_MAX];  /* the crossing a player just stepped off (no turning back), -1 */
 static char mesBuf[4][256];
 static int mesNo;
 static BOOL dumpedF;
@@ -181,20 +217,36 @@ static const char *JsonSkipWs(const char *p, const char *end)
     return p;
 }
 
-/* The value of "key" between p and end: [*vb, *ve). Objects and arrays span their brackets. */
+/* The value of "key" between p and end: [*vb, *ve). Objects and arrays span their brackets. Only
+ * keys of the object p starts at count (p at its '{'), not keys of objects inside it. */
 static BOOL JsonGet(const char *p, const char *end, const char *key, const char **vb, const char **ve)
 {
     size_t klen = strlen(key);
+    int level = 0;
 
-    for (; p + klen + 2 <= end; p++) {
+    for (; p < end; p++) {
         const char *q;
         int depth = 0;
 
-        if (p[0] != '"' || memcmp(p + 1, key, klen) != 0 || p[klen + 1] != '"') {
+        if (*p == '{' || *p == '[') {
+            level++;
+            continue;
+        }
+        if (*p == '}' || *p == ']') {
+            level--;
+            continue;
+        }
+        if (*p != '"') {
+            continue;
+        }
+        if (level != 1 || p + klen + 2 > end || memcmp(p + 1, key, klen) != 0 || p[klen + 1] != '"') {
+            for (p++; p < end && *p != '"'; p++) { /* past the string */
+            }
             continue;
         }
         q = JsonSkipWs(p + klen + 2, end);
         if (q >= end || *q != ':') {
+            p += klen + 1;
             continue;
         }
         q = JsonSkipWs(q + 1, end);
@@ -280,28 +332,43 @@ static int JsonIndexWords(const char *vb, const char *ve, s16 (*out)[2], int max
     return n;
 }
 
-static BOOL OnRoad(s16 id);
-
-/* Each crossing's road spaces, and where it comes off the road (from the space file's links). */
-static void RoadSegmentsFind(void)
+/* "roads": [{"ends": [a, b], "spaces": [...]}, ...] */
+static void CrossingsRead(const char *vb, const char *ve)
 {
-    int k, i, guard;
+    const char *p = vb + 1;
+    int i;
 
-    for (i = 0; i < sd.roadNum; i++) {
-        sd.roadSeg[i] = -1;
-    }
-    for (k = 0; k < sd.nightLinkNum; k++) {
-        s16 id = sd.nightLink[k][1];
+    while (p < ve && sd.crossNum < CROSS_MAX) {
+        const char *ob = p, *oe;
+        int depth = 0;
+        CROSSING *c = &sd.cross[sd.crossNum];
 
-        for (guard = 0; guard < ROAD_MAX && OnRoad(id); guard++) {
-            for (i = 0; i < sd.roadNum; i++) {
-                if (sd.road[i] == id) {
-                    sd.roadSeg[i] = (s8)k;
-                }
-            }
-            id = mbMasuGet(id)->linkNum > 0 ? (s16)mbMasuGet(id)->linkTbl[0] : 0;
+        while (ob < ve && *ob != '{') {
+            ob++;
         }
-        sd.arrival[k] = id;
+        if (ob >= ve) {
+            break;
+        }
+        for (oe = ob; oe < ve; oe++) {
+            if (*oe == '{' || *oe == '[') {
+                depth++;
+            } else if ((*oe == '}' || *oe == ']') && --depth == 0) {
+                oe++;
+                break;
+            }
+        }
+        if (JsonIdsKey(ob, oe, "ends", c->end, 2) == 2) {
+            c->num = JsonIdsKey(ob, oe, "spaces", c->sp, CROSS_LEN_MAX);
+            if (c->num > 0) {
+                for (i = 0; i < c->num && sd.roadNum < ROAD_MAX; i++) {
+                    sd.road[sd.roadNum] = c->sp[i];
+                    sd.roadCross[sd.roadNum] = (s8)sd.crossNum;
+                    sd.roadNum++;
+                }
+                sd.crossNum++;
+            }
+        }
+        p = oe;
     }
 }
 
@@ -311,8 +378,7 @@ static BOOL SidecarRead(void)
     char path[48];
     const char *end, *vb, *ve;
     char key[2] = { 0, 0 };
-    s16 tmp[LINK_MAX * 2];
-    int len, a, i, n;
+    int len, a;
 
     memset(&sd, 0, sizeof(sd));
     sprintf(path, "data/%s.layout.json", ctx.info->id);
@@ -335,18 +401,20 @@ static BOOL SidecarRead(void)
             JsonIdsKey(vb, ve, key, &sd.stop[a], 1);
         }
     }
-    n = JsonIdsKey(text, end, "night_links", tmp, LINK_MAX * 2);
-    for (i = 0; i + 1 < n; i += 2) {
-        sd.nightLink[sd.nightLinkNum][0] = tmp[i];
-        sd.nightLink[sd.nightLinkNum][1] = tmp[i + 1];
-        sd.nightLinkNum++;
+    if (JsonGet(text, end, "roads", &vb, &ve)) {
+        CrossingsRead(vb, ve);
     }
-    sd.roadNum = JsonIdsKey(text, end, "road_spaces", sd.road, ROAD_MAX);
     sd.spotNum = JsonIdsKey(text, end, "star_spots", sd.spot, SPOT_MAX);
-    sd.stationNum = JsonIdsKey(text, end, "station_loop", sd.station, AREA_SPACE_MAX);
-    sd.shift = 6;
+    sd.shopNum = JsonIdsKey(text, end, "shops", sd.shop, SHOP_MAX);
+    sd.outerNum = JsonIdsKey(text, end, "station_outer", sd.outer, RING_MAX);
+    sd.innerNum = JsonIdsKey(text, end, "station_inner", sd.inner, RING_MAX);
+    sd.shiftOuter = sd.outerNum / 2;
+    sd.shiftInner = sd.innerNum / 2;
     if (JsonGet(text, end, "station_turn_shift", &vb, &ve)) {
-        sd.shift = atoi(vb);
+        const char *pb, *pe;
+
+        if (JsonGet(vb, ve, "outer", &pb, &pe)) sd.shiftOuter = atoi(pb);
+        if (JsonGet(vb, ve, "inner", &pb, &pe)) sd.shiftInner = atoi(pb);
     }
     JsonIdsKey(text, end, "airship_tail", &sd.tail, 1);
     if (JsonGet(text, end, "pinned_events", &vb, &ve)) {
@@ -381,12 +449,16 @@ static BOOL SidecarRead(void)
             }
         }
     }
-    OSReport("[SPACE] sidecar: areas %d/%d/%d/%d, %d night links, %d road spaces, %d star spots, "
-             "stops %d %d %d %d, station %d (turn %d), tail %d, %d pinned, Ztar %d, shuttle %d\n",
-        sd.areaNum[0], sd.areaNum[1], sd.areaNum[2], sd.areaNum[3], sd.nightLinkNum, sd.roadNum,
-        sd.spotNum, sd.stop[0], sd.stop[1], sd.stop[2], sd.stop[3], sd.stationNum, sd.shift, sd.tail,
-        sd.pinnedNum, sd.priceZtar, sd.priceShuttle);
-    return sd.areaNum[0] > 0 && sd.spotNum > 0;
+    OSReport("[SPACE] sidecar: areas %d/%d/%d/%d, %d crossings (%d road spaces), %d star spots, "
+             "stops %d %d %d %d, station rings %d+%d (turn %d/%d), %d shops, tail %d, %d pinned, "
+             "Ztar %d, shuttle %d\n",
+        sd.areaNum[0], sd.areaNum[1], sd.areaNum[2], sd.areaNum[3], sd.crossNum, sd.roadNum,
+        sd.spotNum, sd.stop[0], sd.stop[1], sd.stop[2], sd.stop[3], sd.outerNum, sd.innerNum,
+        sd.shiftOuter, sd.shiftInner, sd.shopNum, sd.tail, sd.pinnedNum, sd.priceZtar, sd.priceShuttle);
+    if (sd.outerNum == 0) {
+        OSReport("[SPACE] the sidecar has no station_outer (an old layout): the script needs layout v2\n");
+    }
+    return sd.areaNum[0] > 0 && sd.spotNum > 0 && sd.outerNum > 0;
 }
 
 /* ---- Lookups ---- */
@@ -438,22 +510,48 @@ static BOOL OnRoad(s16 id)
 }
 
 /* The crossing a road space is on, or -1. */
-static int RoadSegOf(s16 id)
+static int RoadCrossOf(s16 id)
 {
     int i = ListIndex(sd.road, sd.roadNum, id);
 
-    return i < 0 ? -1 : sd.roadSeg[i];
+    return i < 0 ? -1 : sd.roadCross[i];
 }
 
-/* The station space opposite id (k <-> k + shift), or 0. */
-static s16 StationPartner(s16 id)
+static BOOL OnStation(s16 id)
 {
-    int k = ListIndex(sd.station, sd.stationNum, id);
+    return InList(sd.outer, sd.outerNum, id) || InList(sd.inner, sd.innerNum, id);
+}
 
-    if (k < 0 || sd.stationNum <= 0) {
-        return 0;
+/* The station space that stands where id stood, after a half turn (k -> k + shift on its ring);
+ * id itself if it isn't on the station. */
+static s16 StationMap(s16 id)
+{
+    int k;
+
+    if ((k = ListIndex(sd.outer, sd.outerNum, id)) >= 0) {
+        return sd.outer[(k + sd.shiftOuter) % sd.outerNum];
     }
-    return sd.station[(k + sd.shift) % sd.stationNum];
+    if ((k = ListIndex(sd.inner, sd.innerNum, id)) >= 0) {
+        return sd.inner[(k + sd.shiftInner) % sd.innerNum];
+    }
+    return id;
+}
+
+/* Where something fixed to the board (a road's end, the shuttle) meets the station now. */
+static s16 StationNow(s16 id)
+{
+    return save->turned ? StationMap(id) : id;
+}
+
+static s16 StopGet(int area)
+{
+    return StationNow(sd.stop[area]);
+}
+
+/* A crossing's end e (0, 1) as it meets the board now. */
+static s16 RoadEnd(int c, int e)
+{
+    return StationNow(sd.cross[c].end[e]);
 }
 
 /* ---- Space log (build order step 1: the file's order against layout.py) ---- */
@@ -541,7 +639,155 @@ static void OrbGain(int p)
     Mp4OrbGive(p, capsuleNo);
 }
 
-/* ---- Rainbow Road (row 2): night only ---- */
+/* ---- Rainbow Road (row 2): night only, two-way ----
+ * The road links both ways in the space file, but MP6's walking and searches want links that only
+ * lead on. So each crossing leads one way at a time, away from end[crossDir], and is pointed for
+ * the player whose turn it is: away from the end they stand at, or the way they are walking on it,
+ * never back onto the crossing they just stepped off. Area spaces stay one-way. */
+
+static void BaseLinksSave(void)
+{
+    int num = mbMasuRawNumGet();
+    int id, k;
+
+    for (id = 1; id <= num && id < SPACE_CAP; id++) {
+        MASU *m = mbMasuGet(id);
+        int n = 0;
+
+        for (k = 0; k < m->linkNum && k < MASU_LINK_MAX; k++) {
+            if (!OnRoad((s16)m->linkTbl[k])) {
+                baseLink[id][n++] = m->linkTbl[k];
+            }
+        }
+        baseLinkNum[id] = (u8)n;
+    }
+}
+
+static void LinkAdd(s16 id, s16 to)
+{
+    MASU *m = mbMasuGet(id);
+
+    if (m->linkNum < MASU_LINK_MAX) {
+        m->linkTbl[m->linkNum++] = (u16)to;
+    }
+}
+
+/* Every link that touches the road, rebuilt: area spaces get their own links back, and at night
+ * each crossing leads away from end[crossDir] (ends as they meet the board now). */
+static void RoadLinksApply(void)
+{
+    int num = mbMasuRawNumGet();
+    int id, c, i;
+
+    for (id = 1; id <= num && id < SPACE_CAP; id++) {
+        MASU *m = mbMasuGet(id);
+
+        if (OnRoad((s16)id)) {
+            m->linkNum = 0;
+            continue;
+        }
+        m->linkNum = baseLinkNum[id];
+        for (i = 0; i < baseLinkNum[id]; i++) {
+            m->linkTbl[i] = baseLink[id][i];
+        }
+    }
+    if (!nightF) {
+        return;
+    }
+    for (c = 0; c < sd.crossNum; c++) {
+        CROSSING *x = &sd.cross[c];
+        s16 e0 = RoadEnd(c, 0), e1 = RoadEnd(c, 1);
+
+        if (crossDir[c] == 0) {
+            LinkAdd(e0, x->sp[0]);
+            for (i = 0; i + 1 < x->num; i++) {
+                LinkAdd(x->sp[i], x->sp[i + 1]);
+            }
+            LinkAdd(x->sp[x->num - 1], e1);
+        } else {
+            LinkAdd(e1, x->sp[x->num - 1]);
+            for (i = x->num - 1; i > 0; i--) {
+                LinkAdd(x->sp[i], x->sp[i - 1]);
+            }
+            LinkAdd(x->sp[0], e0);
+        }
+    }
+}
+
+/* The crossing and end a player got on at (crossing * 2 + end), or -1 off the road. A player put
+ * on the road by something else (an orb's swap) counts as having got on at end 0. */
+static int RoadEntryGet(int p)
+{
+    s16 cur = GwPlayer[p].masuId;
+    int c = RoadCrossOf(cur);
+    int v = save->roadEntry[p] - 1;
+
+    if (c < 0) {
+        save->roadEntry[p] = 0;
+        return -1;
+    }
+    if (v < 0 || v / 2 != c) {
+        OSReport("[SPACE] road: player %d is on %s with no way in known: counted from %s\n", p, Name(cur),
+            Name(RoadEnd(c, 0)));
+        v = c * 2;
+        save->roadEntry[p] = (u8)(v + 1);
+    }
+    return v;
+}
+
+/* Points the crossings for player p (whose turn it is) and rebuilds the links. */
+static void RoadOrient(int p)
+{
+    s16 cur;
+    int ent, c, e;
+
+    if (!nightF || p < 0 || p >= GW_PLAYER_MAX) {
+        return;
+    }
+    cur = GwPlayer[p].masuId;
+    ent = RoadEntryGet(p);
+    for (c = 0; c < sd.crossNum; c++) {
+        if (ent >= 0 && ent / 2 == c) {
+            crossDir[c] = (s8)(ent % 2);
+            continue;
+        }
+        for (e = 0; e < 2; e++) {
+            if (cur == RoadEnd(c, e)) {
+                /* at an end: on to the road from it, unless they just came off it here */
+                crossDir[c] = (s8)(roadExit[p] == c ? 1 - e : e);
+            }
+        }
+    }
+    RoadLinksApply();
+}
+
+/* mbev_MasuMoveStartSet: before each step, with the space being walked to. */
+static int SpaceMoveStart(int p, s16 id)
+{
+    s16 from;
+
+    if (!nightF || p < 0 || p >= GW_PLAYER_MAX) {
+        return 0;
+    }
+    from = GwPlayer[p].masuId;
+    if (OnRoad(id) && !OnRoad(from)) {
+        int c = RoadCrossOf(id);
+        int e = from == RoadEnd(c, 1) ? 1 : 0;
+
+        save->roadEntry[p] = (u8)(1 + c * 2 + e);
+        roadExit[p] = -1;
+        OSReport("[SPACE] road: player %d gets on at %s, toward %s\n", p, Name(from), Name(RoadEnd(c, 1 - e)));
+        mp6_event_post("space.road", p, e == 0 ? "on-forward" : "on-reverse");
+    } else if (!OnRoad(id) && OnRoad(from)) {
+        roadExit[p] = (s8)RoadCrossOf(from);
+        save->roadEntry[p] = 0;
+        OSReport("[SPACE] road: player %d gets off at %s\n", p, Name(id));
+        mp6_event_post("space.road", p, "off");
+    } else if (!OnRoad(id)) {
+        roadExit[p] = -1;
+    }
+    return 0;
+}
 
 static void RoadSpacesShow(BOOL showF)
 {
@@ -562,33 +808,26 @@ static void RoadSpacesShow(BOOL showF)
  * fee and message come at the round's start (SpaceTurnStart). */
 static void RoadDaySetup(void)
 {
-    int i, k, p;
+    int p;
 
-    for (i = 0; i < sd.nightLinkNum; i++) {
-        MASU *m = mbMasuGet(sd.nightLink[i][0]);
-        int n = 0;
-
-        for (k = 0; k < m->linkNum && k < MASU_LINK_MAX; k++) {
-            if (m->linkTbl[k] != (u16)sd.nightLink[i][1]) {
-                m->linkTbl[n++] = m->linkTbl[k];
-            }
-        }
-        m->linkNum = (u16)n;
-    }
+    RoadLinksApply(); /* by day: no road links */
     mbMasuDispMAttrSet(MASU_MATTR_HIDE);
     RoadSpacesShow(FALSE);
     for (p = 0; p < GW_PLAYER_MAX; p++) {
-        int seg = RoadSegOf(GwPlayer[p].masuId);
+        int ent = RoadEntryGet(p);
 
         lakituPending[p] = 0;
-        if (seg >= 0) {
-            OSReport("[SPACE] dawn: player %d on %s, Lakitu takes them back to %s\n", p,
-                Name(GwPlayer[p].masuId), Name(sd.nightLink[seg][0]));
-            GwPlayer[p].masuId = GwPlayer[p].masuIdNext = sd.nightLink[seg][0];
+        if (ent >= 0) {
+            s16 to = RoadEnd(ent / 2, ent % 2);
+
+            OSReport("[SPACE] dawn: player %d on %s, Lakitu takes them back to %s (where they got on)\n", p,
+                Name(GwPlayer[p].masuId), Name(to));
+            GwPlayer[p].masuId = GwPlayer[p].masuIdNext = to;
+            save->roadEntry[p] = 0;
             lakituPending[p] = 1;
         }
     }
-    OSReport("[SPACE] day: %d exits closed, Rainbow Road hidden\n", sd.nightLinkNum);
+    OSReport("[SPACE] day: %d crossings closed, Rainbow Road hidden\n", sd.crossNum);
     mp6_event_post("space.road", 0, "day");
 }
 
@@ -626,6 +865,7 @@ static void SpaceTurnStart(void)
         OSReport("[SPACE] Lakitu: player %d pays %d\n", p, fee);
         mp6_event_post("space.lakitu", p, "fee");
     }
+    RoadOrient(GwSystem.turnPlayerNo); /* night: the crossings, for whoever moves now */
 }
 
 /* Rainbow Road Happening (DESIGN.md section 3, 2026-12-18): a random Mario Kart effect for the
@@ -637,10 +877,25 @@ static void SpaceTurnStart(void)
 enum { ROAD_FX_COINS, ROAD_FX_ORB, ROAD_FX_BOOST, ROAD_FX_CHOMP, ROAD_FX_NUM };
 static const char *const roadFxName[ROAD_FX_NUM] = { "coins", "orb", "boost", "chomp" };
 
+/* One step on in the direction a player is walking crossing c, got on at end e. */
+static s16 RoadStepOn(int c, int e, s16 id)
+{
+    if (OnRoad(id)) {
+        CROSSING *x = &sd.cross[c];
+        int k;
+
+        for (k = 0; k < x->num && x->sp[k] != id; k++) {
+        }
+        k += e == 0 ? 1 : -1;
+        return (k >= 0 && k < x->num) ? x->sp[k] : RoadEnd(c, 1 - e);
+    }
+    return (id < SPACE_CAP && baseLinkNum[id] > 0) ? (s16)baseLink[id][0] : 0; /* off it: the area's way on */
+}
+
 static void RoadHappening(int playerNo, s16 masuId)
 {
     const char *v = getenv("SPACE_TEST_ROAD");
-    int seg = RoadSegOf(masuId);
+    int ent = RoadEntryGet(playerNo);
     int fx = (int)mbRandMod(ROAD_FX_NUM); /* equal odds */
     int i;
     char text[160];
@@ -667,24 +922,28 @@ static void RoadHappening(int playerNo, s16 masuId)
 
         sprintf(text, "A Mushroom!\nBoost ahead %d spaces!#", ROAD_BOOST);
         Say(text);
-        for (i = 0; i < ROAD_BOOST; i++) {
-            MASU *m = mbMasuGet(id);
+        for (i = 0; i < ROAD_BOOST && ent >= 0; i++) {
+            s16 next = RoadStepOn(ent / 2, ent % 2, id);
 
-            if (m->linkNum == 0) {
+            if (next <= 0) {
                 break;
             }
-            id = (s16)m->linkTbl[0]; /* road spaces and arrival spaces lead straight on */
+            id = next; /* the way they're walking, on into the next area */
             mbPlayerMasuMoveSpeed(playerNo, id, 12, TRUE);
         }
         PlayerPlace(playerNo, id);
         mbPlayerMotIdleSet(playerNo);
+        if (!OnRoad(id) && ent >= 0) {
+            save->roadEntry[playerNo] = 0;
+            roadExit[playerNo] = (s8)(ent / 2);
+        }
         StarLandCheck(playerNo, id);
         OSReport("[SPACE] road boost: player %d %s -> %s\n", playerNo, Name(masuId), Name(id));
         break;
     }
     case ROAD_FX_CHOMP: {
         int fee = mbPlayerCoinGet(playerNo) < ROAD_CHOMP ? mbPlayerCoinGet(playerNo) : ROAD_CHOMP;
-        s16 exitId = seg >= 0 ? sd.nightLink[seg][0] : masuId;
+        s16 exitId = ent >= 0 ? RoadEnd(ent / 2, ent % 2) : masuId; /* where they got on */
 
         sprintf(text, "A Chain Chomp rolls by and\nknocks you off the road!\nLakitu fishes you out: %d coins.#", fee);
         Say(text);
@@ -693,6 +952,8 @@ static void RoadHappening(int playerNo, s16 masuId)
         }
         mbWipeFadeOut();
         PlayerPlace(playerNo, exitId);
+        save->roadEntry[playerNo] = 0;
+        roadExit[playerNo] = -1;
         mbCameraPlayerViewSetFast(playerNo, MB_CAMERA_VIEW_WALK);
         mbWipeFadeIn();
         OSReport("[SPACE] road chomp: player %d pays %d, back to %s\n", playerNo, fee, Name(exitId));
@@ -705,21 +966,44 @@ static void RoadHappening(int playerNo, s16 masuId)
 
 /* ---- Station model pose ---- */
 
-static void StationCentreCalc(void)
+static void StationIdAdd(s16 id)
 {
-    int i;
-
-    stationC[0] = stationC[1] = 0.0f;
-    for (i = 0; i < sd.stationNum; i++) {
-        HuVecF pos;
-
-        mbMasuPosGet(sd.station[i], &pos);
-        stationC[0] += pos.x;
-        stationC[1] += pos.z;
+    if (id > 0 && stationIdNum < STATION_MAX && !InList(stationId, stationIdNum, id)) {
+        mbMasuPosGet(id, &stationPos[stationIdNum]);
+        stationId[stationIdNum++] = id;
     }
-    if (sd.stationNum > 0) {
-        stationC[0] /= sd.stationNum;
-        stationC[1] /= sd.stationNum;
+}
+
+/* Everything that turns with the station, as built: both rings, and the shop stands (Shop Path
+ * Link spaces) hanging off them. The centre is the outer ring's. */
+static void StationCollect(void)
+{
+    int i, k;
+
+    stationIdNum = 0;
+    for (i = 0; i < sd.outerNum; i++) {
+        StationIdAdd(sd.outer[i]);
+    }
+    for (i = 0; i < sd.innerNum; i++) {
+        StationIdAdd(sd.inner[i]);
+    }
+    for (i = 0; i < stationIdNum; i++) { /* grows as stands chain on */
+        MASU *m = mbMasuGet(stationId[i]);
+
+        for (k = 0; k < m->linkNum && k < MASU_LINK_MAX; k++) {
+            if (mbMasuGet((s16)m->linkTbl[k])->flag & MASU_FLAG_SHOP_STAND) {
+                StationIdAdd((s16)m->linkTbl[k]);
+            }
+        }
+    }
+    stationC[0] = stationC[1] = 0.0f;
+    for (i = 0; i < sd.outerNum; i++) {
+        stationC[0] += stationPos[i].x;
+        stationC[1] += stationPos[i].z;
+    }
+    if (sd.outerNum > 0) {
+        stationC[0] /= sd.outerNum;
+        stationC[1] /= sd.outerNum;
     }
 }
 
@@ -748,17 +1032,17 @@ static void StationPoseSet(float deg)
     mbObjPosSet(stationMdl, ox, 0.0f, oz);
 }
 
-/* Each turned board load: the station spaces' types as the file has them, swapped k <-> k+shift. */
-static void StationTypesSwap(void)
+/* The station's spaces turned deg from where they were built: the station turns as one piece, so
+ * its spaces (and their orbs, types, ramps and links) go round with it. */
+static void StationSpacesPose(float deg)
 {
-    int k;
+    int i;
 
-    for (k = 0; k < sd.shift && k + sd.shift < sd.stationNum; k++) {
-        s16 a = sd.station[k], b = sd.station[k + sd.shift];
-        int t = mbMasuTypeGet(a);
+    for (i = 0; i < stationIdNum; i++) {
+        float x, z;
 
-        mbMasuTypeSet(a, mbMasuTypeGet(b));
-        mbMasuTypeSet(b, t);
+        StationRotate(deg, stationPos[i].x, stationPos[i].z, &x, &z);
+        mbMasuPosSet(stationId[i], x, stationPos[i].y, z);
     }
 }
 
@@ -831,25 +1115,20 @@ static void StationTurn(void)
 {
     s16 from[GW_PLAYER_MAX];
     float px[GW_PLAYER_MAX], pz[GW_PLAYER_MAX], py[GW_PLAYER_MAX];
-    BOOL starOnF = InList(sd.station, sd.stationNum, starMasu);
+    BOOL starOnF = OnStation(starMasu);
     float base = save->turned ? 180.0f : 0.0f;
-    int p, k, t;
+    int p, t, ridersOuter = 0, ridersInner = 0;
 
     for (p = 0; p < GW_PLAYER_MAX; p++) {
         HuVecF pos;
 
-        from[p] = InList(sd.station, sd.stationNum, GwPlayer[p].masuId) ? GwPlayer[p].masuId : 0;
+        from[p] = OnStation(GwPlayer[p].masuId) ? GwPlayer[p].masuId : 0;
+        ridersOuter += InList(sd.outer, sd.outerNum, from[p]);
+        ridersInner += InList(sd.inner, sd.innerNum, from[p]);
         mbPlayerPosGet(p, &pos);
         px[p] = pos.x;
         py[p] = pos.y;
         pz[p] = pos.z;
-    }
-    if (starOnF) {
-        if (nightF) {
-            mbZtarObjClose();
-        } else {
-            mbStarMasuDispSet(starMasu, FALSE);
-        }
     }
     for (t = 1; t <= 90; t++) {
         float w = t / 90.0f;
@@ -858,6 +1137,7 @@ static void StationTurn(void)
         w = w * w * (3.0f - 2.0f * w);
         deg = 180.0f * w;
         StationPoseSet(base + deg);
+        StationSpacesPose(base + deg);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (from[p] > 0) {
                 float x, z;
@@ -866,39 +1146,31 @@ static void StationTurn(void)
                 mbPlayerPosSet(p, x, py[p], z);
             }
         }
+        if (starOnF) {
+            mbStarMasuObjFollow(starMasu); /* the Star (or Ztar) rides along over its space */
+        }
         HuPrcVSleep();
     }
-    /* contents k <-> k+shift: types and orbs; players and the Star go with their spaces */
-    for (k = 0; k < sd.shift && k + sd.shift < sd.stationNum; k++) {
-        s16 a = sd.station[k], b = sd.station[k + sd.shift];
-        int ta = mbMasuTypeGet(a), ca = mbMasuCapsuleGet(a);
-
-        mbMasuTypeSet(a, mbMasuTypeGet(b));
-        mbMasuTypeSet(b, ta);
-        mbMasuCapsuleSet(a, mbMasuCapsuleGet(b));
-        mbMasuCapsuleSet(b, ca);
-    }
+    save->turned ^= 1;
+    StationSpacesPose(save->turned ? 180.0f : 0.0f);
     for (p = 0; p < GW_PLAYER_MAX; p++) {
         if (from[p] > 0) {
-            PlayerPlace(p, StationPartner(from[p]));
+            PlayerPlace(p, from[p]); /* same space, now somewhere else */
         }
     }
-    save->turned ^= 1;
     if (starOnF) {
-        s16 to = StationPartner(starMasu);
-        int spot = ListIndex(sd.spot, sd.spotNum, to);
-
-        if (spot >= 0) {
-            mbMasuTypeSet(to, 1);
-            save->spot = (u8)spot;
-            SpaceScriptStarActivate();
-        }
+        mbStarMasuObjFollow(starMasu);
     }
-    OSReport("[SPACE] station turned (now %s)%s\n", save->turned ? "turned" : "back",
-        starOnF ? ", the Star went with it" : "");
+    if (sd.shopNum > 0) {
+        mbev_ShopPosRefresh();
+    }
+    RoadLinksApply(); /* the roads (at night) meet the station at new spaces */
+    OSReport("[SPACE] station turned (now %s): %d riders on the outer ring, %d on the hub; roads and the "
+             "shuttle now meet %s and %s%s\n",
+        save->turned ? "turned" : "back", ridersOuter, ridersInner, Name(StationNow(sd.outer[0])),
+        Name(StationNow(sd.outer[sd.outerNum > 3 ? 3 : 0])), starOnF ? "; the Star rode along" : "");
     mp6_event_post("space.turn", save->turned, starOnF ? "star" : "-");
 }
-
 /* ---- Weather on Happening spaces (row 4): the player who landed only ---- */
 
 static BOOL OddsBad(void)
@@ -918,13 +1190,13 @@ static int SpaceHatena(int playerNo, s16 masuId)
     FaceCamera(playerNo);
     switch (area) {
     case AREA_S: { /* tornado: the whole station turns, everyone on it rides along */
-        s16 exitId = sd.stop[AREA_S];
+        s16 exitId = StopGet(AREA_S);
         int before = mbMasuFind_IdStepGet(masuId, exitId);
         int after;
 
         Say("A tornado!\nThe whole station is\nspinning round!#");
         StationTurn();
-        after = mbMasuFind_IdStepGet(GwPlayer[playerNo].masuId, exitId);
+        after = mbMasuFind_IdStepGet(GwPlayer[playerNo].masuId, StopGet(AREA_S)); /* the stop moved */
         OSReport("[SPACE] weather station: player %d now %d steps from the exit (was %d)\n", playerNo,
             after, before);
         mp6_event_post("space.weather", playerNo, after < before ? "turn-good" : "turn-bad");
@@ -942,11 +1214,11 @@ static int SpaceHatena(int playerNo, s16 masuId)
     case AREA_A: { /* sandstorm: blown 3 spaces toward the tail */
         int k = ListIndex(sd.area[AREA_A], sd.areaNum[AREA_A], masuId);
         int n = sd.areaNum[AREA_A];
-        int half = n / 2 + 1; /* A1..A8: tail to bow; A9..A14: coming back */
+        int half = n / 2 + 1; /* layout v2: A1..A9 tail to bow; A10..A16 coming back */
         int j;
         s16 dest;
 
-        /* Toward the tail (A1), never past it: outbound A2-A8 go back, inbound A9-A14 go on. */
+        /* Toward the tail (A1), never past it: outbound A2-A9 go back, inbound A10-A16 go on. */
         if (k < half) {
             j = k - 3 < 0 ? 0 : k - 3;
         } else {
@@ -1012,7 +1284,7 @@ static void CurseExec(int buyer, int area)
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_S) {
                 int to = 1 + mbRandMod(AREA_NUM - 1); /* a random other area */
 
-                PlayerPlace(p, sd.stop[to]);
+                PlayerPlace(p, StopGet(to));
                 OSReport("[SPACE] curse station: player %d flung to the %s\n", p, areaName[to]);
             }
         }
@@ -1122,10 +1394,19 @@ static void ZtarSale(void)
 
 /* ---- Shuttle (row 7) ---- */
 
+/* Coins a CPU keeps over the fare before it rides (SPACE_TEST_SHUTTLE_SPARE=n tries other values). */
+static int ComShuttleSpare(void)
+{
+    const char *v = getenv("SPACE_TEST_SHUTTLE_SPARE");
+
+    return v != NULL ? atoi(v) : COM_SHUTTLE_SPARE;
+}
+
 static void ShuttleOffer(int p, int area)
 {
     int starArea = AreaOf(starMasu);
-    BOOL comWantsF = starArea >= 0 && starArea != area && mbPlayerCoinGet(p) >= sd.priceShuttle + 20;
+    /* pacing (user, 2026-12-19): ride whenever the Star is in another area and the fare is there */
+    BOOL comWantsF = starArea >= 0 && starArea != area && mbPlayerCoinGet(p) >= sd.priceShuttle + ComShuttleSpare();
     char text[200];
     int dests[AREA_NUM - 1], n = 0, a, choice, dest;
     int len;
@@ -1179,25 +1460,32 @@ static void ShuttleOffer(int p, int area)
     mbCoinAddExec(p, -sd.priceShuttle);
     Say("All aboard!#");
     mbWipeFadeOut();
-    PlayerPlace(p, sd.stop[dest]);
+    PlayerPlace(p, StopGet(dest));
     mbCameraPlayerViewSetFast(p, MB_CAMERA_VIEW_WALK);
     mbWipeFadeIn();
-    StarLandCheck(p, sd.stop[dest]);
+    StarLandCheck(p, StopGet(dest));
     OSReport("[SPACE] shuttle: player %d rides from the %s to the %s\n", p, areaName[area], areaName[dest]);
     mp6_event_post("space.shuttle", dest, "ride");
     mbMoveNumDispSet(p, TRUE);
 }
 
-/* mbev_MasuMoveEndSet: as a player sets off from a space (each step, including the first). */
+/* mbev_MasuMoveEndSet: as a player arrives on a space (before its passing event and the next
+ * junction). */
 static int SpaceMoveEnd(int playerNo, s16 id)
 {
     int a;
 
+    if (InList(sd.shop, sd.shopNum, id) && mbMasuTypeGet(id) == 9) { /* test log: MP6's shop runs next */
+        OSReport("[SPACE] shop: player %d at %s with %d coins, %d orbs\n", playerNo, Name(id),
+            mbPlayerCoinGet(playerNo), mbPlayerCapsuleNumGet(playerNo));
+        mp6_event_post("space.shop", playerNo, Name(id));
+    }
     if (nightF) {
+        RoadOrient(playerNo); /* at a road's end: the next step may get on */
         return 0;
     }
     for (a = 0; a < AREA_NUM; a++) {
-        if (sd.stop[a] == id) {
+        if (StopGet(a) == id) {
             if (mbPlayerCoinGet(playerNo) >= sd.priceShuttle) {
                 ShuttleOffer(playerNo, a);
             }
@@ -1207,8 +1495,79 @@ static int SpaceMoveEnd(int playerNo, s16 id)
     return 0;
 }
 
-/* ---- Setup ---- */
+/* ---- CPU at junctions (the station's ramps, the road's ends) ---- */
 
+static int StepsMin(s16 from, const s16 *ids, int n)
+{
+    int best = 9999, i;
+
+    for (i = 0; i < n; i++) {
+        int len = mbMasuFind_IdStepGet(from, ids[i]);
+
+        if (len < best) {
+            best = len;
+        }
+    }
+    return best;
+}
+
+/* mbBranchComStarHookSet: the Star (or Ztar) when it can be reached from here; else, by day, the
+ * shuttle stop when the Star is in another area and they have the fare; else a shop when they
+ * have coins and room for an orb; else either way at random. */
+static int SpaceComBranch(int p, int linkNum, s16 *linkTbl, BOOL debugF)
+{
+    int len[MASU_LINK_MAX];
+    int i, best = -1, bestLen = 9999;
+    const char *why = "the Star";
+    s16 goal[SHOP_MAX];
+    int goalNum = 0;
+    int area = AreaOf(GwPlayer[p].masuId);
+    int starArea = AreaOf(starMasu);
+
+    if (linkNum <= 0) {
+        return 0;
+    }
+    for (i = 0; i < linkNum && i < MASU_LINK_MAX; i++) {
+        len[i] = mbMasuFind_TypeStepGet2(linkTbl[i], 7, TRUE, TRUE);
+    }
+    for (i = 0; i < linkNum && i < MASU_LINK_MAX; i++) {
+        if (len[i] < bestLen) {
+            best = i;
+            bestLen = len[i];
+        }
+    }
+    if (bestLen >= 9999) {
+        best = -1;
+        if (!nightF && area >= 0 && starArea >= 0 && starArea != area &&
+            mbPlayerCoinGet(p) >= sd.priceShuttle + ComShuttleSpare()) {
+            goal[goalNum++] = StopGet(area);
+            why = "the shuttle";
+        } else if (sd.shopNum > 0 && mbPlayerCoinGet(p) >= COM_SHOP_COINS &&
+                   mbPlayerCapsuleNumGet(p) < mbPlayerCapsuleMaxGet()) {
+            for (i = 0; i < sd.shopNum && goalNum < SHOP_MAX; i++) {
+                goal[goalNum++] = sd.shop[i];
+            }
+            why = "a shop";
+        }
+        for (i = 0; i < linkNum && i < MASU_LINK_MAX && goalNum > 0; i++) {
+            int l = StepsMin(linkTbl[i], goal, goalNum);
+
+            if (l < bestLen) {
+                best = i;
+                bestLen = l;
+            }
+        }
+        if (best < 0) {
+            best = (int)mbRandMod(linkNum);
+            why = "nothing in reach: either way";
+        }
+    }
+    OSReport("[SPACE] CPU %d at %s takes %s (toward %s, %d steps)\n", p, Name(GwPlayer[p].masuId),
+        Name(linkTbl[best]), why, bestLen);
+    return best;
+}
+
+/* ---- Setup ---- */
 static void TestWeatherApply(void)
 {
     const char *v = getenv("SPACE_TEST_WEATHER");
@@ -1240,6 +1599,29 @@ static void TestWeatherApply(void)
             }
         }
         OSReport("[SPACE] test: blue spaces on Rainbow Road are Happening spaces\n");
+    }
+}
+
+/* MP6's shop needs the shop space to link to a Shop Path Link space (where the shop stands); a
+ * shop without one would crash on a visit, so it plays as a blue space. */
+static void ShopsCheck(void)
+{
+    int i;
+
+    for (i = 0; i < sd.shopNum; i++) {
+        s16 id = sd.shop[i];
+        s16 stand = mbMasuAttrFindLink(id, MASU_FLAG_SHOP_STAND);
+
+        if (mbMasuTypeGet(id) != 9) {
+            continue;
+        }
+        if (stand <= 0) {
+            mbMasuTypeSet(id, 1);
+            OSReport("[SPACE] shop %s has no Shop Path Link space: it is a blue space\n", Name(id));
+        } else {
+            OSReport("[SPACE] shop %s: path %d%s\n", Name(id), stand,
+                OnStation(id) ? " (turns with the station)" : "");
+        }
     }
 }
 
@@ -1285,25 +1667,29 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
         SpacesDump(); /* as the file has them, before any change */
         dumpedF = TRUE;
     }
-    RoadSegmentsFind();
-    StationCentreCalc();
-    if (save->turned) {
-        StationTypesSwap();
-    }
+    BaseLinksSave();
+    memset(roadExit, -1, sizeof(roadExit));
+    memset(crossDir, 0, sizeof(crossDir));
+    StationCollect();
+    StationSpacesPose(save->turned ? 180.0f : 0.0f); /* before the shops are set up on them */
     StationPoseSet(save->turned ? 180.0f : 0.0f);
     PinnedApply();
+    ShopsCheck();
     if (!nightF) {
         RoadDaySetup();
     } else {
         RoadSpacesShow(TRUE);
         memset(lakituPending, 0, sizeof(lakituPending));
-        OSReport("[SPACE] night: Rainbow Road is open\n");
+        RoadLinksApply();
+        OSReport("[SPACE] night: Rainbow Road is open, both ways\n");
         mp6_event_post("space.road", 1, "night");
     }
     TestWeatherApply();
     mbev_MasuHatenaSet(SpaceHatena);
     mbev_MasuMoveEndSet(SpaceMoveEnd);
+    mbev_MasuMoveStartSet(SpaceMoveStart);
     mbev_TurnStartSet(SpaceTurnStart);
+    mbBranchComStarHookSet(SpaceComBranch);
     OSReport("[SPACE] script on: %s, station %s, centre (%.0f, %.0f)\n", nightF ? "night" : "day",
         save->turned ? "turned" : "as built", stationC[0], stationC[1]);
     return TRUE;
@@ -1313,6 +1699,7 @@ void SpaceScriptKill(void)
 {
     if (activeF) {
         mbStarMasuFuncSet(NULL);
+        mbBranchComStarHookSet(NULL);
     }
     activeF = FALSE;
 }
