@@ -36,6 +36,7 @@ typedef struct {
     int base;                          /* MP6 board whose engine tables are used (orbs, ...) */
     int music[2];                      /* day/night music stream numbers */
     int shop;                          /* MP6 board whose shop model is used */
+    float shopScale;                   /* shop_scale: the shop's size (model, shopkeeper, spacing); 1 as MP6 */
     unsigned char sky[2][3];           /* day/night background colour */
     unsigned char sun[2][3];           /* day/night sun colour */
     float sunDir[3];                   /* sun direction */

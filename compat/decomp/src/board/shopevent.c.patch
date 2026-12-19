@@ -2,9 +2,9 @@
 +++ b/src/board/shopevent.c
 @@ -26,0 +27 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -27,0 +28 @@
+@@ -27,0 +29 @@
 +#include "mp6_widescreen.h"
-@@ -96,0 +98,13 @@
+@@ -96,0 +99,13 @@
 +
 +/* Keep the description carousel's parked panels beyond the visible canvas.
 + * The base positions and movement retain their native 576-unit coordinates;
@@ -18,22 +18,116 @@
 +    mbWinPosSet(winId, x, basePos->y);
 +}
 +
-@@ -1262,2 +1276 @@
+@@ -200,0 +216,2 @@
++static float ev_ShopScale = 1.0f; /* STARLIT: mbev_ShopScaleSet */
++static float ev_ShopScaleNext = 1.0f;
+@@ -235,0 +253,2 @@
++    ev_ShopScale = ev_ShopScaleNext; /* STARLIT: this board's shops only */
++    ev_ShopScaleNext = 1.0f;
+@@ -290 +309 @@
+-            PSVECScale(&approachDirection, &approachDirection, 100.0f);
++            PSVECScale(&approachDirection, &approachDirection, 100.0f * ev_ShopScale);
+@@ -299 +318 @@
+-        PSVECScale(&approachDirection, &approachDirection, 100.0f);
++        PSVECScale(&approachDirection, &approachDirection, 100.0f * ev_ShopScale);
+@@ -302 +321 @@
+-            shopWork->capsulePos.y += 30.000002f;
++            shopWork->capsulePos.y += 30.000002f * ev_ShopScale;
+@@ -321,0 +341 @@
++            mbObjScaleSet(shopWork->modelId, ev_ShopScale, ev_ShopScale, ev_ShopScale);
+@@ -392,0 +413 @@
++            mbObjScaleSet(shopWork->backModelId[attachedModelSlot], ev_ShopScale, ev_ShopScale, ev_ShopScale);
+@@ -762 +783 @@
+-        eventPos.y += 100.0f;
++        eventPos.y += 100.0f * ev_ShopScale;
+@@ -763,0 +785 @@
++        displayOffset.y *= ev_ShopScale;
+@@ -817,0 +840 @@
++    mbObjScaleSet(shopModelId, ev_ShopScale, ev_ShopScale, ev_ShopScale); /* STARLIT */
+@@ -1262,2 +1285 @@
 -        descriptionBasePos[loopIndex].x =
 -            (SHOP_SELECT_WINDOW_SPACING * loopIndex) + descriptionWindowPos.x;
 +        descriptionBasePos[loopIndex].x = (SHOP_SELECT_WINDOW_SPACING * loopIndex) + descriptionWindowPos.x;
-@@ -1266,2 +1279 @@
+@@ -1266,2 +1288 @@
 -        PSVECAdd(&descriptionBasePos[loopIndex], &descriptionScroll, &screenPos);
 -        mbWinPosSet(descWinId[loopIndex], screenPos.x, screenPos.y);
 +        ev_ShopDescPosSet(descWinId[loopIndex], &descriptionBasePos[loopIndex], descriptionScroll.x, loopIndex);
-@@ -1273,0 +1286,3 @@
+@@ -1273,0 +1295,3 @@
 +        for (loopIndex = 0; loopIndex < offerNum; loopIndex++) {
 +            ev_ShopDescPosSet(descWinId[loopIndex], &descriptionBasePos[loopIndex], descriptionScroll.x, loopIndex);
 +        }
-@@ -1274,0 +1291,2 @@
+@@ -1274,0 +1299,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        if (!GwPlayer[visitWork->playerNo].comF) mp6_quick_play_hold("shop");
-@@ -1320,2 +1335 @@
+@@ -1320,2 +1346 @@
 -                    PSVECAdd(&descriptionBasePos[componentIndex], &descriptionScroll, &screenPos);
 -                    mbWinPosSet(descWinId[componentIndex], screenPos.x, screenPos.y);
 +                    ev_ShopDescPosSet(descWinId[componentIndex], &descriptionBasePos[componentIndex], descriptionScroll.x, componentIndex);
+@@ -1377,0 +1403,66 @@
++
++/* STARLIT: the shop's size (custom boards' shop_scale). The model, the shopkeeper who comes out on
++ * a visit, the orbs shown and the distances between them all scale. For the next mbev_ShopCreate only,
++ * so MP6's own boards keep their shops' size. */
++void mbev_ShopScaleSet(float scale)
++{
++    ev_ShopScaleNext = scale > 0.0f ? scale : 1.0f;
++}
++
++/* STARLIT: a board that moved a shop's spaces (Aurora Lane Galaxy's turning station) puts the shop
++ * back on them: the same positions mbev_ShopCreate works out, from where the spaces are now. */
++void mbev_ShopPosRefresh(void)
++{
++    int i;
++
++    for (i = 0; i < ev_ShopNum && i < 3; i++) {
++        OMOBJ *shopObj = ev_ShopOMObj[i];
++        MBSHOPOMWORK *shopWork;
++        HuVecF shopPos, masuPos, dir;
++        int k;
++
++        if (shopObj == NULL) {
++            continue;
++        }
++        shopWork = shopObj->data;
++        if (shopWork->pathF) {
++            s16 last = mbMasuAttrFindLink((s16)shopWork->masuEndId, SHOP_MASU_ATTR_PATH_LINK);
++
++            mbMasuPosGet((s16)shopWork->masuEndId, &shopWork->shopPos);
++            mbMasuPosGet(last > 0 ? last : (s16)shopWork->masuEndId, &shopWork->masuPos);
++            shopPos = shopWork->shopPos;
++            masuPos = shopWork->masuPos;
++        } else {
++            mbMasuPosGet((s16)shopWork->masuId, &shopPos);
++            mbMasuPosGet((s16)shopWork->masuLinkId, &masuPos);
++            PSVECSubtract(&shopPos, &masuPos, &dir);
++            if (PSVECMag(&dir) > 0.0f) {
++                PSVECNormalize(&dir, &dir);
++            }
++            PSVECScale(&dir, &dir, 100.0f * ev_ShopScale);
++            PSVECAdd(&masuPos, &dir, &shopWork->shopPos);
++            shopWork->shopPos.y = masuPos.y;
++            shopWork->masuPos = masuPos;
++        }
++        PSVECSubtract(&masuPos, &shopPos, &dir);
++        if (PSVECMag(&dir) > 0.0f) {
++            PSVECNormalize(&dir, &dir);
++        }
++        PSVECScale(&dir, &dir, 100.0f * ev_ShopScale);
++        PSVECAdd(&masuPos, &dir, &shopWork->capsulePos);
++        if (GwSystem.curTime) {
++            shopWork->capsulePos.y += 30.000002f * ev_ShopScale;
++        }
++        PSVECSubtract(&shopPos, &masuPos, &dir);
++        if (shopWork->modelId != -1) {
++            mbObjPosSetV(shopWork->modelId, &masuPos);
++            mbObjRotSet(shopWork->modelId, 0.0f, HuAtan(dir.x, dir.z), 0.0f);
++        }
++        for (k = 0; k < 8; k++) {
++            if (shopWork->backModelId[k] != -1) {
++                mbObjPosSetV(shopWork->backModelId[k], &masuPos);
++                mbObjRotSet(shopWork->backModelId[k], 0.0f, HuAtan(dir.x, dir.z), 0.0f);
++            }
++        }
++    }
++}
+\ No newline at end of file

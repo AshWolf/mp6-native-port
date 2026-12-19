@@ -59,6 +59,7 @@ extern void mbStarMoveHookSet(void (*hook)(void));
 extern void mbStarMasuNextSet(int masuId);
 extern void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook); /* board/masu.c MP4 patch */
 extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */
+extern void mbev_ShopScaleSet(float scale);           /* board/shopevent.c, Starlit patch */
 extern BOOL mbSaveNewF;                               /* board/board.c */
 extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.c MOD patch */
 extern void mbOpeningWelcomeSet(u32 mess);                       /* board/opening.c MOD patch */
@@ -1799,6 +1800,7 @@ static void CustomCreate(void)
     }
     mbCapThrowColCreate(MB_MODEL_NONE); /* orb throws skip the collision test */
     if (MasuTypeExists(9)) {
+        mbev_ShopScaleSet(boardInfo->shopScale); /* shop_scale */
         mbev_ShopInit(ShopDataNumGet(boardInfo->shop));
     }
 

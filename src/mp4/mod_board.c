@@ -12,6 +12,7 @@
  *                                       ; 0x25 Bowser's Gnarly Party)
  *   night_music = faire                 ; night music (default: the night version of music)
  *   shop        = faire                 ; shop model: treetop, faire, castaway or clockwork
+ *   shop_scale  = 0.4                   ; shop size: model, shopkeeper and spacing (default 1)
  *   sky         = 110 170 235           ; day background colour (r g b)
  *   night_sky   = 20 26 60
  *   sun         = 255 250 235           ; day sun colour
@@ -182,6 +183,7 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->base = MOD_MP6_TREETOP;
     info->music[0] = info->music[1] = -1;
     info->shop = MOD_MP6_TREETOP;
+    info->shopScale = 1.0f;
     info->sky[0][0] = 110; info->sky[0][1] = 170; info->sky[0][2] = 235;
     info->sky[1][0] = 20;  info->sky[1][1] = 26;  info->sky[1][2] = 60;
     info->sun[0][0] = 255; info->sun[0][1] = 250; info->sun[0][2] = 235;
@@ -370,6 +372,11 @@ static void IniRead(MODBOARDINFO *info)
             info->nightModels = ModelMaskRead(value);
         } else if (strcmp(key, "road_model") == 0) {
             info->roadModel = atoi(value);
+        } else if (strcmp(key, "shop_scale") == 0) {
+            info->shopScale = (float)atof(value);
+            if (info->shopScale <= 0.0f) {
+                info->shopScale = 1.0f;
+            }
         } else if (strcmp(key, "station_model") == 0) {
             info->stationModel = atoi(value);
         } else if (strcmp(key, "room_templates") == 0) {
