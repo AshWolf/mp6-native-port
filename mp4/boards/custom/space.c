@@ -22,8 +22,8 @@
  * Space indices come from the sidecar data/w3n.layout.json that porting/space_board/build_board.py
  * writes (layout.py sidecar()). Sidecar indices count from 0; MP6 space ids from 1.
  *
- * Open design questions are marked PLACEHOLDER: each has a simple stand-in rule so the board plays,
- * listed in porting/space_board/ENGINE_NOTES.md. Don't treat them as decided.
+ * Every design question is decided (porting/space_board/ENGINE_NOTES.md lists them); the amounts are
+ * constants here, easy to tune.
  *
  * Test levers (environment, CPU decisions and setup only):
  *   SPACE_TEST_EVENTS=1      CPUs always ride the shuttle and buy the Ztar when they can pay
@@ -353,7 +353,7 @@ static BOOL SidecarRead(void)
     if (JsonGet(text, end, "pinned_events", &vb, &ve)) {
         sd.pinnedNum = JsonIndexWords(vb, ve, sd.pinned, 4);
     }
-    sd.priceZtar = 10;
+    sd.priceZtar = 5; /* the sidecar's prices.ztar wins */
     sd.priceShuttle = 10;
     if (JsonGet(text, end, "prices", &vb, &ve)) {
         const char *pb, *pe;
@@ -512,9 +512,8 @@ static void OrbLose(int p)
     int n = mbPlayerCapsuleNumGet(p);
 
     if (n <= 0) {
-        /* PLACEHOLDER (design question 8, hail on a player with no orb): nothing happens.
-         * Proposed, unconfirmed: MP5's Bowser Capsule effect (see ENGINE_NOTES.md). */
-        OSReport("[SPACE] hail: player %d has no orb to lose (PLACEHOLDER: nothing)\n", p);
+        /* Decided 2026-12-18: nothing happens (MP5's Bowser Capsule may come later; ENGINE_NOTES.md). */
+        OSReport("[SPACE] hail: player %d has no orb to lose: nothing happens\n", p);
         return;
     }
     mbPlayerCapsuleRemove(p, mbRandMod(n));
