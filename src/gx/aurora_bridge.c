@@ -89,6 +89,7 @@
 #include "mp6_enhancements.h" /* mp6_enh_widescreen -- the switch's one front door */
 #include "mp6_savestate.h"  /* F5/F8 hotkeys -> queued, serviced at the frame boundary */
 #include "mp6_quick_play.h" /* Mods-page Quick Party: per-tick board speed */
+#include "mp6_mg_mode.h"    /* minigame mode, Tab fast forward */
 #include "mp6_decode_ahead.h" /* mp6_decode_ahead_idle: the web's decode-ahead */
 #include "mp6_unlocked_fps.h" /* Mods-page Unlocked FPS: retained-stream frame interpolation
                                * (src/gx/frame_interp.c); hooks at the frame boundaries
@@ -1003,6 +1004,18 @@ static void mp6_latch_savestate_key_event(const SDL_Event *sdlEvent)
     }
 }
 
+/* Fast forward: the game runs unthrottled while Tab is held (include/mp6_mg_mode.h). Losing the
+ * window's focus lets go, so a key released elsewhere cannot leave it stuck on. */
+static void mp6_latch_ff_key_event(const SDL_Event *sdlEvent)
+{
+    if ((sdlEvent->type == SDL_EVENT_KEY_DOWN || sdlEvent->type == SDL_EVENT_KEY_UP) &&
+        sdlEvent->key.scancode == SDL_SCANCODE_TAB) {
+        mp6_fast_forward_key_set(sdlEvent->type == SDL_EVENT_KEY_DOWN);
+    } else if (sdlEvent->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        mp6_fast_forward_key_set(0);
+    }
+}
+
 /* In-game menu hotkey: F10 toggles the persistent RmlUi settings window
  * over the running game (docs/TESTING.md's launcher section; the ripped
  * F1/gamepad-Back/R+Start/3-finger bindings route through the UI's own
@@ -1649,13 +1662,32 @@ static int mp6_tick_quick_play_hide(void)
     return 0;
 }
 
+/* Minigame mode / fast-forward key (include/mp6_mg_mode.h): a tick the mod runs unthrottled shows
+ * only one frame per display refresh, as Quick Party's surplus ticks do, so the speed is not capped
+ * by the present sync. */
+static int64_t g_speedShownNs = 0;
+
+static int mp6_tick_speed_hide(void)
+{
+    int64_t now;
+    if (!mp6_speed_override_active() || !mp6_tick_clock_now(&now)) return 0;
+    if (g_speedShownNs != 0 && now - g_speedShownNs < (int64_t)(0.9 * MP6_TICK_NS_PER_SEC / 60.0)) return 1;
+    g_speedShownNs = now;
+    return 0;
+}
+
 static void mp6_tick_throttle_wait(void)
 {
     int64_t now;
     int fiDeclined;
     int preciseTried, precise;
+    const int speedOverride = mp6_speed_override_tick();
     if (g_tickHz < 0.0) {
         mp6_tick_throttle_init();
+    }
+    if (speedOverride) {
+        g_tickNextDeadline = 0; /* free-run this tick; the schedule anchors afresh after */
+        return;
     }
     if (!mp6_tick_quick_play_apply()) {
         return; /* MP6_TICK_HZ=0: the legacy free-run timing path */
@@ -3124,6 +3156,7 @@ static void mp6_dispatch_aurora_events(const AuroraEvent *event)
             mp6_latch_key_down_event(&event->sdl);
             mp6_latch_savestate_key_event(&event->sdl);
             mp6_latch_menu_key_event(&event->sdl); /* F10 in-game menu toggle */
+        mp6_latch_ff_key_event(&event->sdl);   /* Tab: hold to fast forward */
             mp6_latch_console_key_event(&event->sdl); /* ` / F9 dev console toggle */
             { /* in-game UI + freecam event forwards -- both inert unless the
                * launcher/freecam actually armed them (launcher mode only). */
@@ -3287,7 +3320,7 @@ void VIWaitForRetrace(void)
      * occurs inside the gate. */
     {
         int64_t tGate = (int64_t)mp6_host_monotonic_ns();
-        if (mp6_fi_smooth_hide_tick() | mp6_tick_quick_play_hide()) aurora_hide_next_frame(); /* Unlocked FPS smooth mode; Quick Party frame budget */
+        if (mp6_fi_smooth_hide_tick() | mp6_tick_quick_play_hide() | mp6_tick_speed_hide()) aurora_hide_next_frame(); /* Unlocked FPS smooth mode; Quick Party frame budget */
         (void)mp6_frame_gate_wait(mp6_frame_gate_pump_events,
                                   mp6_frame_gate_try_begin,
                                   mp6_frame_gate_idle, &androidGate);
@@ -3326,7 +3359,7 @@ void VIWaitForRetrace(void)
 #ifndef __ANDROID__
     {
         int64_t tBegin = (int64_t)mp6_host_monotonic_ns();
-        if (mp6_fi_smooth_hide_tick() | mp6_tick_quick_play_hide()) aurora_hide_next_frame(); /* Unlocked FPS smooth mode; Quick Party frame budget */
+        if (mp6_fi_smooth_hide_tick() | mp6_tick_quick_play_hide() | mp6_tick_speed_hide()) aurora_hide_next_frame(); /* Unlocked FPS smooth mode; Quick Party frame budget */
         frameBegan = aurora_begin_frame() ? 1 : 0;
 #ifdef __EMSCRIPTEN__
         /* A browser tick with no frame open still runs the game, and every

@@ -38,6 +38,7 @@ extern "C" int mp6_web_touch_device(void); /* src/android/touch_pad.cpp (EM_JS) 
 #include "mp6_console.h"
 #include "mp6_boot.h" /* mp6_tick_count -- the overlays' tick-based refresh limit */
 #include "mp6_display.h" /* the badge names the OUTPUT'S refresh cap and the present mode */
+#include "mp6_mg_mode.h" /* ">>" while fast forward / a fast minigame runs */
 
 /* SAVESTATE CARVE-OUT: host-owned statics (RmlUi document
  * sources, UI framework state, debug-tool latches) must not be captured or
@@ -501,7 +502,21 @@ void Overlay::update()
     refresh_stat_overlays();
     const bool hudOn = mp6_console_overlay(kHudPanel) != 0;
 
-    if (mFpsCounter != nullptr) {
+    if (mFpsCounter != nullptr && mp6_speed_override_active()) {
+        /* [MP6] fast forward (Tab held) or a fast/skipped minigame: the FPS badge's chip shows ">>"
+         * (include/mp6_mg_mode.h). */
+        if (!mFpsCounter->HasAttribute("open")) {
+            mFpsCounter->SetAttribute("open", "");
+        }
+        if (mFpsCounter->GetAttribute<Rml::String>("corner", "") != "tr") {
+            mFpsCounter->SetAttribute("corner", "tr");
+        }
+        if (mFpsCounter->GetInnerRML() != "&gt;&gt;") {
+            mFpsCounter->SetInnerRML("&gt;&gt;");
+        }
+        mFpsLastUpdate = 0; /* the FPS label refreshes at once afterwards */
+    }
+    else if (mFpsCounter != nullptr) {
         if (cfg().showFps && !hudOn) { /* [MP6] our flat config in place of their ConfigVar registry */
             const int idx = cfg().fpsCorner;
             if (!mFpsCounter->HasAttribute("open")) {

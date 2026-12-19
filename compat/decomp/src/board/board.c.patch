@@ -1,0 +1,17 @@
+--- a/src/board/board.c
++++ b/src/board/board.c
+@@ -17,0 +18,2 @@
++#include "mp6_mg_mode.h" /* STARLIT: board view after a minigame */
++extern void mbev_Scroll(int playerNo, BOOL mapF);
+@@ -360 +362,2 @@
+-    if (mbReturnMgCheck()) {
++    BOOL returnMgF = mbReturnMgCheck(); /* STARLIT */
++    if (returnMgF) {
+@@ -386,0 +390,7 @@
++    }
++    /* STARLIT: MP6_MAP_AFTER_MG -- the scrollable board view, for player 1's controller, each time
++     * play comes back from a minigame (include/mp6_mg_mode.h). */
++    if (returnMgF && GWPartyGet() != FALSE && mp6_map_after_mg_enabled()) {
++        mp6_map_after_mg_begin();
++        mbev_Scroll(0, FALSE);
++        mp6_map_after_mg_end();

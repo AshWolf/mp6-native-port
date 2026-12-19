@@ -50,6 +50,7 @@
 #include "mp6_unlock_all.h" /* [MP6] Extras tab: Unlock All mod */
 #include "mp6_mic.h"        /* [MP6] Sound tab: the GameCube Mic */
 #include "mp6_quick_play.h" /* [MP6] Extras tab: Quick Party mod */
+#include "mp6_mg_mode.h"    /* [MP6] Extras tab: Minigames mode */
 #if defined(__ANDROID__) || defined(MP6_SETTINGS_TOUCH_QA)
 #include "../../android/touch_pad_model.hpp"
 #endif
@@ -86,6 +87,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
         unlockAll == other.unlockAll && quickPlay == other.quickPlay &&
+        minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
         windowScale == other.windowScale && tickHz == other.tickHz &&
@@ -1562,6 +1564,39 @@ void SettingsWindow::build_extras(Rml::Element *content)
                              "<br/><br/>Works the same on any screen or device. Applies right away.");
             });
 
+        /* [MP6] Minigame mode (include/mp6_mg_mode.h). */
+        leftPane.register_control(leftPane.add_select_button({
+                                      .key = "Minigames",
+                                      .getValue = [] {
+                                          static const char *const names[] = { "Play", "Fast", "Skip" };
+                                          const int mode = mp6_mg_mode();
+                                          return Rml::String { names[mode >= 0 && mode <= 2 ? mode : 0] };
+                                      },
+                                      .isDisabled = [] { return mp6_mg_mode_env_override() != 0; },
+                                      .isModified = [] { return cfg().minigames != MP6_MG_MODE_PLAY; },
+                                  }),
+            rightPane, [](Pane &pane) {
+                pane.clear();
+                static const char *const names[] = { "Play", "Fast", "Skip" };
+                for (int mode = MP6_MG_MODE_PLAY; mode <= MP6_MG_MODE_SKIP; mode++) {
+                    pane.add_button({
+                            .text = names[mode],
+                            .isSelected = [mode] { return cfg().minigames == mode; },
+                        })
+                        .on_pressed([mode] {
+                            cfg().minigames = mode;
+                            mp6_mg_mode_set(mode);
+                            cfg_save();
+                        });
+                }
+                pane.add_rml("<br/>Play: minigames as usual.<br/><br/>Fast: minigames and their "
+                             "instructions run as fast as your device allows, then the game returns "
+                             "to normal speed.<br/><br/>Skip: every player is a computer for the "
+                             "minigame, and it runs fast, so the result is decided for you. Coins, "
+                             "records and bonus stars count as usual.<br/><br/>Hold Tab at any time "
+                             "to fast forward.");
+            });
+
         leftPane.add_section("Camera");
 
         config_bool_select(leftPane, rightPane,
@@ -1731,6 +1766,7 @@ void SettingsWindow::update()
     source.freecam = mInGame ? mp6_freecam_enabled() : 0;
     source.unlockAll = config.unlockAll;
     source.quickPlay = config.quickPlay;
+    source.minigames = config.minigames;
     source.microphone = config.microphone;
     // Launch-only overrides never change during this process. In particular,
     // do not repeatedly lock/search the CRT environment on every interpolated

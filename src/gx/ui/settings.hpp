@@ -66,6 +66,7 @@ protected:
         int freecam = 0;
         int unlockAll = 0;
         int quickPlay = 0;
+        int minigames = 0;
         int microphone = 0;
         unsigned int disabledFlags = 0;
         float windowScale = 0;

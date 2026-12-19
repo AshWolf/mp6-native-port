@@ -2,10 +2,11 @@
 +++ b/src/board/scroll.c
 @@ -2,0 +3 @@
 +#include "mp6_widescreen.h"
-@@ -19,0 +21,2 @@
+@@ -19,0 +21,3 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
++#include "mp6_mg_mode.h" /* STARLIT: board view after a minigame */
 +#include "mp6_events.h" /* [MOD] free-look wrap test events */
-@@ -171,0 +175,63 @@
+@@ -171,0 +176,63 @@
 +/* [MOD] Free-look on a board that repeats (custom board "wrap" setting): past an edge the view
 + * jumps back one period, so it loops. 0 = no wrap on that axis. Cleared by mbScrollInit. */
 +static float scrollWrapPeriod[2];
@@ -69,28 +70,32 @@
 +    }
 +}
 +
-@@ -173,0 +240 @@
+@@ -173,0 +241 @@
 +    scrollWrapPeriod[0] = scrollWrapPeriod[1] = 0.0f;
-@@ -336,0 +404 @@
+@@ -336,0 +405 @@
 +    mp6_event_post("board.scroll", 1, "open"); /* [MOD] */
-@@ -337,0 +406,2 @@
+@@ -337,0 +407,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("map view");
-@@ -391,0 +462,3 @@
+@@ -340,0 +412,3 @@
++            break;
++        }
++        if (mp6_map_after_mg_expired()) { /* STARLIT: the timed view after a minigame */
+@@ -391,0 +466,3 @@
 +        }
 +        if (mode == 0) {
 +            ScrollWrap(&scrollPos); /* [MOD] */
-@@ -431 +504,5 @@
+@@ -431 +508,5 @@
 -        return FALSE;
 +        /* [MOD] No collision model (custom boards): look straight at the scroll point, which
 +         * already sits on the ground plane. Retail returned FALSE and left the target unset, so
 +         * the view never followed the stick. */
 +        *endPos = *target;
 +        return TRUE;
-@@ -769,0 +847,2 @@
+@@ -769,0 +851,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("board map");
-@@ -1289 +1368,2 @@
+@@ -1289 +1372,2 @@
 -    C_MTXOrtho(projection, 0.0f, 480.0f, 0.0f, 576.0f, 0.0f, 100.0f);
 +    C_MTXOrtho(projection, 0.0f, 480.0f, -mp6_widescreen_half_width_delta(),
 +        576.0f + mp6_widescreen_half_width_delta(), 0.0f, 100.0f);

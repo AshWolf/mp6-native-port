@@ -1747,6 +1747,8 @@ HOST_STATE_SECTION_SOURCES = {
     "src/os/unlock_all.c",
     # The Quick Party mod's setting and hold window (include/mp6_quick_play.h).
     "src/os/quick_play.c",
+    # Minigame mode, fast-forward key, board view after minigames (include/mp6_mg_mode.h).
+    "src/os/mg_mode.c",
     # The Expanded-heaps scale latch (include/mp6_heap_scale.h). Same
     # category as savestate.c's own statics: it must describe the RUNNING
     # process, not the captured one. mp6_arena_size() reads through it, and
@@ -1975,6 +1977,8 @@ PLATFORM_SOURCES_COMMON = [
     "src/os/quick_play.c",  # Quick Party mod (include/mp6_quick_play.h): store,
                             # scene test and per-tick speed. Patched game/board
                             # code calls it in both modes. Carved out.
+    "src/os/mg_mode.c",     # Minigame mode / fast-forward key / board view after
+                            # minigames (include/mp6_mg_mode.h). Carved out.
     "src/os/arena.c",
     "src/os/heap_scale.c",  # Enhancements "Expanded heaps" (include/
                                    # mp6_heap_scale.h): the process-wide scale latch

@@ -59,6 +59,7 @@ extern "C" {
 #include "mp6_unlock_all.h" /* game.unlock_all -> the Unlock All mod store */
 #include "mp6_mic.h"        /* game.microphone -> the GameCube Mic store */
 #include "mp6_quick_play.h" /* game.quick_play -> the Quick Party mod store */
+#include "mp6_mg_mode.h" /* game.minigames -> the minigame mode store */
 #include "mp6_console.h"   /* dev console: the one availability grant (section 9) */
 #include "mp6_enhancements.h" /* the Enhancements seam: preset table + published store */
 #include "mp6_ambient_occlusion.h"
@@ -165,6 +166,7 @@ static void mp6_launcher_publish_enh(void)
     /* Not an enhancement, but published on the same load/change path. */
     mp6_unlock_all_set_enabled(g_cfg.unlockAll);
     mp6_quick_play_set_speed(g_cfg.quickPlay);
+    mp6_mg_mode_set(g_cfg.minigames);
     mp6_mic_set_enabled(g_cfg.microphone);
 }
 
@@ -191,6 +193,7 @@ static void mp6_launcher_defaults(void)
     g_cfg.menuMotion = 1;
     g_cfg.unlockAll = 0;
     g_cfg.quickPlay = MP6_QUICK_PLAY_OFF;
+    g_cfg.minigames = MP6_MG_MODE_PLAY;
     g_cfg.microphone = 1;
     g_cfg.touch = mp6_touch_defaults();
     /* THE ENHANCEMENTS DEFAULT. A fresh interactive install comes up on the
@@ -223,6 +226,7 @@ enum Mp6ConfigKeyBit : uint64_t {
     /* 33 is reserved for fps-retained-replay's smooth-frames key. */
     MP6_CFG_QUICK_PLAY = 1ull << 34,
     MP6_CFG_MICROPHONE = 1ull << 35,
+    MP6_CFG_MINIGAMES = 1ull << 36,
     MP6_CFG_MENU_MOTION = 1u << 31,
     MP6_CFG_SKIP = 1u << 0,
     MP6_CFG_WINDOW_MODE = 1u << 1,
@@ -275,6 +279,7 @@ static uint64_t js_known_key_bit(const char *key)
 {
     if (strcmp(key, "game.unlock_all") == 0) return MP6_CFG_UNLOCK_ALL;
     if (strcmp(key, "game.quick_play") == 0) return MP6_CFG_QUICK_PLAY;
+    if (strcmp(key, "game.minigames") == 0) return MP6_CFG_MINIGAMES;
     if (strcmp(key, "game.microphone") == 0) return MP6_CFG_MICROPHONE;
     if (strcmp(key, "interface.menu_motion") == 0) return MP6_CFG_MENU_MOTION;
     if (strcmp(key, "enhancements.ambient_occlusion") == 0) return MP6_CFG_ENH_AMBIENT_OCCLUSION;
@@ -482,6 +487,9 @@ static int mp6_launcher_parse_config(const char *text)
             else if (bit == MP6_CFG_FPS_CORNER) {
                 parsed.fpsCorner = (v >= 0.0 && v <= 3.0 && v == std::floor(v)) ? (int)v : 0;
             }
+            else if (bit == MP6_CFG_MINIGAMES) {
+                parsed.minigames = (v >= 0.0 && v <= 2.0 && v == std::floor(v)) ? (int)v : MP6_MG_MODE_PLAY;
+            }
             else if (bit == MP6_CFG_QUICK_PLAY) {
                 parsed.quickPlay = (v >= MP6_QUICK_PLAY_OFF && v <= MP6_QUICK_PLAY_MAX && v == std::floor(v))
                                        ? (int)v : MP6_QUICK_PLAY_OFF;
@@ -680,6 +688,7 @@ static void mp6_launcher_config_save(void)
             "    \"game.content_root\": \"%s\",\n"
             "    \"game.unlock_all\": %s,\n"
             "    \"game.quick_play\": %d,\n"
+            "    \"game.minigames\": %d,\n"
             "    \"game.microphone\": %s,\n"
             "    \"audio.master_volume\": %d,\n"
             "    \"interface.menu_motion\": %s,\n"
@@ -716,6 +725,7 @@ static void mp6_launcher_config_save(void)
             rootEsc,
             g_cfg.unlockAll ? "true" : "false",
             g_cfg.quickPlay,
+            g_cfg.minigames,
             g_cfg.microphone ? "true" : "false",
             g_cfg.masterVolume,
             g_cfg.menuMotion ? "true" : "false",
