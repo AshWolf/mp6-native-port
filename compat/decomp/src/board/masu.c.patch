@@ -95,9 +95,26 @@
 +                     masuData[masuLayer][mp6DiagI].pos.y, masuData[masuLayer][mp6DiagI].pos.z, 10);
 +        }
 +        OSReport("[MASU-DIAG] star-tile (mAttr&0x80) count=%d%c", mbMasuMAttrListGet(0x80, NULL), 10);
-@@ -372,0 +432 @@
+@@ -357,0 +417,16 @@
++/* STARLIT: type 6 is MP6's DK space by day and Bowser space by night. A board can pin one to its
++ * own event whatever the time (custom boards: space board w38's A2 Bowser, M5 DK) with these mAttr
++ * bits; TRUE = DK. */
++#define MASU_MATTR_PIN_DK 0x08000000
++#define MASU_MATTR_PIN_KOOPA 0x10000000
++static inline BOOL MasuDonkeyCheck(u32 mAttr)
++{
++    if (mAttr & MASU_MATTR_PIN_DK) {
++        return TRUE;
++    }
++    if (mAttr & MASU_MATTR_PIN_KOOPA) {
++        return FALSE;
++    }
++    return MasuDayCheck();
++}
++
+@@ -372,0 +448 @@
 +    int mp6StableSpaceDraw = FALSE;
-@@ -377,0 +438,10 @@
+@@ -377,0 +454,10 @@
 +    /* These matrices share one hook-model identity. Camera culling shifts
 +     * their ordinals and snaps the whole space group while the terrain keeps
 +     * interpolating. Keep membership stable during paced replay; the GPU
@@ -108,15 +125,21 @@
 +#endif
 +
 +    mp6_ao_decals(Hu3DCameraNo, FALSE);
-@@ -425 +495 @@
+@@ -415 +501 @@
+-                patNo = MasuDayCheck() ? 4 : 3;
++                patNo = MasuDonkeyCheck(masuP->mAttr) ? 4 : 3;
+@@ -425 +511 @@
 -        if (!mbCameraCullCheck(&pos, 200.0f)) {
 +        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
-@@ -477,0 +548 @@
+@@ -477,0 +564 @@
 +    mp6_ao_decals(Hu3DCameraNo, TRUE);
-@@ -493 +564 @@
+@@ -493 +580 @@
 -        if (!mbCameraCullCheck(&pos, 200.0f)) {
 +        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
-@@ -886,0 +958,27 @@
+@@ -830 +917 @@
+-                    if (!GwSystem.curTime) {
++                    if (MasuDonkeyCheck(mbMasuMAttrGet(id))) {
+@@ -886,0 +974,27 @@
 +/* Test-only: MP6_TEST_HATENA_ATTR=<mask> runs a ? space event as if on the
 + * next space (cycling the board) whose attributes match mask, with the
 + * player moved there first. Boards pick their ? event from the space's
@@ -144,44 +167,50 @@
 +    return id;
 +}
 +
-@@ -902 +1000 @@
+@@ -902 +1016 @@
 -        switch (mbMasuTypeGet(id)) {
 +        switch (mp6_test_masu_type(mbMasuTypeGet(id))) {
-@@ -919 +1017 @@
+@@ -911 +1025 @@
+-                    if (!GwSystem.curTime) {
++                    if (MasuDonkeyCheck(mbMasuMAttrGet(id))) {
+@@ -919 +1033 @@
 -                result = ev_MasuHatena(playerNo, id);
 +                result = ev_MasuHatena(playerNo, mp6_test_hatena_masu(playerNo, id));
-@@ -932,0 +1031,5 @@
+@@ -932,0 +1047,5 @@
 +                }
 +                break;
 +            case MASU_TYPE_MP4_CUSTOM: /* MP4 */
 +                if (masuev_Mp4CustomHook != NULL && !_CheckFlag(FLAG_BOARD_TUTORIAL)) {
 +                    result = masuev_Mp4CustomHook(playerNo, id);
-@@ -973,0 +1077 @@
+@@ -973,0 +1093 @@
 +    { MASU_TYPE_MP4_CUSTOM, TRUE }, /* MP4; also gives the 12-entry search in mbMasuDispCheck a real 12th row */
-@@ -1000,0 +1105,4 @@
+@@ -1000,0 +1121,4 @@
 +        /* [MP6] Quick Party: each board hook call is one board event (its
 +         * timed challenges and what to watch around them keep normal
 +         * speed, include/mp6_quick_play.h). */
 +        mp6_quick_play_event_begin(playerNo);
-@@ -1001,0 +1110 @@
+@@ -1001,0 +1126 @@
 +        mp6_quick_play_event_end();
-@@ -1038,0 +1148 @@
+@@ -1038,0 +1164 @@
 +        mp6_quick_play_event_begin(playerNo);
-@@ -1039,0 +1150 @@
+@@ -1039,0 +1166 @@
 +        mp6_quick_play_event_end();
-@@ -1074,0 +1186 @@
+@@ -1074,0 +1202 @@
 +        mp6_quick_play_event_begin(playerNo);
-@@ -1075,0 +1188 @@
+@@ -1075,0 +1204 @@
 +        mp6_quick_play_event_end();
-@@ -1228 +1341 @@
+@@ -1228 +1357 @@
 -        GwSystem.masuCapsule[i] = MASU_NULL;
 +        MASU_CAPSULE_REF(i) = MASU_NULL; /* STARLIT: was GwSystem.masuCapsule[i] up to MASU_MAX */
-@@ -1240 +1353 @@
+@@ -1240 +1369 @@
 -    GwSystem.masuCapsule[id] = capsuleNo;
 +    MASU_CAPSULE_REF(id) = capsuleNo; /* STARLIT: ids past the save table */
-@@ -2178,0 +2292 @@
+@@ -2178,0 +2308 @@
 +        { MASU_TYPE_MP4_CUSTOM, STATUS_COLOR_GREEN }, /* MP4 */
-@@ -2254,3 +2368,5 @@
+@@ -2206 +2336 @@
+-            color = MasuDayCheck() ? STATUS_COLOR_BLUE : STATUS_COLOR_RED;
++            color = MasuDonkeyCheck(mbMasuMAttrGet(id)) ? STATUS_COLOR_BLUE : STATUS_COLOR_RED;
+@@ -2254,3 +2384,5 @@
 -    u8 resultVisit[MASU_MAX];
 -    u8 candidateTbl[MASU_MAX];
 -    MASUPKINOKORESULT resultTbl[MASU_MAX];
@@ -190,3 +219,6 @@
 +    static u8 resultVisit[MASU_MAX];
 +    static s16 candidateTbl[MASU_MAX];
 +    static MASUPKINOKORESULT resultTbl[MASU_MAX];
+@@ -2339 +2471 @@
+-            || (!GwSystem.curTime && type == 6)) {
++            || (type == 6 && MasuDonkeyCheck(mbMasuMAttrGet(resultTbl[i].id)))) {
