@@ -46,6 +46,7 @@
 #include "mp4_data.h"
 #include "../../../src/mp4/mp4_board.h"
 #include "../../../src/mp4/mod_board.h"
+#include "board_script.h"
 
 #define CUSTOM_BOARD_ID (boardInfo->id)
 #define CUSTOM_DIR MOD_DATANUM(boardIndex, 0) /* data/w3n.bin in the mod folder */
@@ -72,6 +73,7 @@ typedef struct {
     u8 starIndex;
     u8 starCount;
     u8 starOrder[CUSTOM_STAR_MAX];
+    u8 script[BOARD_SCRIPT_SAVE_SIZE]; /* the board script's own bytes */
 } CUSTOMWORK;
 typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MOD_BOARD_WORK_OFS ? 1 : -1];
 
@@ -1462,14 +1464,39 @@ static void StarMasuActivate(void)
     GhostSync();
 }
 
+static BOOL scriptF; /* a board script (settings "script") runs this board's rules */
+
 /* mbStarMoveHookSet: after a star purchase the old space reverts and the next candidate is used. */
 static void StarMove(void)
 {
+    if (scriptF) {
+        starMasuId = (s16)SpaceScriptStarMove();
+        return;
+    }
     if (starMasuId > 0) {
         mbMasuTypeSet(starMasuId, 1);
     }
     work->starIndex = (u8)((work->starIndex + 1) % (work->starCount ? work->starCount : 1));
     StarMasuActivate();
+}
+
+/* ---- Day and night models (settings day_models, night_models) ---- */
+
+static void ModelsTimeApply(void)
+{
+    BOOL nightF = GwSystem.curTime != FALSE;
+    int i;
+
+    for (i = 0; i < modelNum && i < 64; i++) {
+        if (boardInfo->dayModels & (1ULL << i)) {
+            mbObjDispSet(modelMdl[i], !nightF);
+        } else if (boardInfo->nightModels & (1ULL << i)) {
+            mbObjDispSet(modelMdl[i], nightF);
+        }
+    }
+    if (boardInfo->dayModels | boardInfo->nightModels) {
+        OSReport("[CUSTOM] %s models shown\n", nightF ? "night" : "day");
+    }
 }
 
 /* ---- Happening space: coins found or lost ---- */
@@ -1728,6 +1755,10 @@ static void CustomCreate(void)
     work = (CUSTOMWORK *)((u8 *)GwSystem.boardWork + MOD_BOARD_WORK_OFS);
     if (mbSaveNewF) {
         memset(work, 0, sizeof(CUSTOMWORK));
+        if (getenv("MP6_MOD_TEST_NIGHT") != NULL && atoi(getenv("MP6_MOD_TEST_NIGHT")) != 0) {
+            GwSystem.curTime = GwSystem.nextTime = 1; /* test lever: the party starts at night */
+            OSReport("[CUSTOM] test: the party starts at night\n");
+        }
     }
     if (mbSaveNewF || roomStore.board != boardIndex) {
         RoomStoreReset();
@@ -1743,9 +1774,24 @@ static void CustomCreate(void)
     if (spaceNum < 0) {
         OSPanic(__FILE__, __LINE__, "custom board: no space file in data/%s.bin", CUSTOM_BOARD_ID);
     }
+    ModelsTimeApply();
     mbMasuInit(spaceNum);
     WrapSetup();
     size = SpacesPrepare();
+    scriptF = FALSE;
+    if (strcmp(boardInfo->script, "space") == 0) {
+        BOARDSCRIPTCTX ctx;
+
+        ctx.boardIndex = boardIndex;
+        ctx.info = boardInfo;
+        ctx.modelMdl = modelMdl;
+        ctx.modelNum = modelNum;
+        ctx.save = work->script;
+        ctx.newF = mbSaveNewF;
+        scriptF = SpaceScriptCreate(&ctx);
+    } else if (boardInfo->script[0] != '\0') {
+        OSReport("[CUSTOM] %s.ini: unknown board script \"%s\"\n", CUSTOM_BOARD_ID, boardInfo->script);
+    }
 
     mbScrollInit(0);                    /* free camera without collision bounds */
     if (wrapX > 0.0f || wrapZ > 0.0f) {
@@ -1759,7 +1805,11 @@ static void CustomCreate(void)
     if (mbSaveNewF) {
         StarOrderShuffle();
     }
-    StarMasuActivate();
+    if (scriptF) {
+        starMasuId = (s16)SpaceScriptStarActivate();
+    } else {
+        StarMasuActivate();
+    }
     mbStarMoveHookSet(StarMove);
     TwoWaySetup();
     if (wrapX > 0.0f || wrapZ > 0.0f || twoWayF) {
@@ -1769,7 +1819,9 @@ static void CustomCreate(void)
         EdgeCopySetup(TRUE);
     }
     mbev_MasuMp4CustomSet(Mp4OrbGiftMasuExec);
-    mbev_MasuHatenaSet(CustomMasuHatena);
+    if (!scriptF) {
+        mbev_MasuHatenaSet(CustomMasuHatena); /* a script sets its own */
+    }
     mbLightFuncSet(CustomLightSet, CustomLightReset);
     mbMusBoardOverrideSet(boardInfo->music[0], boardInfo->music[1]);
     WelcomeSet();
@@ -1794,6 +1846,10 @@ static void CustomCreate(void)
 
 static void CustomKill(void)
 {
+    if (scriptF) {
+        SpaceScriptKill();
+        scriptF = FALSE;
+    }
     freeLookF = FALSE;
     lightMatNum = 0;
     lightObj = NULL;

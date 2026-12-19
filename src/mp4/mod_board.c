@@ -51,6 +51,12 @@
  *                                       ; on its own (dark rooms are not drawn)
  *   room_cells = 0.1 4.0 ...            ; template.quarter-turns (anticlockwise from above) of every
  *                                       ; light_grid room, rows from the south-west going east
+ *   day_models = 1                      ; models shown only by day (here the sun)
+ *   night_models = 2 3                  ; models shown only by night (black hole, Rainbow Road)
+ *   script = space                      ; board script (mp4/boards/custom/space.c: Aurora Lane
+ *                                       ; Galaxy's rules; reads data/w3n.layout.json)
+ *   road_model = 3                      ; for the script: the night-only road model
+ *   station_model = 4                   ; for the script: the station model that turns
  *
  * MP6 board names: treetop, garage, faire, snowflake, castaway, clockwork. */
 #include "dolphin.h"
@@ -191,6 +197,27 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->freelookModel[0] = info->freelookModel[1] = -1;
     info->roomTemplateFirst = -1;
     info->freelookPadVariants = info->freelookPadTile = 1;
+    info->roadModel = info->stationModel = -1;
+}
+
+/* "1 3 4": model numbers (0-63) as a bit mask. */
+static unsigned long long ModelMaskRead(const char *p)
+{
+    unsigned long long mask = 0;
+    char *end;
+
+    while (*p != '\0') {
+        long n = strtol(p, &end, 10);
+        if (end == p) {
+            p++;
+            continue;
+        }
+        if (n >= 0 && n < 64) {
+            mask |= 1ULL << n;
+        }
+        p = end;
+    }
+    return mask;
 }
 
 static void IniRead(MODBOARDINFO *info)
@@ -335,6 +362,16 @@ static void IniRead(MODBOARDINFO *info)
             info->freelookPattern[n] = '\0';
         } else if (strcmp(key, "two_way") == 0) {
             info->twoWay = atoi(value) != 0;
+        } else if (strcmp(key, "script") == 0) {
+            TextCopy(info->script, sizeof(info->script), value);
+        } else if (strcmp(key, "day_models") == 0) {
+            info->dayModels = ModelMaskRead(value);
+        } else if (strcmp(key, "night_models") == 0) {
+            info->nightModels = ModelMaskRead(value);
+        } else if (strcmp(key, "road_model") == 0) {
+            info->roadModel = atoi(value);
+        } else if (strcmp(key, "station_model") == 0) {
+            info->stationModel = atoi(value);
         } else if (strcmp(key, "room_templates") == 0) {
             int first, num;
             if (sscanf(value, "%d %d", &first, &num) == 2 && first >= 0 && num > 0) {

@@ -67,6 +67,11 @@ typedef struct {
     int roomCellsSet;                  /* room_cells given for every light_grid room */
     unsigned char roomTemplate[MOD_BOARD_ROOM_MAX]; /* room_cells: template of each room (light_grid order) */
     unsigned char roomRot[MOD_BOARD_ROOM_MAX];      /* room_cells: quarter turns anticlockwise (seen from above) */
+    char script[16];                   /* script: board script name ("space"), "" none */
+    unsigned long long dayModels;      /* day_models: models (bit n = model n) shown only by day */
+    unsigned long long nightModels;    /* night_models: models shown only by night */
+    int roadModel;                     /* road_model: the script's night road model; -1 none */
+    int stationModel;                  /* station_model: the script's turning station model; -1 none */
 } MODBOARDINFO;
 
 /* Looks for data/w30.bin .. w39.bin and (re)reads their settings files. Returns how many exist. */
