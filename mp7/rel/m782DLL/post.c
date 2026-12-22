@@ -4,7 +4,7 @@ typedef void (*VoidFunc)(void);
 
 /* ---- startup.cpp: runs a NULL-terminated table of functions (_ctors, _dtors) ---- */
 
-void __exec_table(const VoidFunc *table)
+void M782_exec_table(const VoidFunc *table)
 {
     VoidFunc func;
     while ((func = *table++)) {

@@ -75,3 +75,10 @@ void __msl_assertion_failed(const char *condition, const char *file, int line)
 OSThread *OSGetCurrentThread(void) { return NULL; }
 s32 OSGetThreadPriority(OSThread *thread) { return 16; }
 BOOL OSIsThreadTerminated(OSThread *thread) { return TRUE; }
+
+/* The C++ runtime's array constructor. */
+void __construct_array(void *block, void (*ctor)(void *), void *dtor, u32 size, u32 num)
+{
+    u32 i;
+    for (i = 0; i < num; i++) ctor((u8 *)block + i * size);
+}

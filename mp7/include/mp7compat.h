@@ -63,6 +63,7 @@ static inline void MgScoreBoxCharColorSet(HUSPR_GROUPID box, int team)
 #define ColMapAttrParamGet ColAttrParamGet
 #define fn_800821B0 ColDirtyClear
 
+#define WipeStatGet WipeCheck
 #define GMesCreate GameMesCreate
 #define GMesStatGet GameMesStatGet
 #define Hu3DModelShadowMapReset(id) ((void)0)

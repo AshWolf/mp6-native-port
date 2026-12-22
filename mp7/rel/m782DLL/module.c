@@ -6,6 +6,11 @@ void mp7_m782_game_reset(void);
 void mp7_m782_lib_reset(void);
 void mp7_m782_post_reset(void);
 void mp7_m782_scorebox_reset(void);
+void fn_1_2298(void);
+void fn_1_2FE0(void);
+void fn_1_8B38(void);
+void fn_1_1CBB4(void);
+void fn_1_20F58(void);
 
 int mp7m782_prolog(void)
 {
@@ -13,6 +18,11 @@ int mp7m782_prolog(void)
     mp7_m782_lib_reset();
     mp7_m782_post_reset();
     mp7_m782_scorebox_reset();
+    fn_1_2298();
+    fn_1_2FE0();
+    fn_1_8B38();
+    fn_1_1CBB4();
+    fn_1_20F58();
     mp7PlayerConfSetup();
     ObjectSetup();
     return 0;
