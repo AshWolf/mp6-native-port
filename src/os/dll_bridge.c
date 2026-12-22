@@ -383,10 +383,18 @@ extern void mp4w01_reset(void);
 extern void modw30_reset(void);
 #include "../mp4/mod_board.h" /* custom boards w30-w39 */
 #define MOD_W30_CTORS { modw30_reset, 0 }
-/* MP7 8-player minigames (mp7/rel). */
-#define MP7_M778_CTORS { 0 }
+/* MP7 8-player minigames (mp7/rel), rows written by porting/mg7port.py. */
+/* mg7port begin */
+#define MP7_CTORS { 0 }
+#define MP7_MODULE_DLLS(X) \
+    X(mp7m707, "dll/mp7m707dll.rel", mp7m707_prolog, mp7m707_epilog, "mp7m707dll", MP7M707, MP7_CTORS) \
+    X(mp7m778, "dll/mp7m778dll.rel", mp7m778_prolog, mp7m778_epilog, "mp7m778dll", MP7M778, MP7_CTORS) \
+    X(mp7m780, "dll/mp7m780dll.rel", mp7m780_prolog, mp7m780_epilog, "mp7m780dll", MP7M780, MP7_CTORS) \
+    X(mp7m789, "dll/mp7m789dll.rel", mp7m789_prolog, mp7m789_epilog, "mp7m789dll", MP7M789, MP7_CTORS) \
+    X(mp7m790, "dll/mp7m790dll.rel", mp7m790_prolog, mp7m790_epilog, "mp7m790dll", MP7M790, MP7_CTORS) \
+    X(mp7m791, "dll/mp7m791dll.rel", mp7m791_prolog, mp7m791_epilog, "mp7m791dll", MP7M791, MP7_CTORS)
+/* mg7port end */
 #define MP4_MODULE_DLLS(X) \
-    X(mp7m778, "dll/mp7m778dll.rel", mp7m778_prolog, mp7m778_epilog, "mp7m778dll", MP7M778, MP7_M778_CTORS) \
     X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS) \
     X(mp4m428, "dll/mp4m428dll.rel", mp4m428_prolog, mp4m428_epilog, "mp4m428dll", MP4M428, MP4_M428_CTORS) \
     X(mp4m427, "dll/mp4m427dll.rel", mp4m427_prolog, mp4m427_epilog, "mp4m427dll", MP4M427, MP4_M427_CTORS) \
@@ -538,6 +546,7 @@ MP6_COVERAGE_DLLS(MP6_DECLARE_COVERAGE_RESET)
     X(mgmtournament, "dll/mgmtournamentdll.rel", mgmtournament_prolog, mgmtournament_epilog, "mgmtournamentdll", MGMTOURNAMENT, MP6_MGMTOURNAMENT_CTORS) \
     X(inst, "dll/instdll.rel", inst_prolog, inst_epilog, "instdll", INST, MP6_INST_CTORS) \
     MP4_MODULE_DLLS(X) \
+    MP7_MODULE_DLLS(X) \
     MP6_COVERAGE_DLLS(X)
 
 #define MP6_ENUM_RECOVERED_DLL(prefix, path, prolog, epilog, name, id, ctor_init) MP6_DLL_##id,

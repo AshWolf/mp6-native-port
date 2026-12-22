@@ -115,8 +115,8 @@ HuVecF lbl_1_data_C0[2] = {
 };
 
 #define M778_MOT(dir) \
-    { MP7_DATANUM(DATA_MAKE_NUM(dir, 0x00)), MP7_DATANUM(DATA_MAKE_NUM(dir, 0x03)), MP7_DATANUM(DATA_MAKE_NUM(dir - 6, 0x6D)), MP7_DATANUM(DATA_MAKE_NUM(dir, 0x02)), MP7_DATANUM(DATA_MAKE_NUM(dir - 6, 0x35)), \
-      MP7_DATANUM(DATA_MAKE_NUM(dir - 6, 0x6E)), MP7_DATANUM(DATA_MAKE_NUM(dir, 0x15)), MP7_DATANUM(DATA_MAKE_NUM(dir, 0x06)), MP7_DATANUM(DATA_MAKE_NUM(dir - 6, 0x31)) }
+    { DATA_MAKE_NUM(dir, 0x00), DATA_MAKE_NUM(dir, 0x03), DATA_MAKE_NUM(dir - 6, 0x6D), DATA_MAKE_NUM(dir, 0x02), DATA_MAKE_NUM(dir - 6, 0x35), \
+      DATA_MAKE_NUM(dir - 6, 0x6E), DATA_MAKE_NUM(dir, 0x15), DATA_MAKE_NUM(dir, 0x06), DATA_MAKE_NUM(dir - 6, 0x31) }
 
 u32 lbl_1_data_D8[12][9] = {
     M778_MOT(0xB0),
@@ -367,7 +367,7 @@ void fn_1_954(OMOBJ *obj)
                             Hu3DModelPosSetV(list[i]->mdlId, &lbl_1_data_C0[j]);
                             playerNo = list[i]->no;
                             if (!_CheckFlag(0x10010)) {
-                                GwPlayer[playerNo & 3].mgCoin = 10;
+                                GwPlayer[(playerNo) & 3].mgCoin = 10;
                             }
                             j++;
                         }
@@ -385,7 +385,7 @@ void fn_1_954(OMOBJ *obj)
                             Hu3DModelPosSet(list[i]->mdlId, 0.0f, 0.0f, 0.0f);
                             playerNo2 = list[i]->no;
                             if (!_CheckFlag(0x10010)) {
-                                GwPlayer[playerNo2 & 3].mgCoin = 10;
+                                GwPlayer[(playerNo2) & 3].mgCoin = 10;
                             }
                         }
                         else {
@@ -469,9 +469,6 @@ void fn_1_1134(OMOBJ *obj)
     for (i = 0; i < 9; i++) {
         work->motId[i] = CharMotionCreate(work->charNo, lbl_1_data_D8[work->charNo][i]);
     }
-    /* MP7 staged these in ARAM; here each read leaves the whole archive in the DVD heap. */
-    HuDataDirClose(lbl_1_data_D8[work->charNo][0]);
-    HuDataDirClose(lbl_1_data_D8[work->charNo][2]);
     CharMotionSet(work->charNo, work->motId[0]);
     work->motNo = work->motId[0];
     for (i = 0; i < 8; i++) {
