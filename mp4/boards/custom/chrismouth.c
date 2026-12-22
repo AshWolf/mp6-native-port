@@ -132,7 +132,7 @@ static void BendApply(void)
     memset(&bend, 0, sizeof(bend));
     bend.radius = s->curl > 0.01f ? 1000.0f / (s->curl * breath) : 0.0f;
     bend.flat = s->flat;
-    bend.maxAngle = 2.6f;
+    bend.maxAngle = 1.65f; /* a wall just past upright: the far side of town towers over the players */
     bend.amount = s->adrift;
     bend.gap = ctx.info->islandGap;
     bend.islandNum = ctx.info->islandNum;

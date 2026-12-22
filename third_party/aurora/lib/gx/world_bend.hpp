@@ -40,9 +40,17 @@ fn world_bend(v: vec3f) -> vec3f {
     let r = length(away);
     if (r > cfg.x) {
       let a = min((r - cfg.x) / focus.w, home.w);
-      let arm = focus.w - (p.y - focus.y);
-      let reach = cfg.x + arm * sin(a);
-      p = vec3f(focus.x + away.x / r * reach, focus.y + focus.w - arm * cos(a), p.z - away.y / r * (reach - r));
+      // Anything taller than the bowl's middle would come out inside out on the far side: up the wall,
+      // heights over 0.3 radii are squeezed to stay under 0.55.
+      var high = p.y - focus.y;
+      let tall = (high - 0.3 * focus.w) / (0.25 * focus.w);
+      if (tall > 0.0) {
+        high = mix(high, focus.w * (0.55 - 0.25 * exp(-tall)), clamp((r - cfg.x) / (0.5 * focus.w), 0.0, 1.0));
+      }
+      let arm = focus.w - high;
+      let on = r - cfg.x - a * focus.w;  // past the largest angle the land runs straight on
+      let reach = cfg.x + arm * sin(a) + on * cos(a);
+      p = vec3f(focus.x + away.x / r * reach, focus.y + focus.w - arm * cos(a) + on * sin(a), p.z - away.y / r * (reach - r));
     }
   }
   let q = vec4f(p, 1.0);

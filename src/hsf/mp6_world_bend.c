@@ -102,15 +102,25 @@ int mp6_world_bend_point(float *x, float *y, float *z)
 
         if (r > bend.flat) {
             float a = (r - bend.flat) / bend.radius;
-            float arm = bend.radius - (p[1] - focus[1]);
-            float reach;
+            float high = p[1] - focus[1];
+            float tall = (high - 0.3f * bend.radius) / (0.25f * bend.radius);
+            float arm, reach, on;
 
+            /* Up the wall, tall scenery is squeezed to stay short of the bowl's middle. */
+            if (tall > 0.0f) {
+                float s = (r - bend.flat) / (0.5f * bend.radius);
+
+                s = s > 1.0f ? 1.0f : s;
+                high += (bend.radius * (0.55f - 0.25f * expf(-tall)) - high) * s;
+            }
+            arm = bend.radius - high;
             if (a > bend.maxAngle) {
                 a = bend.maxAngle;
             }
-            reach = bend.flat + arm * sinf(a);
+            on = r - bend.flat - a * bend.radius; /* past the largest angle the land runs straight on */
+            reach = bend.flat + arm * sinf(a) + on * cosf(a);
             p[0] = focus[0] + ax / r * reach;
-            p[1] = focus[1] + bend.radius - arm * cosf(a);
+            p[1] = focus[1] + bend.radius - arm * cosf(a) + on * sinf(a);
             p[2] -= az / r * (reach - r);
         }
     }
