@@ -41,6 +41,7 @@ import native_support  # noqa: E402 -- explicit recovered system/support invento
 import native_inst  # noqa: E402 -- recovered minigame instruction screen
 import host_cpus  # noqa: E402 -- MP6_CPU_EXCLUDE affinity + default job count
 import native_namespace  # noqa: E402 -- shared REL-local namespace scanner
+import native_mp7  # noqa: E402 -- local mod: Mario Party 7 modules (starlit-src/mp7)
 import native_mp4  # noqa: E402 -- local mod: Mario Party 4 modules (starlit-src/mp4)
 
 NATIVE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # .../mp6-native
@@ -2393,6 +2394,8 @@ def collect_units(headless, coro_fibers=False, android=False):
         units.append((abs_path, flags, obj_name, "common"))
     if not android:  # local mod: MP4 modules ("mp4" flavor, see tools/native_mp4.py)
         for abs_path, flags, obj_name, flavor in native_mp4.units():
+            units.append((abs_path, flags, obj_name, flavor))
+        for abs_path, flags, obj_name, flavor in native_mp7.units():
             units.append((abs_path, flags, obj_name, flavor))
 
     # Platform sources: mode-suffixed obj names (NOT shared with the other

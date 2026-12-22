@@ -383,7 +383,10 @@ extern void mp4w01_reset(void);
 extern void modw30_reset(void);
 #include "../mp4/mod_board.h" /* custom boards w30-w39 */
 #define MOD_W30_CTORS { modw30_reset, 0 }
+/* MP7 8-player minigames (mp7/rel). */
+#define MP7_M778_CTORS { 0 }
 #define MP4_MODULE_DLLS(X) \
+    X(mp7m778, "dll/mp7m778dll.rel", mp7m778_prolog, mp7m778_epilog, "mp7m778dll", MP7M778, MP7_M778_CTORS) \
     X(mp4m412, "dll/mp4m412dll.rel", mp4m412_prolog, mp4m412_epilog, "mp4m412dll", MP4M412, MP4_M412_CTORS) \
     X(mp4m428, "dll/mp4m428dll.rel", mp4m428_prolog, mp4m428_epilog, "mp4m428dll", MP4M428, MP4_M428_CTORS) \
     X(mp4m427, "dll/mp4m427dll.rel", mp4m427_prolog, mp4m427_epilog, "mp4m427dll", MP4M427, MP4_M427_CTORS) \

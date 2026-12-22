@@ -55,6 +55,7 @@
 #include "mp6_load_trace.h"
 #include "mp6_decode_ahead.h"
 #include "mp6_boot.h" /* mp6_tick_count: scene prefetch recording window */
+#include "mp7_data.h"
 #include "mp4_data.h"      /* MP4: second disc ("mp4:" paths, MP4_DVD_ENTRY_BASE entries) */
 #include "../mp4/mp4_dvd.h" /* MP4: its FST + host files */
 #include "dvd_overlay.h"    /* mod folders over the disc (MP6_MOD_LIST) */
@@ -685,6 +686,9 @@ s32 mp6_dvd_path_to_entrynum(const char *path)
     /* Mod folder: "mod:<path>" resolves under the mod root's files/. */
     if (strncmp(path, MOD_DVD_PATH_PREFIX, MOD_DVD_PATH_PREFIX_LEN) == 0) {
         return mod_dvd_path_to_entrynum(path + MOD_DVD_PATH_PREFIX_LEN);
+    }
+    if (strncmp(path, MP7_DVD_PATH_PREFIX, MP7_DVD_PATH_PREFIX_LEN) == 0) {
+        return mp7_dvd_path_to_entrynum(path + MP7_DVD_PATH_PREFIX_LEN);
     }
     fst_load_once();
     if (!g_fstOk) return -1;

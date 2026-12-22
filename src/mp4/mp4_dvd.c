@@ -245,9 +245,10 @@ static void mp4_load_once(void)
  * board plugin. Each distinct path that exists gets a slot; its entry number
  * is MOD_DVD_ENTRY_BASE + slot + 1. The file size is taken when the slot is
  * made, so rebuild the board before starting the game. */
-#define MOD_SLOT_CAP 32
+#define MOD_SLOT_CAP 96
 
 typedef struct {
+    const char *root; /* files/ directory it lives under: the mod folder or the MP7 disc */
     char *relPath;
     uint32_t length;
     Mp4DiscFile disc;
@@ -288,7 +289,7 @@ static ModFile *mod_file_get(int32_t entry)
     return &g_modFiles[i - 1];
 }
 
-int32_t mod_dvd_path_to_entrynum(const char *path)
+static int32_t mod_slot_for(const char *root, const char *path)
 {
     char hostPath[MP4_PATH_CAP];
     Mp6HostFile *file;
@@ -296,13 +297,12 @@ int32_t mod_dvd_path_to_entrynum(const char *path)
     int i;
     size_t len;
 
-    if (path == NULL || !mod_resolve_root()) return -1;
     while (*path == '/') path++;
     for (i = 0; i < g_modFileCount; i++) {
-        if (strcmp(g_modFiles[i].relPath, path) == 0) return (int32_t)(MOD_DVD_ENTRY_BASE + i + 1);
+        if (g_modFiles[i].root == root && strcmp(g_modFiles[i].relPath, path) == 0) return (int32_t)(MOD_DVD_ENTRY_BASE + i + 1);
     }
     if (g_modFileCount >= MOD_SLOT_CAP) return -1;
-    if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_modFilesRoot, path) != 0) return -1;
+    if (mp6_path_join_checked(hostPath, sizeof(hostPath), root, path) != 0) return -1;
     file = mp6_host_file_open(hostPath);
     if (file == NULL) {
         printf("[MOD] \"%s\" not found (looked for \"%s\")\n", path, hostPath);
@@ -316,6 +316,7 @@ int32_t mod_dvd_path_to_entrynum(const char *path)
     g_modFiles[g_modFileCount].relPath = (char *)malloc(len + 1);
     if (g_modFiles[g_modFileCount].relPath == NULL) return -1;
     memcpy(g_modFiles[g_modFileCount].relPath, path, len + 1);
+    g_modFiles[g_modFileCount].root = root;
     g_modFiles[g_modFileCount].length = (uint32_t)size;
     memset(&g_modFiles[g_modFileCount].disc, 0, sizeof(Mp4DiscFile));
     g_modFileCount++;
@@ -325,11 +326,36 @@ int32_t mod_dvd_path_to_entrynum(const char *path)
     return (int32_t)(MOD_DVD_ENTRY_BASE + g_modFileCount);
 }
 
+int32_t mod_dvd_path_to_entrynum(const char *path)
+{
+    if (path == NULL || !mod_resolve_root()) return -1;
+    return mod_slot_for(g_modFilesRoot, path);
+}
+
+/* MP7_DISC_ROOT, else <parent of starlit-src>/mp7-disc/GP7E01. */
+int32_t mp7_dvd_path_to_entrynum(const char *path)
+{
+    static char root[MP4_PATH_CAP];
+    if (path == NULL) return -1;
+    if (root[0] == '\0') {
+        const char *env = getenv("MP7_DISC_ROOT");
+        char guess[MP4_PATH_CAP];
+        if (env != NULL && env[0] != '\0') {
+            if (mp6_path_join_checked(root, sizeof(root), env, "files") != 0) root[0] = '\0';
+        } else if (mp6_path_copy_checked(guess, sizeof(guess), __FILE__) == 0) {
+            mp4_strip_components(guess, 4);
+            if (mp6_path_join_checked(root, sizeof(root), guess, "mp7-disc/GP7E01/files") != 0) root[0] = '\0';
+        }
+        if (root[0] == '\0') return -1;
+    }
+    return mod_slot_for(root, path);
+}
+
 static Mp6HostFile *mod_acquire(ModFile *m)
 {
     char hostPath[MP4_PATH_CAP];
     if (m->disc.file == NULL) {
-        if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_modFilesRoot, m->relPath) != 0) return NULL;
+        if (mp6_path_join_checked(hostPath, sizeof(hostPath), m->root, m->relPath) != 0) return NULL;
         m->disc.file = mp6_host_file_open(hostPath);
         if (m->disc.file == NULL) return NULL;
     }
