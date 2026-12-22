@@ -14,8 +14,8 @@ u32 frand();
 #define M791_WIN_STAR(no)                    \
     {                                        \
         s32 playerNo = (no);                 \
-        if (!_CheckFlag(0x10010)) {          \
-            GwPlayer[(playerNo) & 3].mgCoin = 10;   \
+        if (!_CheckFlag(FLAG_MG_PRACTICE)) {          \
+            GwPlayer[(playerNo) & 3].mgCoinBonus = 10;   \
         }                                    \
     }
 

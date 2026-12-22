@@ -1,5 +1,6 @@
 /* Shared by the MP7 minigame modules: the eight-player configuration. */
 #include "mp7compat.h"
+#include "mp7_board.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,20 +12,17 @@ GW_PLAYER_CONF mp7PlayerConf[8];
 
 void mp7PlayerConfSetup(void)
 {
-    int i, c;
-    int used = 0;
+    int i;
     for (i = 0; i < 4; i++) {
         mp7PlayerConf[i] = GwPlayerConf[i];
-        mp7PlayerConf[i].padNo = i;
+        if (mp7PlayerConf[i].padNo < 0 || mp7PlayerConf[i].padNo > 3) mp7PlayerConf[i].padNo = i;
         mp7PlayerConf[i].grpNo = i;
         /* The test tool's all-computer runs: this path does not apply the lever to slot 0. */
         if (getenv("MP6_TEST_ALL_COM") != NULL) mp7PlayerConf[i].type = 1;
-        used |= 1 << mp7PlayerConf[i].charNo;
     }
-    for (i = 4, c = 0; i < 8; i++, c++) {
-        while (used & (1 << c)) c++;
+    for (i = 4; i < 8; i++) {
         mp7PlayerConf[i] = mp7PlayerConf[i - 4];
-        mp7PlayerConf[i].charNo = c;
+        mp7PlayerConf[i].charNo = mp7_board_partner(i - 4);
     }
     for (i = 0; i < 8; i++) {
         printf("[MP7] player %d: char %d pad %d team %d type %d\n", i, mp7PlayerConf[i].charNo,

@@ -589,8 +589,8 @@ void fn_1_ED8(OMOBJ *obj)
                         p[i]->curMot = p[i]->mot[1];
                         {
                             s32 playerNo = p[i]->no;
-                            if (!_CheckFlag(0x10010)) {
-                                GwPlayer[(playerNo) & 3].mgCoin = 10;
+                            if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                                GwPlayer[(playerNo) & 3].mgCoinBonus = 10;
                             }
                         }
                     } else {
@@ -634,8 +634,8 @@ void fn_1_ED8(OMOBJ *obj)
                         p[i]->curMot = p[i]->mot[1];
                         {
                             s32 playerNo = p[i]->no;
-                            if (!_CheckFlag(0x10010)) {
-                                GwPlayer[(playerNo) & 3].mgCoin = 10;
+                            if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                                GwPlayer[(playerNo) & 3].mgCoinBonus = 10;
                             }
                         }
                     } else {

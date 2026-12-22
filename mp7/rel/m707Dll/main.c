@@ -192,8 +192,8 @@ void fn_1_79C(s16 mode, s16 frameNo)
                     charTbl[GwPlayerConf[player[j]->playerNo].grpNo * 2 + side] = player[j]->charNo;
                     cnt++;
                     playerNo = player[j]->playerNo;
-                    if (!_CheckFlag(FLAG_MG_CIRCUIT)) {
-                        GwPlayer[(playerNo) & 3].mgCoin = 10;
+                    if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                        GwPlayer[(playerNo) & 3].mgCoinBonus = 10;
                     }
                 }
             }

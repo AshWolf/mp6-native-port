@@ -460,6 +460,8 @@ int mp6_enh_heap_scale(void)
     enh_base(&v);
     (void)enh_env_int("MP6_ENH_HEAP_SCALE", &v.heapScale);
     mp6_enh_values_sanitize(&v);
+    /* MP7 eight-player games overflow the DVD heap below x4. */
+    if (getenv("MP7_8P") != NULL && v.heapScale < 4) return 4;
     return v.heapScale;
 }
 

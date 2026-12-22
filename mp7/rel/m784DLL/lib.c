@@ -4173,8 +4173,8 @@ M784_MGCORE *fn_1_1DF5C(M784_MGCORE *core, s16 del)
             s32 i;
             for (i = 0; i < 8; i++) {
                 s32 player = cur->players[i];
-                if (player >= 0 && !_CheckFlag(0x10010)) {
-                    GwPlayer[(player) & 3].mgCoin = 10;
+                if (player >= 0 && !_CheckFlag(FLAG_MG_PRACTICE)) {
+                    GwPlayer[(player) & 3].mgCoinBonus = 10;
                 }
             }
         }
@@ -4353,7 +4353,7 @@ void fn_1_1E594(void)
 
 void fn_1_1E774(s32 mes)
 {
-    if (!_CheckFlag(0x10010)) {
+    if (!_CheckFlag(FLAG_MG_PRACTICE)) {
         M784_MGCORE *core = lbl_1_bss_74;
         core->gmesId = GMesCreate(14, mes);
         HuAudJinglePlay(0x67);

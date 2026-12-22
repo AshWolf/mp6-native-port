@@ -1,44 +1,46 @@
 --- a/src/REL/instDll/setup.c
 +++ b/src/REL/instDll/setup.c
-@@ -2,0 +3 @@
+@@ -2,0 +3,2 @@
++#include "mp7_board.h" /* STARLIT */
 +#include "mp6_widescreen.h"
-@@ -187 +188,2 @@
+@@ -187 +189,2 @@
 -    if (lbl_1_bss_36 >= INST_MINIGAME_COUNT) {
 +    /* STARLIT: the table grows past MP6's 82 rows (ported games); stop at its DLL_NONE row. */
 +    if (lbl_1_bss_36 >= MG_TBL_CAPACITY || MgDataTbl[lbl_1_bss_36].ovl == (u16)DLL_NONE) {
-@@ -256 +258,3 @@
+@@ -256 +259,3 @@
 -    if (omprevovl >= 6 && omprevovl <= DLL_m699dll &&
 +    /* STARLIT: returning from a ported minigame counts as returning from a minigame too. */
 +    if (((omprevovl >= 6 && omprevovl <= DLL_m699dll)
 +         || (MgNoGet(omprevovl) >= 0 && (MgDataTbl[MgNoGet(omprevovl)].flag & MG_FLAG_PORTED))) &&
-@@ -366,0 +371,2 @@
+@@ -367 +372,4 @@
+-    if (!_CheckFlag(FLAG_STORY_MAP4_COMPLETE) || !GWMgInstDispGet()) {
 +    /* STARLIT: ported minigames get this screen too, with their own game's text and picture
 +     * (Mp4MgTableExtend fills their rows). */
-@@ -620,0 +627,6 @@
++    /* STARLIT: the MP7 eight-player games have no instruction text or picture yet. */
++    if (!_CheckFlag(FLAG_STORY_MAP4_COMPLETE) || !GWMgInstDispGet() || mp7_board_row(lbl_1_bss_36)) {
+@@ -620,0 +629,6 @@
 +            /* STARLIT: MP4's text was laid out for its 412-wide window; at 400 the last letter of
 +             * its longest lines wraps onto a line of its own and pushes text out of the window.
 +             * A multiple of 16, or the window frame shows a seam. */
 +            if (lbl_1_bss_20->flag & MG_FLAG_PORTED) {
 +                instSize.x = 432;
 +            }
-@@ -681,2 +693,2 @@
+@@ -681,2 +695,2 @@
 -        HuWinPosSet(ctrlWinId[0], 1000, 0);
 -        HuWinPosSet(instWinId[0], 1000, 0);
 +        HuWinPosSet(ctrlWinId[0], 1000+mp6_widescreen_half_width_delta(), 0);
 +        HuWinPosSet(instWinId[0], 1000+mp6_widescreen_half_width_delta(), 0);
-@@ -688 +700 @@
+@@ -688 +702 @@
 -            HuWinPosSet(ctrlWinId[0], ((1-HuSin((i/20.0)*90))*400)+ctrlPos.x, ctrlPos.y);
 +            HuWinPosSet(ctrlWinId[0], ((1-HuSin((i/20.0)*90))*(400+mp6_widescreen_half_width_delta()))+ctrlPos.x, ctrlPos.y);
-@@ -710,2 +722,2 @@
+@@ -710,2 +724,2 @@
 -                HuWinPosSet(ctrlWinId[1], 1000, 0);
 -                HuWinPosSet(instWinId[1], 1000, 0);
 +                HuWinPosSet(ctrlWinId[1], 1000+mp6_widescreen_half_width_delta(), 0);
 +                HuWinPosSet(instWinId[1], 1000+mp6_widescreen_half_width_delta(), 0);
-@@ -853 +865 @@
+@@ -853 +867 @@
 -        HuWinPosSet(ctrlWinId[0], ((1-HuCos((i/10.0)*90))*400)+ctrlPos.x, ctrlPos.y);
 +        HuWinPosSet(ctrlWinId[0], ((1-HuCos((i/10.0)*90))*(400+mp6_widescreen_half_width_delta()))+ctrlPos.x, ctrlPos.y);
-@@ -876 +888 @@
+@@ -876 +890 @@
 -    mode = (s32)process->property;
 +    mode = (s32)(intptr_t)process->property;
-@@ -1102,0 +1115 @@
-+

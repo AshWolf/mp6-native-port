@@ -2277,14 +2277,14 @@ void fn_1_8B38(M790_PL *pl)
                 MgSeq8PWinSet(pl->charNo, M790_PARTNER(pl)->charNo, -1, -1, -1, -1, -1, -1);
                 {
                     s32 playerNo = pl->no;
-                    if (!_CheckFlag(0x10010)) {
-                        GwPlayer[(playerNo) & 3].mgCoin = 10;
+                    if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                        GwPlayer[(playerNo) & 3].mgCoinBonus = 10;
                     }
                 }
                 {
                     s32 playerNo = M790_PARTNER(pl)->no;
-                    if (!_CheckFlag(0x10010)) {
-                        GwPlayer[(playerNo) & 3].mgCoin = 10;
+                    if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                        GwPlayer[(playerNo) & 3].mgCoinBonus = 10;
                     }
                 }
                 pl->mode++;

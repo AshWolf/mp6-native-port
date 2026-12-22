@@ -285,7 +285,7 @@ u8 fn_1_22E74(M782_TIMER *timer)
 
 void fn_1_22EB4(M782_TIMER *timer, s32 recordTime)
 {
-    if (!_CheckFlag(0x10010)) {
+    if (!_CheckFlag(FLAG_MG_PRACTICE)) {
         MgTimerRecordSet(timer->timer, recordTime);
     }
 }

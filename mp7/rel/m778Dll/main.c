@@ -366,8 +366,8 @@ void fn_1_954(OMOBJ *obj)
                             lbl_1_data_314[j] = list[i]->charNo;
                             Hu3DModelPosSetV(list[i]->mdlId, &lbl_1_data_C0[j]);
                             playerNo = list[i]->no;
-                            if (!_CheckFlag(0x10010)) {
-                                GwPlayer[(playerNo) & 3].mgCoin = 10;
+                            if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                                GwPlayer[(playerNo) & 3].mgCoinBonus = 10;
                             }
                             j++;
                         }
@@ -384,8 +384,8 @@ void fn_1_954(OMOBJ *obj)
                             lbl_1_data_314[1] = -1;
                             Hu3DModelPosSet(list[i]->mdlId, 0.0f, 0.0f, 0.0f);
                             playerNo2 = list[i]->no;
-                            if (!_CheckFlag(0x10010)) {
-                                GwPlayer[(playerNo2) & 3].mgCoin = 10;
+                            if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                                GwPlayer[(playerNo2) & 3].mgCoinBonus = 10;
                             }
                         }
                         else {

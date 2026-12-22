@@ -629,8 +629,8 @@ void fn_1_16E8(s16 mode, s16 frame)
                 if (list[j]->unkDC == 0) {
                     winner[num++] = list[j]->charNo;
                     k = list[j]->no;
-                    if (!_CheckFlag(0x10010)) {
-                        GwPlayer[(k) & 3].mgCoin = 10;
+                    if (!_CheckFlag(FLAG_MG_PRACTICE)) {
+                        GwPlayer[(k) & 3].mgCoinBonus = 10;
                     }
                 }
             }
