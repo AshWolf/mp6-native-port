@@ -2073,6 +2073,8 @@ PLATFORM_SOURCES_COMMON = [
                                      # neighbors; BOTH modes because its one caller is the
                                      # shared Hu3DExec patch hook -- a permanently-false
                                      # branch in headless (nothing there can enable it).
+    "src/hsf/mp6_vtx_light.c", # custom boards: lit vertex colours
+    "src/hsf/mp6_world_bend.c", # custom boards: the board folds and breaks into islands
     "src/hsf/mp6_ambient_occlusion.c", # optional 3D-camera shading boundary; headless no-op
     "src/hsf/mp6_grounding.c", # AO-gated W01 visual grounding; gameplay positions untouched
     "src/hsf/mp6_fi_model.c",  # Unlocked FPS identity/camera metadata (include/

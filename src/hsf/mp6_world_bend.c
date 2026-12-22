@@ -1,0 +1,186 @@
+/* World bend, game side: builds the parameter block for Aurora's GXSetWorldBend and does the same
+ * sum on the CPU for visibility tests. The shader's half is third_party/aurora/lib/gx/world_bend.hpp;
+ * keep the two in step. */
+#include "dolphin.h"
+#include "game/hu3d.h"
+#include <math.h>
+#include <string.h>
+
+#include "mp6_world_bend.h"
+
+/* third_party/aurora/include/dolphin/gx/GXAurora.h (game code sees the decomp's GX headers). */
+#define GX_WORLD_BEND_HEADER 40
+extern void GXSetWorldBend(const float *values, unsigned int count);
+
+static MP6_WORLD_BEND bend;
+static int bendOn;
+static int bendSent;
+static unsigned char levelF[HU3D_MODEL_MAX];
+static float block[GX_WORLD_BEND_HEADER + 8 * MP6_BEND_ISLAND_MAX]; /* as last sent */
+static int blockNum;
+static float focus[3]; /* the board camera's target when it was last set */
+
+void mp6_world_bend_set(const MP6_WORLD_BEND *b)
+{
+    bendOn = b != NULL && (b->radius > 0.0f || b->amount > 0.0f);
+    if (bendOn) {
+        bend = *b;
+    }
+    if (b == NULL) {
+        memset(levelF, 0, sizeof(levelF));
+    }
+}
+
+static void Carry(const MP6_BEND_ISLAND *i, const float *p, float *out)
+{
+    float a = i->tilt * 0.017453293f;
+    float x = p[0] - i->x;
+
+    out[0] = i->x + i->dx + x * cosf(a) - p[1] * sinf(a);
+    out[1] = i->dy + x * sinf(a) + p[1] * cosf(a);
+    out[2] = p[2] + i->dz;
+}
+
+static void Drift(const float *p, float *out)
+{
+    float d0 = 1e30f, d1 = 1e30f, u, t, a[3], b[3];
+    int i0 = 0, i1 = 0, i;
+
+    for (i = 0; i < bend.islandNum; i++) {
+        float d = hypotf(p[0] - bend.island[i].x, p[2] - bend.island[i].z);
+
+        if (d < d0) {
+            d1 = d0; i1 = i0; d0 = d; i0 = i;
+        } else if (d < d1) {
+            d1 = d; i1 = i;
+        }
+    }
+    u = 1.0f - (d1 - d0) / bend.gap;
+    u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+    t = 0.5f * u * u * (3.0f - 2.0f * u);
+    Carry(&bend.island[i0], p, a);
+    Carry(&bend.island[i1], p, b);
+    for (i = 0; i < 3; i++) {
+        out[i] = a[i] + (b[i] - a[i]) * t;
+    }
+}
+
+static void HomeGet(float *home)
+{
+    int i;
+
+    home[0] = home[1] = home[2] = 0.0f;
+    if (bend.amount > 0.0f && bend.islandNum > 0) {
+        Drift(focus, home);
+        for (i = 0; i < 3; i++) {
+            home[i] -= focus[i];
+        }
+    }
+}
+
+int mp6_world_bend_point(float *x, float *y, float *z)
+{
+    float p[3] = { *x, *y, *z };
+    int i;
+
+    if (!bendOn) {
+        return 0;
+    }
+    if (bend.amount > 0.0f && bend.islandNum > 0) {
+        float home[3], d[3];
+
+        HomeGet(home);
+        Drift(p, d);
+        for (i = 0; i < 3; i++) {
+            p[i] += (d[i] - home[i] - p[i]) * bend.amount;
+        }
+    }
+    if (bend.radius > 0.0f) {
+        float ax = p[0] - focus[0];
+        float az = focus[2] - p[2] > 0.0f ? focus[2] - p[2] : 0.0f;
+        float r = hypotf(ax, az);
+
+        if (r > bend.flat) {
+            float a = (r - bend.flat) / bend.radius;
+            float arm = bend.radius - (p[1] - focus[1]);
+            float reach;
+
+            if (a > bend.maxAngle) {
+                a = bend.maxAngle;
+            }
+            reach = bend.flat + arm * sinf(a);
+            p[0] = focus[0] + ax / r * reach;
+            p[1] = focus[1] + bend.radius - arm * cosf(a);
+            p[2] -= az / r * (reach - r);
+        }
+    }
+    *x = p[0];
+    *y = p[1];
+    *z = p[2];
+    return 1;
+}
+
+void mp6_world_bend_camera(int camera, float (*view)[4])
+{
+    float *v = block;
+    Mtx inv;
+    int i, n;
+
+    if (!bendOn || camera != 0) {
+        return;
+    }
+    focus[0] = Hu3DCamera[camera].target.x;
+    focus[1] = Hu3DCamera[camera].target.y;
+    focus[2] = Hu3DCamera[camera].target.z;
+    memset(block, 0, sizeof(block));
+    PSMTXInverse(view, inv);
+    memcpy(&v[0], inv, sizeof(Mtx));
+    memcpy(&v[12], view, sizeof(Mtx));
+    memcpy(&v[24], focus, sizeof(focus));
+    v[27] = bend.radius;
+    v[28] = bend.flat;
+    v[29] = bend.islandNum > 0 ? bend.amount : 0.0f;
+    v[30] = bend.gap > 1.0f ? bend.gap : 1.0f;
+    v[31] = (float)bend.islandNum;
+    HomeGet(&v[32]);
+    v[35] = bend.maxAngle;
+    n = v[29] > 0.0f ? bend.islandNum : 0;
+    for (i = 0; i < n; i++) {
+        const MP6_BEND_ISLAND *s = &bend.island[i];
+        float *o = &v[GX_WORLD_BEND_HEADER + 8 * i];
+
+        o[0] = s->x;
+        o[1] = s->z;
+        o[2] = s->dx;
+        o[3] = s->dz;
+        o[4] = s->dy;
+        o[5] = cosf(s->tilt * 0.017453293f);
+        o[6] = sinf(s->tilt * 0.017453293f);
+    }
+    blockNum = GX_WORLD_BEND_HEADER + 8 * n;
+    GXSetWorldBend(v, blockNum);
+    bendSent = 1;
+}
+
+void mp6_world_bend_level(int model)
+{
+    if (model >= 0 && model < HU3D_MODEL_MAX) {
+        levelF[model] = 1;
+    }
+}
+
+void mp6_world_bend_model(int model, int begin)
+{
+    if (bendSent && levelF[model]) {
+        /* Transparent parts are queued and drawn at the end of the layer: such models must be opaque. */
+        GXSetWorldBend(begin ? NULL : block, begin ? 0 : blockNum);
+    }
+}
+
+void mp6_world_bend_end(void)
+{
+    if (bendSent) {
+        GXSetWorldBend(NULL, 0);
+        bendSent = 0;
+    }
+}

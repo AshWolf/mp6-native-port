@@ -5,6 +5,7 @@
 #include "gx.hpp"
 #include "gx_fmt.hpp"
 #include "shader_info.hpp"
+#include "world_bend.hpp"
 
 #include <dolphin/gx/GXEnum.h>
 
@@ -1277,7 +1278,7 @@ std::string build_shader_source(const ShaderConfig& config) noexcept {
           "\n    let in_vidx = iidx;"
           "\n    let in_pos = {};"
           "\n    let in_pnmtxidx = {};"
-          "\n    let mv_pos = vec4f(in_pos, 1.0) * ubuf.postex_mtx[in_pnmtxidx];",
+          "\n    let mv_pos = world_bend(vec4f(in_pos, 1.0) * ubuf.postex_mtx[in_pnmtxidx]);",
           attr_load(config, GX_VA_POS, "in_vidx"sv), attr_load(config, GX_VA_PNMTXIDX, "in_vidx"sv));
     } else {
       // GX_LINES / GX_LINESTRIP: each instance = two vertices, expand to quad
@@ -1292,8 +1293,8 @@ std::string build_shader_source(const ShaderConfig& config) noexcept {
           "\n    let pnmtxidx_a = {};"
           "\n    let pnmtxidx_b = {};"
           "\n    let in_pnmtxidx = select(pnmtxidx_a, pnmtxidx_b, use_b);"
-          "\n    let mv_pos_a = vec4f(pos_a, 1.0) * ubuf.postex_mtx[pnmtxidx_a];"
-          "\n    let mv_pos_b = vec4f(pos_b, 1.0) * ubuf.postex_mtx[pnmtxidx_b];"
+          "\n    let mv_pos_a = world_bend(vec4f(pos_a, 1.0) * ubuf.postex_mtx[pnmtxidx_a]);"
+          "\n    let mv_pos_b = world_bend(vec4f(pos_b, 1.0) * ubuf.postex_mtx[pnmtxidx_b]);"
           "\n    let mv_pos = select(mv_pos_a, mv_pos_b, use_b);",
           config.lineMode == 1 ? 2 : 1, attr_load(config, GX_VA_POS, "vidx_a"sv),
           attr_load(config, GX_VA_POS, "vidx_b"sv), attr_load(config, GX_VA_PNMTXIDX, "vidx_a"sv),
@@ -1336,7 +1337,7 @@ std::string build_shader_source(const ShaderConfig& config) noexcept {
 
   if (config.lineMode == 0) {
     vtxXfrAttrsPre += fmt::format(
-        "\n    let mv_pos = vec4f({}, 1.0) * ubuf.postex_mtx[in_pnmtxidx];"
+        "\n    let mv_pos = world_bend(vec4f({}, 1.0) * ubuf.postex_mtx[in_pnmtxidx]);"
         "\n    out.pos = vec4f(mv_pos, 1.0) * ubuf.proj;",
         vtx_attr(config, GX_VA_POS));
   } else if (config.lineMode == 3) {
@@ -1930,6 +1931,7 @@ var<storage, read> vbuf: array<u32>;
 var<storage, read> abuf: array<u32>;
 @group(1) @binding(0)
 var<uniform> ubuf: Uniform;{1}
+{11}
 
 struct VertexOutput {{
     @builtin(position) pos: vec4f,{2}
@@ -1950,7 +1952,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {{{6}{5}
 )""",
                                         uniBufAttrs, texBindings, vtxOutAttrs, vtxInAttrs, vtxXfrAttrs, fragmentFn,
                                         fragmentFnPre, vtxXfrAttrsPre, uniformPre, shader_helpers(),
-                                        PackedArrayStart ? "array<vec4u, 3>" : "array<u32, 12>");
+                                        PackedArrayStart ? "array<vec4u, 3>" : "array<u32, 12>", WorldBendWgsl);
   if (EnableDebugPrints) {
     Log.info("Generated shader (hash {:x}): {}", hash, shaderSource);
   }

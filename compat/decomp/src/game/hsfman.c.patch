@@ -3,7 +3,7 @@
 @@ -6,0 +7,2 @@
 +#include <stdio.h>
 +#include <stdlib.h>
-@@ -8,0 +11,8 @@
+@@ -8,0 +11,9 @@
 +#include "mp6_widescreen.h" /* widescreen support */
 +#include "mp6_freecam.h" /* runtime Mods-page freecam override */
 +#include "mp6_fi_model.h" /* retained-frame matrix identity capture */
@@ -12,7 +12,8 @@
 +#include "mp6_boot.h" /* checked pointer-derived legacy allocation tags */
 +#include "mp6_ambient_occlusion.h" /* optional port-owned scene shading */
 +#include "mp6_draw_census.h" /* MP6_DRAW_CENSUS */
-@@ -91,0 +102,26 @@ static BOOL modelKillAllF;
++#include "mp6_world_bend.h" /* custom boards: the fold and the islands */
+@@ -91,0 +103,26 @@
 +static HSF_OBJECT *mp6_hsf_rebase_object(const HSF_DATA *hsf,
 +                                          HSF_OBJECT *objectCopy,
 +                                          const HSF_OBJECT *source)
@@ -39,10 +40,10 @@
 +    return (HSF_OBJECT *)((u8 *)objectCopy + delta);
 +}
 +
-@@ -103 +139 @@ void Hu3DInit(void)
+@@ -103 +140 @@
 -    for(modelP, index=0; index<HU3D_MODEL_MAX; index++, modelP++) {
 +    for(index=0; index<HU3D_MODEL_MAX; index++, modelP++) {
-@@ -121,5 +157,5 @@ void Hu3DInit(void)
+@@ -121,5 +158,5 @@
 -    reflectAnim[0] = HuSprAnimRead(refMapData0);
 -    reflectAnim[1] = HuSprAnimRead(refMapData1);
 -    reflectAnim[2] = HuSprAnimRead(refMapData2);
@@ -53,7 +54,7 @@
 +    reflectAnim[2] = mp6_anim_read_sized(refMapData2, sizeof(refMapData2));
 +    reflectAnim[3] = mp6_anim_read_sized(refMapData3, sizeof(refMapData3));
 +    reflectAnim[4] = mp6_anim_read_sized(refMapData4, sizeof(refMapData4));
-@@ -127,5 +163,5 @@ void Hu3DInit(void)
+@@ -127,5 +164,5 @@
 -    toonAnim = HuSprAnimRead(toonMapData);
 -    hiliteAnim[0] = HuSprAnimRead(hiliteData);
 -    hiliteAnim[1] = HuSprAnimRead(hiliteData2);
@@ -64,10 +65,10 @@
 +    hiliteAnim[1] = mp6_anim_read_sized(hiliteData2, sizeof(hiliteData2));
 +    hiliteAnim[2] = mp6_anim_read_sized(hiliteData3, sizeof(hiliteData3));
 +    hiliteAnim[3] = mp6_anim_read_sized(hiliteData4, sizeof(hiliteData4));
-@@ -154 +190 @@ void Hu3DInit(void)
+@@ -154 +191 @@
 -/* Called once at the start of each main render frame before game logic and drawing. */
 +
-@@ -201,0 +238,11 @@ void Hu3DExec(void)
+@@ -201,0 +239,11 @@
 +    /* MP6 native port -- freecam (include/mp6_freecam.h): override the
 +     * main camera at Hu3DExec entry, AFTER every game-side camera write this
 +     * tick (HuPrcCall already returned) and BEFORE Hu3DCameraSet consumes
@@ -79,7 +80,7 @@
 +     * callback in this function. */
 +    mp6_fi_capture_context_reset();
 +    mp6_draw_census_exec_entry(layerNum); /* MP6_DRAW_CENSUS */
-@@ -216,4 +263,6 @@ void Hu3DExec(void)
+@@ -216,4 +264,6 @@
 -            /* This scan reuses the existing Hu3DCameraBit; it does not compute a bit for each
 -             * camera. */
 -            for(cameraP = &Hu3DCamera[0], i=shadowCameraNo=0; i<HU3D_CAM_MAX; i++, cameraP++) {
@@ -90,24 +91,26 @@
 +            shadowCameraNo = -1;
 +            for(cameraP = &Hu3DCamera[0], i=0; i<HU3D_CAM_MAX; i++, cameraP++) {
 +                if(!mp6_shadow_camera_contributes(cameraP->fov, cameraP->scissorW, cameraP->scissorH)) {
-@@ -222 +271 @@ void Hu3DExec(void)
+@@ -222 +272 @@
 -                if(Hu3DShadowCamBit & Hu3DCameraBit) {
 +                if(Hu3DShadowCamBit & (1 << i)) {
-@@ -225,0 +275,5 @@ void Hu3DExec(void)
+@@ -224,0 +275,5 @@
++            }
 +            BOOL mp6ShadowVisible = shadowCameraNo >= 0;
 +            if(!mp6ShadowVisible) {
 +                for(i=0; i<HU3D_CAM_MAX; ++i)
 +                    if(Hu3DCamera[i].fov != -1 && (Hu3DShadowCamBit & (1 << i))) shadowCameraNo = i;
-+            }
-@@ -230,0 +285,4 @@ void Hu3DExec(void)
-+                if(mp6ShadowVisible &&
-+                   !mp6_shadow_camera_contributes(cameraP->fov, cameraP->scissorW, cameraP->scissorH)) {
+@@ -228,0 +284,4 @@
 +                    continue;
 +                }
-@@ -252,0 +311,2 @@ void Hu3DExec(void)
++                if(mp6ShadowVisible &&
++                   !mp6_shadow_camera_contributes(cameraP->fov, cameraP->scissorW, cameraP->scissorH)) {
+@@ -252,0 +312,2 @@
 +        mp6_fi_capture_camera(Hu3DCameraNo);
 +        mp6_ao_camera_begin(Hu3DCameraNo);
-@@ -277,0 +338,9 @@ void Hu3DExec(void)
+@@ -275,0 +337 @@
++                mp6_world_bend_camera(Hu3DCameraNo, Hu3DCameraMtx);
+@@ -277,0 +340,9 @@
 +                /* Unlocked FPS: a layer hook draws inside this camera but owns
 +                 * no model slot; give it a pseudo-slot identity so its matrices
 +                 * pair like any model's (include/mp6_fi_model.h). */
@@ -117,11 +120,13 @@
 +                if (hookFunc != (HU3D_LAYER_HOOK)Hu3DZClear) {
 +                    mp6_ao_camera_configured(Hu3DCameraNo);
 +                }
-@@ -278,0 +348 @@ void Hu3DExec(void)
+@@ -278,0 +350 @@
 +                mp6_fi_capture_model_end();
-@@ -282,0 +353 @@ void Hu3DExec(void)
+@@ -282,0 +355,2 @@
++                mp6_world_bend_camera(Hu3DCameraNo, Hu3DCameraMtx);
 +                mp6_ao_camera_configured(Hu3DCameraNo);
-@@ -287,0 +359,27 @@ void Hu3DExec(void)
+@@ -286,0 +361,27 @@
++                    }
 +                    /* Census verdict line -- evaluates the loop's own
 +                     * skip chain, in the loop's own order, once per live
 +                     * model on its own layer's pass (see mp6_draw_census_active's
@@ -148,54 +153,59 @@
 +                        printf("[CENSUS]  cam%d layer%d model%d -> %s (layerMdlNum=%d/%d)\n",
 +                               Hu3DCameraNo, layer, i, mp6Verdict, layerMdlNum, layerNum[layer]);
 +                        fflush(stdout);
-+                    }
-@@ -349,0 +448,3 @@ void Hu3DExec(void)
+@@ -349,0 +451,3 @@
 +                            mp6_fi_note_deformed(modelP->hsf); /* final deformed vertices for Unlocked FPS replays */
 +                            /* Appended water rows follow this tick's evaluated native shape. */
 +                            mp6_widescreen_shape_update(i);
-@@ -369,0 +471 @@ void Hu3DExec(void)
+@@ -369,0 +474,2 @@
 +                        mp6_fi_capture_model_begin(i);
-@@ -370,0 +473 @@ void Hu3DExec(void)
++                        mp6_world_bend_model(i, 1);
+@@ -370,0 +477,2 @@
++                        mp6_world_bend_model(i, 0);
 +                        mp6_fi_capture_model_end();
-@@ -383,0 +487,5 @@ void Hu3DExec(void)
+@@ -381,0 +490 @@
++                mp6_world_bend_camera(Hu3DCameraNo, Hu3DCameraMtx);
+@@ -383,0 +493,5 @@
 +                /* Unlocked FPS: same for the post-layer hook. */
 +                mp6_fi_capture_layer_hook_begin(layer+HU3D_LAYER_HOOK_POST, (const void *)hookFunc);
 +                if (hookFunc != (HU3D_LAYER_HOOK)Hu3DZClear) {
 +                    mp6_ao_camera_configured(Hu3DCameraNo);
 +                }
-@@ -384,0 +493 @@ void Hu3DExec(void)
+@@ -384,0 +499 @@
 +                mp6_fi_capture_model_end();
-@@ -386,0 +496 @@ void Hu3DExec(void)
+@@ -386,0 +502,2 @@
++        mp6_world_bend_end();
 +        mp6_ao_camera_end(Hu3DCameraNo);
-@@ -391,0 +502 @@ void Hu3DExec(void)
+@@ -391,0 +509 @@
 +    mp6_fi_capture_context_reset();
-@@ -421 +532 @@ void Hu3DAllKill(void)
+@@ -421,3 +539,3 @@
 -        HuMemDirectFree(reflectAnim[0]);
-+        HuSprAnimKill(reflectAnim[0]);
-@@ -423 +534 @@ void Hu3DAllKill(void)
+-    }
 -    reflectAnim[0] = HuSprAnimRead(refMapData0);
++        HuSprAnimKill(reflectAnim[0]);
++    }
 +    reflectAnim[0] = mp6_anim_read_sized(refMapData0, sizeof(refMapData0));
-@@ -425,0 +537 @@ void Hu3DAllKill(void)
+@@ -425,0 +544 @@
 +            mp6_shadow_release_buffer(Hu3DShadowBuf[index].buf); /* retire renderer caches before the allocation dies */
-@@ -530 +642 @@ HU3D_MODELID Hu3DModelCreate(void *hsfData)
+@@ -530 +649 @@
 -    modelP->mallocNo = Hu3DMallocNo = (u32)modelP->hsf;
 +    modelP->mallocNo = Hu3DMallocNo = mp6_heap_pointer_tag(modelP->hsf);
-@@ -586,0 +699 @@ HU3D_MODELID Hu3DModelCreate(void *hsfData)
+@@ -586,0 +706 @@
 +    mp6_fi_model_identity_new(modelId);
-@@ -613 +726 @@ HU3D_MODELID Hu3DModelLink(HU3D_MODELID linkMdlId)
+@@ -613 +733 @@
 -    modelP->mallocNoLink = (u32)modelP->hsf;
 +    modelP->mallocNoLink = mp6_heap_pointer_tag(modelP->hsf);
-@@ -616,2 +729 @@ HU3D_MODELID Hu3DModelLink(HU3D_MODELID linkMdlId)
+@@ -616,2 +736 @@
 -    modelP->hsf->root = (HSF_OBJECT *) ((char *) duplicatedObjects +
 -                                        ((u32) modelP->hsf->root - (u32) modelP->hsf->object));
 +    modelP->hsf->root = mp6_hsf_rebase_object(modelP->hsf, duplicatedObjects, modelP->hsf->root);
-@@ -670,0 +783 @@ HU3D_MODELID Hu3DModelLink(HU3D_MODELID linkMdlId)
+@@ -670,0 +790 @@
 +    mp6_fi_model_identity_new(modelId);
-@@ -718,0 +832 @@ HU3D_MODELID Hu3DHookFuncCreate(HU3D_MODEL_HOOK hookFunc)
+@@ -718,0 +839 @@
 +    mp6_fi_model_identity_new(modelId);
-@@ -729,0 +844 @@ void Hu3DModelKill(HU3D_MODELID modelId)
+@@ -729,0 +851 @@
 +    mp6_widescreen_forget_model(modelId);
-@@ -1001 +1116,24 @@ void Hu3DModelLayerSet(HU3D_MODELID modelId, s16 layerNo)
+@@ -1001 +1123,24 @@
 -/* Model and effect setup uses the normalized HSF object name to find its object record. */
 +/* Shared "not found" sink for Hu3DModelObjPtrGet. HISTORY / corrected
 + * premise (docs/research/hsf_stub_audit.md D6, D7): this dummy was
@@ -221,29 +231,29 @@
 +static char mp6_dummyObjName[HSF_OBJNAME_MAX_LEN];
 +static HSF_OBJECT mp6_dummyObj;
 +
-@@ -1018 +1156,4 @@ HSF_OBJECT *Hu3DModelObjPtrGet(HU3D_MODELID modelId, char *objName)
+@@ -1018 +1163,4 @@
 -    return NULL;
 +    if (mp6_dummyObj.name == NULL) {
 +        mp6_dummyObj.name = mp6_dummyObjName;
 +    }
 +    return &mp6_dummyObj;
-@@ -1376,0 +1518 @@ void Hu3DCameraCreate(int cameraBit)
+@@ -1376,0 +1525 @@
 +    defCamera.aspect = HU_DISP_ASPECT;
-@@ -1383,0 +1526 @@ void Hu3DCameraCreate(int cameraBit)
+@@ -1383,0 +1533 @@
 +    mp6_widescreen_camera_created(cameraBit);
-@@ -1397 +1540 @@ void Hu3DCameraPerspectiveSet(int cameraBit, float fov, float near, float far, f
+@@ -1397 +1547 @@
 -            cameraP->aspect = aspect;
 +            mp6_widescreen_camera_perspective(i, aspect);
-@@ -1417,0 +1561 @@ void Hu3DCameraViewportSet(int cameraBit, float vpX, float vpY, float vpW, float
+@@ -1417,0 +1568 @@
 +            mp6_widescreen_camera_viewport(i, vpX, vpW);
-@@ -1437,0 +1582 @@ void Hu3DCameraScissorSet(int cameraBit, unsigned int scissorX, unsigned int sci
+@@ -1437,0 +1589 @@
 +            mp6_widescreen_camera_scissor(i, scissorX, scissorW);
-@@ -1513,0 +1659 @@ void Hu3DCameraKill(int cameraBit)
+@@ -1513,0 +1666 @@
 +    mp6_widescreen_camera_forget(cameraBit);
-@@ -2263 +2409 @@ void Hu3DReflectMapSet(ANIMDATA *anim)
+@@ -2263 +2416 @@
 -        HuMemDirectFree(reflectAnim[0]);
 +        HuSprAnimKill(reflectAnim[0]);
-@@ -2321 +2467,11 @@ void Hu3DShadowMultiCreate(float fov, float near, float far, s16 cameraBit)
+@@ -2321 +2474,11 @@
 -            /* Reset the map size to 192 even when reusing an existing texture buffer. */
 +            /* MP6 native port -- Mods-page Shadow Quality (include/
 +             * mp6_shadow_quality.h has the full contract). shadowP->size
@@ -256,24 +266,24 @@
 +             * GXInitTexObj sites -- so the map covers the SAME light
 +             * frustum at any setting. The buffer holds the scaled dst
 +             * texels (I8, 1 byte per texel). */
-@@ -2324,2 +2480,3 @@ void Hu3DShadowMultiCreate(float fov, float near, float far, s16 cameraBit)
+@@ -2324,2 +2487,3 @@
 -                shadowP->buf =
 -                    HuMemDirectMalloc(HEAP_MODEL, SHADOW_DEFAULT_SIZE * SHADOW_DEFAULT_SIZE);
 +                s32 allocSide = mp6_shadow_effective_size(SHADOW_DEFAULT_SIZE);
 +                shadowP->buf = HuMemDirectMalloc(HEAP_MODEL, allocSide*allocSide);
 +                mp6_shadow_latch_size(shadowP->buf, allocSide); /* latch effective size for this buffer's lifetime */
-@@ -2393,0 +2551,4 @@ void Hu3DShadowMultiSizeSet(u16 size, s16 cameraBit)
+@@ -2393,0 +2558,4 @@
 +            /* MP6 native port -- Shadow Quality, same native-size +
 +             * scaled-alloc treatment as Hu3DShadowMultiCreate above.
 +             * Dormant in the shipped game (no caller). */
 +            s32 allocSide = mp6_shadow_effective_size(size);
-@@ -2395,0 +2557 @@ void Hu3DShadowMultiSizeSet(u16 size, s16 cameraBit)
+@@ -2395,0 +2564 @@
 +                mp6_shadow_release_buffer(shadowP->buf); /* retire old quality's renderer allocations */
-@@ -2398 +2560,2 @@ void Hu3DShadowMultiSizeSet(u16 size, s16 cameraBit)
+@@ -2398 +2567,2 @@
 -            shadowP->buf = HuMemDirectMalloc(HEAP_MODEL, size*size);
 +            shadowP->buf = HuMemDirectMalloc(HEAP_MODEL, allocSide*allocSide);
 +            mp6_shadow_latch_size(shadowP->buf, allocSide); /* latch effective size for this buffer's lifetime */
-@@ -2438,0 +2602,10 @@ static void Hu3DShadowExec(BOOL bgColorF)
+@@ -2438,0 +2609,10 @@
 +    /* [MP6 Shadow Quality] (include/mp6_shadow_quality.h): mp6OffPx
 +     * arms the offscreen bracket only when the effective scale exceeds 2
 +     * (i.e. never at native/2x -- those keep the pristine in-EFB pass and
@@ -284,10 +294,10 @@
 +     * lookAt, so world coverage is byte-identical by construction. */
 +    s32 mp6EffDst;
 +    s32 mp6OffPx;
-@@ -2442,0 +2616,2 @@ static void Hu3DShadowExec(BOOL bgColorF)
+@@ -2442,0 +2623,2 @@
 +    mp6EffDst = mp6_shadow_latched_size(Hu3DShadow->buf, Hu3DShadow->size); /* create-time size, not live config */
 +    mp6OffPx = (mp6EffDst > Hu3DShadow->size*2) ? mp6EffDst*2 : 0;
-@@ -2444,2 +2619,16 @@ static void Hu3DShadowExec(BOOL bgColorF)
+@@ -2444,2 +2626,16 @@
 -        GXSetScissor(2, 2, (Hu3DShadow->size*2)-4, (Hu3DShadow->size*2)-4);
 -        GXSetViewport(0, 0, (Hu3DShadow->size*2), (Hu3DShadow->size*2), 0, 1);
 +        if(mp6OffPx != 0) {
@@ -306,9 +316,9 @@
 +            GXSetScissor(2, 2, (Hu3DShadow->size*2)-4, (Hu3DShadow->size*2)-4);
 +            GXSetViewport(0, 0, (Hu3DShadow->size*2), (Hu3DShadow->size*2), 0, 1);
 +        }
-@@ -2506,0 +2696 @@ static void Hu3DShadowExec(BOOL bgColorF)
+@@ -2506,0 +2703 @@
 +                        mp6_fi_note_deformed(modelP->hsf); /* final deformed vertices for Unlocked FPS replays */
-@@ -2523,2 +2713,14 @@ static void Hu3DShadowExec(BOOL bgColorF)
+@@ -2523,2 +2720,14 @@
 -        GXSetTexCopySrc(0, 0, Hu3DShadow->size*2, Hu3DShadow->size*2);
 -        GXSetTexCopyDst(Hu3DShadow->size, Hu3DShadow->size, GX_CTF_R8, GX_TRUE);
 +        /* Scaled DESTINATION (mp6EffDst, == pristine size at native -- the
@@ -325,16 +335,16 @@
 +            GXSetTexCopySrc(0, 0, Hu3DShadow->size*2, Hu3DShadow->size*2);
 +        }
 +        GXSetTexCopyDst((u16)mp6EffDst, (u16)mp6EffDst, GX_CTF_R8, GX_TRUE);
-@@ -2529,0 +2732,6 @@ static void Hu3DShadowExec(BOOL bgColorF)
+@@ -2529,0 +2739,6 @@
 +    if(mp6OffPx != 0) {
 +        /* Closes the offscreen bracket AFTER the copy resolved from it;
 +         * the pristine full-screen viewport/scissor restore right below
 +         * then applies to the resumed EFB pass. */
 +        mp6_shadow_offscreen_end();
 +    }
-@@ -2610,0 +2819 @@ static void Hu3DReflectModelExec(void)
+@@ -2610,0 +2826 @@
 +        mp6_fi_note_deformed(modelP->hsf); /* final deformed vertices for Unlocked FPS replays */
-@@ -2777,0 +2987,24 @@ void Hu3DFbCopyExec(s16 x, s16 y, s16 w, s16 h, GXTexFmt texFmt, s16 mipmapF, void *buf)
+@@ -2777,0 +2994,25 @@
 +void mp6_widescreen_copy_view(int x, int y, int w, int h, int texFmt, int mipmapF, void *buf)
 +{
 +    HU3D_CAMERA *cameraP = &Hu3DCamera[Hu3DCameraNo];
@@ -360,12 +370,12 @@
 +    GXCopyTex(buf, GX_FALSE);
 +}
 +
-@@ -2801 +3034 @@ static void FbCopyLayerHook(s16 layerNo)
+@@ -2801 +3042 @@
 -    Hu3DFbCopyExec(copyLayerP->sourceX, copyLayerP->sourceY, copyLayerP->width, copyLayerP->height,
 +    mp6_widescreen_copy_view(copyLayerP->sourceX, copyLayerP->sourceY, copyLayerP->width, copyLayerP->height,
-@@ -2807,0 +3041 @@ void Hu3DZClear(void)
+@@ -2807,0 +3049 @@
 +    mp6_ao_depth_about_to_clear(Hu3DCameraNo);
-@@ -2849,0 +3084,19 @@ void Hu3DZClear(void)
+@@ -2849,0 +3092,19 @@
 +    /* Explicit GXEnd() -- a pure no-op on real hardware (this function's
 +     * own 4-vertex GXBegin count already exactly matches the 4
 +     * GXPosition3f32 calls above; real GX hardware ends a primitive by

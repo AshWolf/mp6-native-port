@@ -74,6 +74,14 @@ void GXSetProjectionFull(const void* mtx) {
   }
 }
 
+void GXSetWorldBend(const f32* values, u32 count) {
+  GX_WRITE_AURORA(GX_AURORA_LOAD_WORLD_BEND);
+  GX_WRITE_U16(static_cast<u16>(count));
+  for (u32 i = 0; i < count; ++i) {
+    GX_WRITE_F32(values[i]);
+  }
+}
+
 void GX2SetPolygonOffset(f32 mFrontOffset, f32 mFrontScale, f32 mBackOffset, f32 mBackScale, f32 mClamp) {
   GX_WRITE_AURORA(GX2_SET_POLYGON_OFFSET);
   GX_WRITE_F32(mFrontOffset);

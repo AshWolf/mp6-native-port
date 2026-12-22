@@ -17,6 +17,7 @@
 /* The custom board keeps its own save data in GwSystem.boardWork from this offset on; the bytes
  * before it hold the active-board tag. */
 #define MOD_BOARD_WORK_OFS 4
+#define MOD_BOARD_ISLAND_MAX 32
 #define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
@@ -71,6 +72,13 @@ typedef struct {
     char script[16];                   /* script: board script name ("space"), "" none */
     unsigned long long dayModels;      /* day_models: models (bit n = model n) shown only by day */
     unsigned long long nightModels;    /* night_models: models shown only by night */
+    unsigned long long landModels;     /* land_models: chrismouth script, shown until the town breaks up */
+    unsigned long long voidModels;     /* void_models: chrismouth script, shown once it has */
+    unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
+    int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */
+    float island[MOD_BOARD_ISLAND_MAX][6]; /* islands: Blender centre x y, drift x y z, tilt in degrees */
+    int islandNum;
+    float islandGap;                   /* island_gap: how wide the blend between two islands is */
     int roadModel;                     /* road_model: the script's night road model; -1 none */
     int stationModel;                  /* station_model: the script's turning station model; -1 none */
 } MODBOARDINFO;

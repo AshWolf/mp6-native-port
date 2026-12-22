@@ -6,6 +6,7 @@
 #include "../webgpu/gpu.hpp"
 #include "pipeline.hpp"
 #include "shader_info.hpp"
+#include "world_bend.hpp"
 
 #include <dolphin/gx/GXEnum.h>
 
@@ -550,7 +551,7 @@ fn vs_main(
       in_vidx = iidx;
       in_pos = load_pos(in_vidx);
       in_pnmtxidx = load_pnmtxidx(in_vidx);
-      mv_pos = vec4f(in_pos, 1.0) * ubuf.postex_mtx[in_pnmtxidx];
+      mv_pos = world_bend(vec4f(in_pos, 1.0) * ubuf.postex_mtx[in_pnmtxidx]);
     } else if (LINE_MODE != 0u) {
       use_b = vidx >= 2u;
       let vidx_a = iidx * LINE_STEP;
@@ -562,13 +563,13 @@ fn vs_main(
       let pnmtxidx_a = load_pnmtxidx(vidx_a);
       let pnmtxidx_b = load_pnmtxidx(vidx_b);
       in_pnmtxidx = select(pnmtxidx_a, pnmtxidx_b, use_b);
-      mv_pos_a = vec4f(pos_a, 1.0) * ubuf.postex_mtx[pnmtxidx_a];
-      mv_pos_b = vec4f(pos_b, 1.0) * ubuf.postex_mtx[pnmtxidx_b];
+      mv_pos_a = world_bend(vec4f(pos_a, 1.0) * ubuf.postex_mtx[pnmtxidx_a]);
+      mv_pos_b = world_bend(vec4f(pos_b, 1.0) * ubuf.postex_mtx[pnmtxidx_b]);
       mv_pos = select(mv_pos_a, mv_pos_b, use_b);
     } else {
       in_pnmtxidx = load_pnmtxidx(in_vidx);
       in_pos = load_pos(in_vidx);
-      mv_pos = vec4f(in_pos, 1.0) * ubuf.postex_mtx[in_pnmtxidx];
+      mv_pos = world_bend(vec4f(in_pos, 1.0) * ubuf.postex_mtx[in_pnmtxidx]);
       out.pos = vec4f(mv_pos, 1.0) * ubuf.proj;
     }
     let in_nrm = load_nrm(in_vidx);
@@ -1188,7 +1189,7 @@ std::string build_uber_shader_source(u8 lineMode) noexcept {
     body.replace(at, 9, cfgVec4s);
   }
   return fmt::format("const LINE_MODE = {}u;\nconst LINE_STEP = {}u;\n", lineMode, lineMode == 1 ? 2 : 1) +
-         wgsl_constants() + std::string{shader_helpers()} + body + fetch;
+         wgsl_constants() + std::string{shader_helpers()} + body + std::string{WorldBendWgsl} + fetch;
 }
 
 PipelineConfig uber_pipeline_config(const PipelineConfig& config) noexcept {
@@ -1223,7 +1224,8 @@ gfx::Range build_uber_uniform(const ShaderConfig& config, const ShaderInfo& info
   buf.append<f32>(g_gxState.renderViewport.height);
   buf.append<f32>(g_gxState.logicalViewport.width);
   buf.append<f32>(g_gxState.logicalViewport.height);
-  buf.append_zeroes(8);
+  buf.append<u32>(world_bend_index());
+  buf.append_zeroes(4);
   for (const auto& vaRange : ranges.vaRanges) {
     buf.append<u32>(vaRange.offset);
   }

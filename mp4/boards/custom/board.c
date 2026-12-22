@@ -47,6 +47,7 @@
 #include "../../../src/mp4/mp4_board.h"
 #include "../../../src/mp4/mod_board.h"
 #include "board_script.h"
+#include "mp6_vtx_light.h"
 
 #define CUSTOM_BOARD_ID (boardInfo->id)
 #define CUSTOM_DIR MOD_DATANUM(boardIndex, 0) /* data/w3n.bin in the mod folder */
@@ -1466,6 +1467,7 @@ static void StarMasuActivate(void)
 }
 
 static BOOL scriptF; /* a board script (settings "script") runs this board's rules */
+static BOOL chrisF; /* script = chrismouth: the generic rules, with the world bend */
 
 /* mbStarMoveHookSet: after a star purchase the old space reverts and the next candidate is used. */
 static void StarMove(void)
@@ -1667,9 +1669,17 @@ static void CustomCameraLookAt(MBCAMERA *cameraP)
         }
         cameraP->rot.y = rotY + orbitYaw;
     }
-    cameraP->rot.x = rotX + boardInfo->cameraPitch;
+    {
+        float pitch = boardInfo->cameraPitch;
+        float scale = boardInfo->cameraZoom;
+
+        if (chrisF) {
+            ChrismouthCamera(&pitch, &scale);
+        }
+        cameraP->rot.x = rotX + pitch;
+        cameraP->zoom = zoom * scale;
+    }
     if (cameraP->rot.x < -85.0f) cameraP->rot.x = -85.0f;
-    cameraP->zoom = zoom * boardInfo->cameraZoom;
     cameraLookAtOrig(cameraP);
     cameraP->rot.x = rotX;
     cameraP->rot.y = rotY;
@@ -1719,7 +1729,7 @@ static void WrapCameraSetup(void)
 
 static void CameraSetup(float size)
 {
-    if (!boardInfo->cameraOrbit && boardInfo->cameraZoom == 1.0f && boardInfo->cameraPitch == 0.0f) {
+    if (!chrisF && !boardInfo->cameraOrbit && boardInfo->cameraZoom == 1.0f && boardInfo->cameraPitch == 0.0f) {
         return;
     }
     if (boardInfo->orbitCentreSet) {
@@ -1776,10 +1786,18 @@ static void CustomCreate(void)
         OSPanic(__FILE__, __LINE__, "custom board: no space file in data/%s.bin", CUSTOM_BOARD_ID);
     }
     ModelsTimeApply();
+    if (boardInfo->vertexLight) {
+        int m;
+
+        for (m = 0; m < modelNum; m++) {
+            mp6_vtx_light_set(mbObjModelIDGet(modelMdl[m]), TRUE);
+        }
+    }
     mbMasuInit(spaceNum);
     WrapSetup();
     size = SpacesPrepare();
     scriptF = FALSE;
+    chrisF = FALSE;
     if (strcmp(boardInfo->script, "space") == 0) {
         BOARDSCRIPTCTX ctx;
 
@@ -1790,6 +1808,17 @@ static void CustomCreate(void)
         ctx.save = work->script;
         ctx.newF = mbSaveNewF;
         scriptF = SpaceScriptCreate(&ctx);
+    } else if (strcmp(boardInfo->script, "chrismouth") == 0) {
+        BOARDSCRIPTCTX ctx;
+
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.boardIndex = boardIndex;
+        ctx.info = boardInfo;
+        ctx.modelMdl = modelMdl;
+        ctx.modelNum = modelNum;
+        ctx.save = work->script;
+        ctx.newF = mbSaveNewF;
+        chrisF = ChrismouthCreate(&ctx);
     } else if (boardInfo->script[0] != '\0') {
         OSReport("[CUSTOM] %s.ini: unknown board script \"%s\"\n", CUSTOM_BOARD_ID, boardInfo->script);
     }
@@ -1848,9 +1877,14 @@ static void CustomCreate(void)
 
 static void CustomKill(void)
 {
+    mp6_vtx_light_clear();
     if (scriptF) {
         SpaceScriptKill();
         scriptF = FALSE;
+    }
+    if (chrisF) {
+        ChrismouthKill();
+        chrisF = FALSE;
     }
     freeLookF = FALSE;
     lightMatNum = 0;

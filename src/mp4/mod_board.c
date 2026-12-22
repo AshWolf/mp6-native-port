@@ -56,6 +56,12 @@
  *   night_models = 2 3                  ; models shown only by night (black hole, Rainbow Road)
  *   script = space                      ; board script (mp4/boards/custom/space.c: Aurora Lane
  *                                       ; Galaxy's rules; reads data/w3n.layout.json)
+ *   islands = 0 0 10 20 30 2 ...        ; chrismouth script: six numbers an island (Blender centre x y,
+ *                                       ; drift x y z, tilt); island_gap = blend width between two
+ *   land_models = 1                     ; chrismouth script: shown until the town breaks up
+ *   void_models = 2                     ; chrismouth script: shown once it has
+ *   level_models = 3                    ; chrismouth script: never bent (skies, the god)
+ *   vertex_light = 1                    ; the sun lights vertex-coloured materials (MP6 draws them unlit)
  *   road_model = 3                      ; for the script: the night-only road model
  *   station_model = 4                   ; for the script: the station model that turns
  *
@@ -200,6 +206,7 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->roomTemplateFirst = -1;
     info->freelookPadVariants = info->freelookPadTile = 1;
     info->roadModel = info->stationModel = -1;
+    info->islandGap = 210.0f;
 }
 
 /* "1 3 4": model numbers (0-63) as a bit mask. */
@@ -370,6 +377,30 @@ static void IniRead(MODBOARDINFO *info)
             info->dayModels = ModelMaskRead(value);
         } else if (strcmp(key, "night_models") == 0) {
             info->nightModels = ModelMaskRead(value);
+        } else if (strcmp(key, "land_models") == 0) {
+            info->landModels = ModelMaskRead(value);
+        } else if (strcmp(key, "void_models") == 0) {
+            info->voidModels = ModelMaskRead(value);
+        } else if (strcmp(key, "level_models") == 0) {
+            info->levelModels = ModelMaskRead(value);
+        } else if (strcmp(key, "vertex_light") == 0) {
+            info->vertexLight = atoi(value) != 0;
+        } else if (strcmp(key, "island_gap") == 0) {
+            info->islandGap = (float)atof(value);
+        } else if (strcmp(key, "islands") == 0) {
+            float *out = info->island[0];
+            char *end;
+            int n = 0;
+
+            while (n < MOD_BOARD_ISLAND_MAX * 6) {
+                out[n] = strtof(value, &end);
+                if (end == value) {
+                    break;
+                }
+                value = end;
+                n++;
+            }
+            info->islandNum = n / 6;
         } else if (strcmp(key, "road_model") == 0) {
             info->roadModel = atoi(value);
         } else if (strcmp(key, "shop_scale") == 0) {

@@ -294,6 +294,7 @@ struct GXState {
   u32 currentPnMtx;
   Mat4x4<float> proj;
   GXProjectionType projType; // for GXGetProjectionv
+  u32 worldBend = 0; // vertex-storage word index + 1 of the world bend block, 0 = off
   FogState fog;
   GXCullMode cullMode = GX_CULL_BACK;
   u8 lineWidth = 0;
@@ -419,6 +420,8 @@ void note_copy_texture(const void* dest) noexcept; // a copy this frame keeps de
 void evict_texture_object(u32 texObjId) noexcept;
 void evict_tlut_object(u32 tlutObjId) noexcept;
 Vec2<uint32_t> logical_fb_size() noexcept;
+// ubuf.pad.x for the next draw: the bend applies to perspective draws only (never sprites or HUD).
+inline u32 world_bend_index() noexcept { return g_gxState.projType == GX_PERSPECTIVE ? g_gxState.worldBend : 0; }
 gfx::Viewport map_logical_viewport(const gfx::Viewport& logicalViewport) noexcept;
 /* [MP6] The projection for the current draw. On the web a viewport that
  * overhangs the target is clipped (gfx apply_viewport, for Safari); this

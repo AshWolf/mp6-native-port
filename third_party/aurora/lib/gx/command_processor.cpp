@@ -2216,6 +2216,21 @@ void handle_aurora(const u8* data, u32& pos, u32 size, bool bigEndian) {
     CHECK(pos + 1 <= size, "GX_AURORA_SET_COPY_MIP_GEN read overrun");
     g_gxState.texCopyMipGen = data[pos] != 0;
     pos += 1;
+  } else if (subCmd == GX_AURORA_LOAD_WORLD_BEND) {
+    CHECK(pos + 2 <= size, "GX_AURORA_LOAD_WORLD_BEND read overrun");
+    const u32 count = read_u16(data + pos, bigEndian);
+    pos += 2;
+    CHECK(count <= GX_WORLD_BEND_HEADER + 8 * GX_WORLD_BEND_ISLANDS && pos + count * 4 <= size,
+          "GX_AURORA_LOAD_WORLD_BEND read overrun");
+    g_gxState.worldBend = 0;
+    if (count >= GX_WORLD_BEND_HEADER) {
+      std::array<f32, GX_WORLD_BEND_HEADER + 8 * GX_WORLD_BEND_ISLANDS> values;
+      for (u32 i = 0; i < count; ++i) values[i] = read_f32(data + pos + i * 4, bigEndian);
+      const auto range = gfx::push_verts(reinterpret_cast<const uint8_t*>(values.data()), count * 4, 4);
+      if (range.size != 0) g_gxState.worldBend = range.offset / 4 + 1;
+    }
+    pos += count * 4;
+    g_gxState.stateDirty = true;
   } else if (subCmd == GX_AURORA_DESTROY_FRAMEBUFFER_CACHE) {
     gfx::clear_offscreen_cache();
   } else if (subCmd == GX_AURORA_REPLAY_COPY_CLEAR) {

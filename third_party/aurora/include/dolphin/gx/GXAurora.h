@@ -102,6 +102,19 @@ extern "C" {
 #define GX_AURORA_REPLAY_COPY_CLEAR 0x003D
 
 /**
+ * World bend: moves every following vertex through a bowl (and floating islands) after its model-view
+ * transform. Followed by a u16 count of f32 values; 0 turns it off. Sticky; perspective draws only.
+ * Values, in the caller's world space (y up, the camera looking towards -z):
+ *   0 view-to-world 3x4, 12 world-to-view 3x4, 24 focus xyz, 27 bowl radius (0 = level),
+ *   28 level zone radius, 29 island amount 0..1, 30 gap blend width, 31 island count,
+ *   32 what the islands add to the focus xyz, 35 largest bowl angle (radians), 36 unused x4,
+ *   40 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
+ */
+#define GX_AURORA_LOAD_WORLD_BEND 0x003E
+#define GX_WORLD_BEND_HEADER 40
+#define GX_WORLD_BEND_ISLANDS 32
+
+/**
  * Draw primitives with the vertex count derived from a byte length, as written by
  * GXBegin(prim, fmt, GX_AUTO). Must be followed by a u8 draw opcode (vtxfmt|prim),
  * a u32 vertex data byte length, then that many bytes of vertex data. The byte length
@@ -120,6 +133,9 @@ extern "C" {
 
 #define GX2_SET_POLYGON_OFFSET 0x1000
 
+
+/** Sends a world bend block (see GX_AURORA_LOAD_WORLD_BEND); count 0 turns the bend off. */
+void GXSetWorldBend(const f32* values, u32 count);
 
 /*
  * Debug marker stuff
