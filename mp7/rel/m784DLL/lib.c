@@ -4,6 +4,25 @@
 extern float lbl_1_data_728;
 extern float lbl_1_data_72C[16];
 
+static inline void M784_CameraFovSave(u16 mask)
+{
+    float fov;
+    float near;
+    float far;
+    u16 bit = 1;
+    s32 i;
+
+    for (i = 0; i < 16; i++) {
+        if (mask & bit) {
+            Hu3DCameraPerspectiveGet(bit, &fov, &near, &far);
+            if (fov > 0.0f) {
+                lbl_1_data_72C[i] = fov;
+            }
+        }
+        bit <<= 1;
+    }
+}
+
 static inline void M784_CameraAspectSet(u16 mask, float aspect)
 {
     float fov;
@@ -19,27 +38,6 @@ static inline void M784_CameraAspectSet(u16 mask, float aspect)
                 fov = lbl_1_data_72C[i];
             }
             Hu3DCameraPerspectiveSet(bit, fov, near, far, aspect);
-        }
-        bit <<= 1;
-    }
-}
-
-extern float lbl_1_data_72C[16];
-
-static inline void M784_CameraFovSave(u16 mask)
-{
-    float fov;
-    float near;
-    float far;
-    u16 bit = 1;
-    s32 i;
-
-    for (i = 0; i < 16; i++) {
-        if (mask & bit) {
-            Hu3DCameraPerspectiveGet(bit, &fov, &near, &far);
-            if (fov > 0.0f) {
-                lbl_1_data_72C[i] = fov;
-            }
         }
         bit <<= 1;
     }
