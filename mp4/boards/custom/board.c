@@ -47,6 +47,7 @@
 #include "../../../src/mp4/mp4_board.h"
 #include "../../../src/mp4/mod_board.h"
 #include "board_script.h"
+#include "stages.h"
 #include "mp6_vtx_light.h"
 
 #define CUSTOM_BOARD_ID (boardInfo->id)
@@ -1467,7 +1468,6 @@ static void StarMasuActivate(void)
 }
 
 static BOOL scriptF; /* a board script (settings "script") runs this board's rules */
-static BOOL chrisF; /* script = chrismouth: the generic rules, with the world bend */
 
 /* mbStarMoveHookSet: after a star purchase the old space reverts and the next candidate is used. */
 static void StarMove(void)
@@ -1481,25 +1481,6 @@ static void StarMove(void)
     }
     work->starIndex = (u8)((work->starIndex + 1) % (work->starCount ? work->starCount : 1));
     StarMasuActivate();
-}
-
-/* ---- Day and night models (settings day_models, night_models) ---- */
-
-static void ModelsTimeApply(void)
-{
-    BOOL nightF = GwSystem.curTime != FALSE;
-    int i;
-
-    for (i = 0; i < modelNum && i < 64; i++) {
-        if (boardInfo->dayModels & (1ULL << i)) {
-            mbObjDispSet(modelMdl[i], !nightF);
-        } else if (boardInfo->nightModels & (1ULL << i)) {
-            mbObjDispSet(modelMdl[i], nightF);
-        }
-    }
-    if (boardInfo->dayModels | boardInfo->nightModels) {
-        OSReport("[CUSTOM] %s models shown\n", nightF ? "night" : "day");
-    }
 }
 
 /* ---- Happening space: coins found or lost ---- */
@@ -1673,9 +1654,7 @@ static void CustomCameraLookAt(MBCAMERA *cameraP)
         float pitch = boardInfo->cameraPitch;
         float scale = boardInfo->cameraZoom;
 
-        if (chrisF) {
-            ChrismouthCamera(&pitch, &scale);
-        }
+        StagesCamera(&pitch, &scale);
         cameraP->rot.x = rotX + pitch;
         cameraP->zoom = zoom * scale;
     }
@@ -1729,7 +1708,7 @@ static void WrapCameraSetup(void)
 
 static void CameraSetup(float size)
 {
-    if (!chrisF && !boardInfo->cameraOrbit && boardInfo->cameraZoom == 1.0f && boardInfo->cameraPitch == 0.0f) {
+    if (!StagesCameraUsed() && !boardInfo->cameraOrbit && boardInfo->cameraZoom == 1.0f && boardInfo->cameraPitch == 0.0f) {
         return;
     }
     if (boardInfo->orbitCentreSet) {
@@ -1785,7 +1764,7 @@ static void CustomCreate(void)
     if (spaceNum < 0) {
         OSPanic(__FILE__, __LINE__, "custom board: no space file in data/%s.bin", CUSTOM_BOARD_ID);
     }
-    ModelsTimeApply();
+    StagesCreate(boardInfo, modelMdl, modelNum);
     if (boardInfo->vertexLight) {
         int m;
 
@@ -1797,7 +1776,6 @@ static void CustomCreate(void)
     WrapSetup();
     size = SpacesPrepare();
     scriptF = FALSE;
-    chrisF = FALSE;
     if (strcmp(boardInfo->script, "space") == 0) {
         BOARDSCRIPTCTX ctx;
 
@@ -1808,17 +1786,6 @@ static void CustomCreate(void)
         ctx.save = work->script;
         ctx.newF = mbSaveNewF;
         scriptF = SpaceScriptCreate(&ctx);
-    } else if (strcmp(boardInfo->script, "chrismouth") == 0) {
-        BOARDSCRIPTCTX ctx;
-
-        memset(&ctx, 0, sizeof(ctx));
-        ctx.boardIndex = boardIndex;
-        ctx.info = boardInfo;
-        ctx.modelMdl = modelMdl;
-        ctx.modelNum = modelNum;
-        ctx.save = work->script;
-        ctx.newF = mbSaveNewF;
-        chrisF = ChrismouthCreate(&ctx);
     } else if (boardInfo->script[0] != '\0') {
         OSReport("[CUSTOM] %s.ini: unknown board script \"%s\"\n", CUSTOM_BOARD_ID, boardInfo->script);
     }
@@ -1882,10 +1849,7 @@ static void CustomKill(void)
         SpaceScriptKill();
         scriptF = FALSE;
     }
-    if (chrisF) {
-        ChrismouthKill();
-        chrisF = FALSE;
-    }
+    StagesKill();
     freeLookF = FALSE;
     lightMatNum = 0;
     lightObj = NULL;

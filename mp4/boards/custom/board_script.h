@@ -3,7 +3,7 @@
  * reads what it needs beyond the space file from a sidecar next to the board (data/w3n.layout.json).
  *
  * board.c calls these at fixed points. Scripts: "space" (space.c, the space board w38, Aurora Lane
- * Galaxy) and "chrismouth" (chrismouth.c, w39). */
+ * Galaxy). What a board looks like by day, by night and as the turns pass needs no script: stages.h. */
 #ifndef CUSTOM_BOARD_SCRIPT_H
 #define CUSTOM_BOARD_SCRIPT_H
 
@@ -30,10 +30,5 @@ int SpaceScriptStarActivate(void);
 /* mbStarMoveHookSet: after a Star purchase. Returns the Star's new space. */
 int SpaceScriptStarMove(void);
 void SpaceScriptKill(void);
-
-/* "chrismouth" script (chrismouth.c): the town that folds up. Rules stay the generic board's. */
-BOOL ChrismouthCreate(const BOARDSCRIPTCTX *ctx);
-void ChrismouthCamera(float *pitch, float *zoom); /* added to the camera's tilt and distance */
-void ChrismouthKill(void);
 
 #endif

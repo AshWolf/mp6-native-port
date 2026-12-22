@@ -56,11 +56,14 @@
  *   night_models = 2 3                  ; models shown only by night (black hole, Rainbow Road)
  *   script = space                      ; board script (mp4/boards/custom/space.c: Aurora Lane
  *                                       ; Galaxy's rules; reads data/w3n.layout.json)
- *   islands = 0 0 10 20 30 2 ...        ; chrismouth script: six numbers an island (Blender centre x y,
+ *   stage = Dusk | fold=1100 350 | camera=14 1.3 | show=6 7
+ *                                       ; one line per stage of the party, in order: how the board looks then
+ *                                       ; (mp4/boards/custom/stages.c). when=day, night, last_night or after;
+ *                                       ; none = spread over the party. fold=radius and level zone,
+ *                                       ; camera=pitch and zoom, islands=0-1, sky=r g b, show/hide=models
+ *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
- *   land_models = 1                     ; chrismouth script: shown until the town breaks up
- *   void_models = 2                     ; chrismouth script: shown once it has
- *   level_models = 3                    ; chrismouth script: never bent (skies, the god)
+ *   level_models = 3                    ; never folded (skies, things beyond the board)
  *   vertex_light = 1                    ; the sun lights vertex-coloured materials (MP6 draws them unlit)
  *   road_model = 3                      ; for the script: the night-only road model
  *   station_model = 4                   ; for the script: the station model that turns
@@ -229,6 +232,73 @@ static unsigned long long ModelMaskRead(const char *p)
     return mask;
 }
 
+/* "Dusk | when=night | fold=1100 350 | ...": one more stage. */
+static void StageRead(MODBOARDINFO *info, char *value)
+{
+    static const char *const whenNames[] = { "", "day", "night", "last_night", "after" };
+    MODBOARDSTAGE *s;
+    char *part, *next;
+    int first = 1;
+
+    if (info->stageNum >= MOD_BOARD_STAGE_MAX) {
+        OSReport("[CUSTOM] %s.ini: more than %d stages\n", info->id, MOD_BOARD_STAGE_MAX);
+        return;
+    }
+    s = &info->stage[info->stageNum++];
+    s->zoom = 1.0f;
+    for (part = value; part != NULL; part = next, first = 0) {
+        char *eq, *key, *arg;
+        int i, ok = 1;
+
+        next = strchr(part, '|');
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        if (first) {
+            TextCopy(s->name, sizeof(s->name), Trim(part));
+            continue;
+        }
+        eq = strchr(part, '=');
+        if (eq == NULL) {
+            OSReport("[CUSTOM] %s.ini: stage \"%s\": \"%s\" has no =\n", info->id, s->name, part);
+            continue;
+        }
+        *eq = '\0';
+        key = Trim(part);
+        arg = Trim(eq + 1);
+        if (strcmp(key, "when") == 0) {
+            for (ok = 0, i = 1; i < 5; i++) {
+                if (strcmp(arg, whenNames[i]) == 0) {
+                    s->when = i;
+                    ok = 1;
+                }
+            }
+        } else if (strcmp(key, "fold") == 0) {
+            s->foldLevel = 900.0f;
+            ok = sscanf(arg, "%f %f", &s->foldRadius, &s->foldLevel) >= 1;
+            s->set |= MOD_STAGE_SET_FOLD;
+        } else if (strcmp(key, "camera") == 0) {
+            ok = sscanf(arg, "%f %f", &s->pitch, &s->zoom) >= 1 && s->zoom > 0.0f;
+            s->set |= MOD_STAGE_SET_CAMERA;
+        } else if (strcmp(key, "islands") == 0) {
+            s->islands = (float)atof(arg);
+            s->set |= MOD_STAGE_SET_ISLANDS;
+        } else if (strcmp(key, "sky") == 0) {
+            ColorParse(arg, s->sky);
+            s->set |= MOD_STAGE_SET_SKY;
+        } else if (strcmp(key, "show") == 0) {
+            s->show = ModelMaskRead(arg);
+        } else if (strcmp(key, "hide") == 0) {
+            s->hide = ModelMaskRead(arg);
+        } else {
+            ok = 0;
+        }
+        if (!ok) {
+            OSReport("[CUSTOM] %s.ini: stage \"%s\": cannot read %s=%s\n", info->id, s->name, key, arg);
+        }
+    }
+}
+
 static void IniRead(MODBOARDINFO *info)
 {
     static char text[MOD_BOARD_INI_MAX + 1]; /* static: board processes have small stacks */
@@ -377,10 +447,8 @@ static void IniRead(MODBOARDINFO *info)
             info->dayModels = ModelMaskRead(value);
         } else if (strcmp(key, "night_models") == 0) {
             info->nightModels = ModelMaskRead(value);
-        } else if (strcmp(key, "land_models") == 0) {
-            info->landModels = ModelMaskRead(value);
-        } else if (strcmp(key, "void_models") == 0) {
-            info->voidModels = ModelMaskRead(value);
+        } else if (strcmp(key, "stage") == 0) {
+            StageRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "vertex_light") == 0) {
