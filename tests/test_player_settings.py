@@ -92,7 +92,7 @@ class PlayerSettings(unittest.TestCase):
         original = {'Preset', 'Widescreen', 'Shadow Quality', 'Anti-Aliasing',
                     'Ambient Occlusion', 'Unlocked FPS', 'Show FPS Counter',
                     'Master Volume', 'More Sound Effects', 'Fast Forward',
-                    'Quick Party', 'Free Camera', 'Unlock All', 'Extra Memory', 'Graphics Driver'}
+                    'Quick Party', 'Free Camera', 'Unlock All', 'Protect Orbs', 'Extra Memory', 'Graphics Driver'}
         for platform, source in self.variants.items():
             platform_keys = ({'Window Mode', 'Window Size', 'Display', 'VSync'} if platform == 'desktop'
                              else {'Show Touch Controls', 'Control Size', 'Control Opacity',

@@ -73,6 +73,8 @@ struct Mp6LauncherConfig {
     int menuMotion;         /* interface.menu_motion: decorative menu animation */
     int unlockAll;          /* game.unlock_all: the Unlock All mod (include/mp6_unlock_all.h);
                                default off, published live, never written into saves */
+    int protectOrbs;        /* game.protect_orbs: no throwing onto an orbed space
+                               (include/mp6_protect_orbs.h); default off */
     int quickPlay;          /* game.quick_play: the Quick Party mod (include/mp6_quick_play.h);
                                1 = off (default), 2..4 = board speed, published live */
     int minigames;          /* game.minigames: 0 play (default), 1 fast, 2 skip

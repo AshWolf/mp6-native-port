@@ -58,6 +58,7 @@ extern "C" {
 #include "mp6_minigame.h"
 #include "mp6_unlock_all.h" /* game.unlock_all -> the Unlock All mod store */
 #include "mp6_mic.h"        /* game.microphone -> the GameCube Mic store */
+#include "mp6_protect_orbs.h" /* game.protect_orbs */
 #include "mp6_quick_play.h" /* game.quick_play -> the Quick Party mod store */
 #include "mp6_mg_mode.h" /* game.minigames -> the minigame mode store */
 #include "mp6_console.h"   /* dev console: the one availability grant (section 9) */
@@ -165,6 +166,7 @@ static void mp6_launcher_publish_enh(void)
     mp6_enh_set_values(&v);
     /* Not an enhancement, but published on the same load/change path. */
     mp6_unlock_all_set_enabled(g_cfg.unlockAll);
+    mp6_protect_orbs_set_enabled(g_cfg.protectOrbs);
     mp6_quick_play_set_speed(g_cfg.quickPlay);
     mp6_mg_mode_set(g_cfg.minigames);
     mp6_mic_set_enabled(g_cfg.microphone);
@@ -192,6 +194,7 @@ static void mp6_launcher_defaults(void)
     g_cfg.masterVolume = 100;
     g_cfg.menuMotion = 1;
     g_cfg.unlockAll = 0;
+    g_cfg.protectOrbs = 0;
     g_cfg.quickPlay = MP6_QUICK_PLAY_OFF;
     g_cfg.minigames = MP6_MG_MODE_PLAY;
     g_cfg.microphone = 1;
@@ -227,6 +230,7 @@ enum Mp6ConfigKeyBit : uint64_t {
     MP6_CFG_QUICK_PLAY = 1ull << 34,
     MP6_CFG_MICROPHONE = 1ull << 35,
     MP6_CFG_MINIGAMES = 1ull << 36,
+    MP6_CFG_PROTECT_ORBS = 1ull << 37,
     MP6_CFG_MENU_MOTION = 1u << 31,
     MP6_CFG_SKIP = 1u << 0,
     MP6_CFG_WINDOW_MODE = 1u << 1,
@@ -278,6 +282,7 @@ enum Mp6ConfigKeyBit : uint64_t {
 static uint64_t js_known_key_bit(const char *key)
 {
     if (strcmp(key, "game.unlock_all") == 0) return MP6_CFG_UNLOCK_ALL;
+    if (strcmp(key, "game.protect_orbs") == 0) return MP6_CFG_PROTECT_ORBS;
     if (strcmp(key, "game.quick_play") == 0) return MP6_CFG_QUICK_PLAY;
     if (strcmp(key, "game.minigames") == 0) return MP6_CFG_MINIGAMES;
     if (strcmp(key, "game.microphone") == 0) return MP6_CFG_MICROPHONE;
@@ -466,6 +471,7 @@ static int mp6_launcher_parse_config(const char *text)
             else if (bit == MP6_CFG_MENU_MOTION)   parsed.menuMotion = boolValue;
             else if (bit == MP6_CFG_UNLOCK_ALL)    parsed.unlockAll = boolValue;
             else if (bit == MP6_CFG_MICROPHONE)    parsed.microphone = boolValue;
+            else if (bit == MP6_CFG_PROTECT_ORBS)  parsed.protectOrbs = boolValue;
             else if (bit == MP6_CFG_VSYNC)         parsed.vsync = boolValue;
             else if (bit == MP6_CFG_SMOOTH_FRAMES) parsed.smoothFrames = boolValue;
             else if (bit == MP6_CFG_SHOW_FPS)      parsed.showFps = boolValue;
@@ -687,6 +693,7 @@ static void mp6_launcher_config_save(void)
             "    \"game.tick_hz\": %g,\n"
             "    \"game.content_root\": \"%s\",\n"
             "    \"game.unlock_all\": %s,\n"
+            "    \"game.protect_orbs\": %s,\n"
             "    \"game.quick_play\": %d,\n"
             "    \"game.minigames\": %d,\n"
             "    \"game.microphone\": %s,\n"
@@ -724,6 +731,7 @@ static void mp6_launcher_config_save(void)
             g_cfg.tickHz,
             rootEsc,
             g_cfg.unlockAll ? "true" : "false",
+            g_cfg.protectOrbs ? "true" : "false",
             g_cfg.quickPlay,
             g_cfg.minigames,
             g_cfg.microphone ? "true" : "false",

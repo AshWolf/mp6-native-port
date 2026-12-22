@@ -49,6 +49,7 @@
 #include "mp6_savestate.h" /* [MP6] Save States tab: slot request/probe seam */
 #include "mp6_unlock_all.h" /* [MP6] Extras tab: Unlock All mod */
 #include "mp6_mic.h"        /* [MP6] Sound tab: the GameCube Mic */
+#include "mp6_protect_orbs.h" /* [MP6] Protect Orbs */
 #include "mp6_quick_play.h" /* [MP6] Extras tab: Quick Party mod */
 #include "mp6_mg_mode.h"    /* [MP6] Extras tab: Minigames mode */
 #if defined(__ANDROID__) || defined(MP6_SETTINGS_TOUCH_QA)
@@ -86,7 +87,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchEnabled == other.touchEnabled && touchSize == other.touchSize &&
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
-        unlockAll == other.unlockAll && quickPlay == other.quickPlay &&
+        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && quickPlay == other.quickPlay &&
         minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
@@ -1597,6 +1598,18 @@ void SettingsWindow::build_extras(Rml::Element *content)
                              "to fast forward.");
             });
 
+        leftPane.add_section("Board Rules");
+
+        config_bool_select(leftPane, rightPane,
+            {
+                .key = "Protect Orbs",
+                .helpText = "Orbs cannot be thrown onto a space that already has an orb. Off plays as the original game, where a thrown orb can replace another.<br/><br/>Applies to players and computer players, from the next orb used.",
+                .getValue = [] { return cfg().protectOrbs != 0; },
+                .setValue = [](bool value) { cfg().protectOrbs = value ? 1 : 0; },
+                .isDisabled = [] { return mp6_protect_orbs_env_override() != 0; },
+                .isModified = [] { return cfg().protectOrbs != 0; },
+            });
+
         leftPane.add_section("Camera");
 
         config_bool_select(leftPane, rightPane,
@@ -1765,6 +1778,7 @@ void SettingsWindow::update()
 #endif
     source.freecam = mInGame ? mp6_freecam_enabled() : 0;
     source.unlockAll = config.unlockAll;
+    source.protectOrbs = config.protectOrbs;
     source.quickPlay = config.quickPlay;
     source.minigames = config.minigames;
     source.microphone = config.microphone;

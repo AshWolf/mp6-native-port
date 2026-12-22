@@ -7,18 +7,19 @@
 +/* The native PPC-intrinsic replacement returns double, not implicit int.
 + * Crack particles use it to normalize their position/velocity vectors. */
 +extern double __frsqrte(double x);
-@@ -56,0 +61 @@
+@@ -56,0 +61,2 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -805,2 +810,4 @@
++#include "mp6_protect_orbs.h" /* [MP6] Protect Orbs setting */
+@@ -805,2 +811,4 @@
 -extern int mbev_CapEffRingAdd(OMOBJ *obj, HuVecF *pos, HuVecF *rot, HuVecF *vel, int kind, int time,
 -    int mode, GXColor *color);
 +/* MP6_NATIVE_PORT: match capevent.c's by-value effect API. AArch64 passes
 + * these vectors in FP registers; pointers are not ABI-compatible. */
 +extern int mbev_CapEffRingAdd(OMOBJ *obj, HuVecF pos, HuVecF rot, HuVecF vel, int kind, int time,
 +    int mode, GXColor color);
-@@ -1086,0 +1094 @@
+@@ -1086,0 +1095 @@
 +#define CAP_COM_PATH_MAX 48 /* STARLIT: CapSelectMasuComListGet(Rev) depth bound */
-@@ -1649 +1657,7 @@
+@@ -1649 +1658,7 @@
 -    int collisionObjId;
 +    /* MP6_NATIVE_PORT: the `dataNum == MB_MODEL_NONE` path returns objId
 +     * without assigning it (-Werror=sometimes-uninitialized). That same path
@@ -27,78 +28,83 @@
 +     * caller that checks the return the way it checks capsuleColObjId now gets
 +     * a consistent answer instead of a stack leftover. */
 +    int collisionObjId = MB_MODEL_NONE;
-@@ -1652,0 +1667,5 @@
+@@ -1652,0 +1668,5 @@
 +#ifdef __EMSCRIPTEN__
 +        /* wasm checks call signatures exactly: the cast's int parameter
 +         * against the definition's s16 traps there. The id already fits. */
 +        mbObjDispSet(collisionObjId, FALSE);
 +#else
-@@ -1653,0 +1673 @@
+@@ -1653,0 +1674 @@
 +#endif
-@@ -2335,2 +2355,2 @@
+@@ -2335,2 +2356,2 @@
 -    mbev_CapEffRingAdd(capsuleThrowRingOMObj, ringStartPosP,
 -        ringStartRotP, ringStartVelP, 3, 15, 1, ringStartColorP);
 +    mbev_CapEffRingAdd(capsuleThrowRingOMObj, *ringStartPosP,
 +        *ringStartRotP, *ringStartVelP, 3, 15, 1, *ringStartColorP);
-@@ -2368,2 +2388,2 @@
+@@ -2368,2 +2389,2 @@
 -            mbev_CapEffRingAdd(capsuleThrowRingOMObj, ringBurstPosP,
 -                ringBurstRotP, ringBurstVelP, 3, 10, 2, ringBurstColorP);
 +            mbev_CapEffRingAdd(capsuleThrowRingOMObj, *ringBurstPosP,
 +                *ringBurstRotP, *ringBurstVelP, 3, 10, 2, *ringBurstColorP);
-@@ -2826 +2846 @@
+@@ -2826 +2847 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -2829 +2849 @@
+@@ -2829 +2850 @@
 -        memset(masuFlag, 0, sizeof(s16) * 256);
 +        memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -2832 +2852 @@
+@@ -2832 +2853 @@
 -        for (i = 0, num = 1; i < 256; i++) {
 +        for (i = 0, num = 1; i < MASU_MAX; i++) {
-@@ -2902,2 +2922,2 @@
+@@ -2902,2 +2923,2 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL));
 -    memset(masuFlag, 0, sizeof(s16) * 256);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL));
 +    memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -3066,0 +3087,2 @@
+@@ -3066,0 +3088,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("orb target");
-@@ -3191,0 +3214,2 @@
+@@ -3191,0 +3215,2 @@
 +    /* No caller reads this result; hardware left r3 unspecified. */
 +    return 0;
-@@ -3259 +3283 @@
+@@ -3259 +3284 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -3261 +3285 @@
+@@ -3261 +3286 @@
 -    memset(masuFlag, 0, sizeof(s16) * 256);
 +    memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -3263 +3287 @@
+@@ -3263 +3288 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -3265 +3289 @@
+@@ -3265 +3290 @@
 -    memset(masuList, 0, sizeof(s16) * 256);
 +    memset(masuList, 0, sizeof(s16) * MASU_MAX);
-@@ -3267 +3291 @@
+@@ -3267 +3292 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL);
 +        HEAP_HEAP, sizeof(s16) * (MASU_MAX + 4), HU_MEMNUM_OVL); /* STARLIT: was 256 */
-@@ -3269 +3293 @@
+@@ -3269 +3294 @@
 -    memset(path, 0, sizeof(s16) * 256);
 +    memset(path, 0, sizeof(s16) * (MASU_MAX + 4));
-@@ -3285 +3309 @@
+@@ -3285 +3310 @@
 -    for (i = 1, count = 0; i < 256; i++) {
 +    for (i = 1, count = 0; i < MASU_MAX; i++) {
-@@ -3293 +3317 @@
+@@ -3293 +3318 @@
 -        for (i = 1, count = 0; i < 256; i++) {
 +        for (i = 1, count = 0; i < MASU_MAX; i++) {
-@@ -3360 +3384 @@
+@@ -3360 +3385 @@
 -    for (count = 0; count < 256; count++) {
 +    for (count = 0; count < MASU_MAX; count++) {
-@@ -3366 +3390 @@
+@@ -3366 +3391 @@
 -    if (count < 256 || !capsuleComSearchF) {
 +    if (count < MASU_MAX || !capsuleComSearchF) {
-@@ -3407,0 +3432,2 @@
+@@ -3407,0 +3433,2 @@
 +    /* No caller reads this result; hardware left r3 unspecified. */
 +    return 0;
-@@ -3476,0 +3503,24 @@
+@@ -3440,0 +3468 @@
++        /* [MP6] Protect Orbs: only an empty space (0) is a target. */
+@@ -3442 +3470 @@
+-            mbCapMasuDispTypeGet(masuId) == 1) {
++            (mbCapMasuDispTypeGet(masuId) == 1 && !mp6_protect_orbs_enabled())) {
+@@ -3476,0 +3505,24 @@
 +/* STARLIT: the range walks below had no memory of where they had been. On MP6's boards that was
 + * fine, but on big custom boards hidden spaces (which cost no range) and paths that split and
 + * rejoin made the number of walks explode. A space reached again with no more range left adds
@@ -123,7 +129,7 @@
 +    return FALSE;
 +}
 +
-@@ -3482,0 +3533,8 @@
+@@ -3482,0 +3535,8 @@
 +    if (capSelectDepth == 0 && ++capSelectGen == 0) {
 +        memset(capSelectFrontGen, 0, sizeof(capSelectFrontGen)); /* wrapped: forget old walks */
 +        memset(capSelectBackGen, 0, sizeof(capSelectBackGen));
@@ -132,11 +138,11 @@
 +    if (CapSelectMasuSeen(capSelectFrontGen, capSelectFrontMax, masuId, max)) {
 +        return;
 +    }
-@@ -3500,0 +3559 @@
+@@ -3500,0 +3561 @@
 +            capSelectDepth++;
-@@ -3501,0 +3561 @@
+@@ -3501,0 +3563 @@
 +            capSelectDepth--;
-@@ -3515,0 +3576,8 @@
+@@ -3515,0 +3578,8 @@
 +    if (capSelectDepth == 0 && ++capSelectGen == 0) {
 +        memset(capSelectFrontGen, 0, sizeof(capSelectFrontGen)); /* wrapped: forget old walks */
 +        memset(capSelectBackGen, 0, sizeof(capSelectBackGen));
@@ -145,11 +151,11 @@
 +    if (CapSelectMasuSeen(capSelectBackGen, capSelectBackMax, masuId, max)) {
 +        return;
 +    }
-@@ -3533,0 +3602 @@
+@@ -3533,0 +3604 @@
 +                capSelectDepth++;
-@@ -3534,0 +3604 @@
+@@ -3534,0 +3606 @@
 +                capSelectDepth--;
-@@ -3598,0 +3669,8 @@
+@@ -3598,0 +3671,8 @@
 +    /* STARLIT: on a small board an orb's range can cover a whole loop of spaces (Aurora Lane
 +     * Galaxy's areas are 16-space loops), and when the target isn't on it this search, which has no
 +     * visited check, went round the loop until the coroutine stack overflowed and the game quit
@@ -158,11 +164,11 @@
 +        OSReport("[CAPSULE] CPU orb route search from %d to %d cut at %d spaces (a loop)\n", masuId, targetId, depth);
 +        return (s16)depth;
 +    }
-@@ -3600,2 +3678 @@
+@@ -3600,2 +3680 @@
 -    depth++;
 -    if (masuId == targetId) {
 +    depth++;    if (masuId == targetId) {
-@@ -3719,0 +3797,8 @@
+@@ -3719,0 +3799,8 @@
 +    /* STARLIT: on a small board an orb's range can cover a whole loop of spaces (Aurora Lane
 +     * Galaxy's areas are 16-space loops), and when the target isn't on it this search, which has no
 +     * visited check, went round the loop until the coroutine stack overflowed and the game quit
@@ -171,64 +177,64 @@
 +        OSReport("[CAPSULE] CPU orb route search from %d to %d cut at %d spaces (a loop)\n", masuId, targetId, depth);
 +        return (s16)depth;
 +    }
-@@ -3721,2 +3806 @@
+@@ -3721,2 +3808 @@
 -    depth++;
 -    if (masuId == targetId) {
 +    depth++;    if (masuId == targetId) {
-@@ -4776 +4860 @@
+@@ -4776 +4862 @@
 -    s8 visited[256];
 +    static s8 visited[MASU_MAX]; /* STARLIT: was 256; static, too big for a process stack */
-@@ -4896,0 +4981,3 @@
+@@ -4896,0 +4983,3 @@
 +    if ((i = mp6_test_capsule_sweep_force(playerNo, capsuleTbl, capsuleNum)) != -2) {
 +        return i; /* MP6_TEST_CAPSULE_SWEEP: use the swept capsule */
 +    }
-@@ -5213 +5300 @@
+@@ -5213 +5302 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -5215 +5302 @@
+@@ -5215 +5304 @@
 -    memset(masuFlag, 0, sizeof(s16) * 256);
 +    memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -5218 +5305 @@
+@@ -5218 +5307 @@
 -    for (i = 0, num = 0; i < 256; i++) {
 +    for (i = 0, num = 0; i < MASU_MAX; i++) {
-@@ -5237 +5324 @@
+@@ -5237 +5326 @@
 -        HEAP_HEAP, sizeof(s16) * 256, HU_MEMNUM_OVL);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -5239 +5326 @@
+@@ -5239 +5328 @@
 -    memset(masuFlag, 0, sizeof(s16) * 256);
 +    memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -5242 +5329 @@
+@@ -5242 +5331 @@
 -    for (i = 0, num = 0; i < 256; i++) {
 +    for (i = 0, num = 0; i < MASU_MAX; i++) {
-@@ -5792 +5879,4 @@
+@@ -5792 +5881,4 @@
 -extern int capsuleBorderFileTbl[6];
 +/* MP6_NATIVE_PORT: this TU owns the table below with internal linkage.
 + * Keep the forward declaration static so latest-main's later initialized
 + * definition does not conflict with an earlier extern declaration. */
 +static int capsuleBorderFileTbl[6];
-@@ -7449 +7539,2 @@
+@@ -7449 +7541,2 @@
 -    GXSetArray(GX_VA_POS, work->vtx, sizeof(*work->vtx));
 +    mp6_gxarray_bind_span(GX_VA_POS, work->vtx,
 +        work->vtxNum * sizeof(*work->vtx), sizeof(*work->vtx));
-@@ -7452 +7543,3 @@
+@@ -7452 +7545,3 @@
 -    GXSetArray(GX_VA_CLR0, &work->data->color, sizeof(*work->data));
 +    mp6_gxarray_bind_span(GX_VA_CLR0, &work->data->color,
 +        (work->num - 1) * sizeof(*work->data) + sizeof(GXColor),
 +        sizeof(*work->data));
-@@ -7455 +7548,2 @@
+@@ -7455 +7550,2 @@
 -    GXSetArray(GX_VA_TEX0, work->st, sizeof(*work->st));
 +    mp6_gxarray_bind_span(GX_VA_TEX0, work->st,
 +        work->vtxNum * sizeof(*work->st), sizeof(*work->st));
-@@ -8017 +8111,2 @@
+@@ -8017 +8113,2 @@
 -        GXSetArray(GX_VA_POS, effP->vertex, sizeof(HuVecF));
 +        mp6_gxarray_bind_span(GX_VA_POS, effP->vertex,
 +            effP->num * 4 * sizeof(HuVecF), sizeof(HuVecF));
-@@ -8020 +8115,3 @@
+@@ -8020 +8117,3 @@
 -        GXSetArray(GX_VA_CLR0, &effP->data->color, sizeof(CAP_EFF_DATA));
 +        mp6_gxarray_bind_span(GX_VA_CLR0, &effP->data->color,
 +            (effP->num - 1) * sizeof(CAP_EFF_DATA) + sizeof(GXColor),
 +            sizeof(CAP_EFF_DATA));
-@@ -8023 +8120,2 @@
+@@ -8023 +8122,2 @@
 -        GXSetArray(GX_VA_TEX0, effP->st, sizeof(HuVec2f));
 +        mp6_gxarray_bind_span(GX_VA_TEX0, effP->st,
 +            effP->num * 4 * sizeof(HuVec2f), sizeof(HuVec2f));

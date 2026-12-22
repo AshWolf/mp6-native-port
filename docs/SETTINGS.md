@@ -8,7 +8,7 @@ what changes during play. Existing saved configuration keys remain compatible.
 | Video | Original / Classic+ / Modern presets, picture quality, smoothness, FPS counter; desktop window and monitor controls |
 | Audio | Volume and More Sound Effects |
 | Game | Guided game selection; desktop save-folder shortcut |
-| Mods | Fast Forward, Quick Party, Free Camera and Unlock All |
+| Mods | Fast Forward, Quick Party, Protect Orbs, Free Camera and Unlock All |
 | Advanced | Extra Memory and Graphics Driver (only when multiple real drivers exist) |
 | Touch Controls (Android) | Full GameCube touch controller, size/opacity, floating sticks, layout editor and individual control visibility |
 | Save States | Numbered slots, Quick Save / Load, compatibility and trusted-file guidance; available during play |
@@ -78,6 +78,16 @@ wait that holds normal speed.
 
 VSync is never changed. Fast Forward is separate: it runs every scene as
 fast as the device allows. Nothing reaches the save file.
+
+## Protect Orbs
+
+Mods > **Protect Orbs** stops an orb being thrown onto a space that already
+holds one. The original game only protects trap spaces; a thrown orb can
+replace another thrown orb. The rule covers human and computer players, on
+stock and custom boards. It is off by default and saved as
+`game.protect_orbs`; `MP6_PROTECT_ORBS=1`/`0` overrides it for a run. If no
+space in range is empty, the orb cannot be thrown and stays in the inventory.
+Board events that scatter orbs are not affected.
 
 ## Unlock All
 
