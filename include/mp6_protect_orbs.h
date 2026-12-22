@@ -1,7 +1,7 @@
 /* "Protect Orbs" (Settings > Mods): an orb cannot be thrown onto a space that
  * already holds one. Retail lets a thrown orb replace another thrown orb.
  * The one reader is CapSelectMasuCheck (compat/decomp/src/board/capsule.c.patch),
- * which both the human cursor and the CPU target choice go through. Default off.
+ * which both the human cursor and the CPU target choice go through. Default on.
  *
  * The launcher publishes game.protect_orbs here; MP6_PROTECT_ORBS=1/0 overrides
  * it (and disables the Settings row). Host-owned state, carved out of savestates. */

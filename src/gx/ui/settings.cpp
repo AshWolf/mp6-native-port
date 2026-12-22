@@ -1603,11 +1603,11 @@ void SettingsWindow::build_extras(Rml::Element *content)
         config_bool_select(leftPane, rightPane,
             {
                 .key = "Protect Orbs",
-                .helpText = "Orbs cannot be thrown onto a space that already has an orb. Off plays as the original game, where a thrown orb can replace another.<br/><br/>Applies to players and computer players, from the next orb used.",
+                .helpText = "Orbs cannot be thrown onto a space that already has an orb. On by default; off plays as the original game, where a thrown orb can replace another.<br/><br/>Applies to players and computer players, from the next orb used.",
                 .getValue = [] { return cfg().protectOrbs != 0; },
                 .setValue = [](bool value) { cfg().protectOrbs = value ? 1 : 0; },
                 .isDisabled = [] { return mp6_protect_orbs_env_override() != 0; },
-                .isModified = [] { return cfg().protectOrbs != 0; },
+                .isModified = [] { return cfg().protectOrbs == 0; },
             });
 
         leftPane.add_section("Camera");

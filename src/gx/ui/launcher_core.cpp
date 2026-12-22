@@ -194,7 +194,7 @@ static void mp6_launcher_defaults(void)
     g_cfg.masterVolume = 100;
     g_cfg.menuMotion = 1;
     g_cfg.unlockAll = 0;
-    g_cfg.protectOrbs = 0;
+    g_cfg.protectOrbs = 1;
     g_cfg.quickPlay = MP6_QUICK_PLAY_OFF;
     g_cfg.minigames = MP6_MG_MODE_PLAY;
     g_cfg.microphone = 1;

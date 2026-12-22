@@ -11,7 +11,7 @@
  * TU's own includes and at preprocessor TOP LEVEL. See mp6_host_section.h. */
 #include "mp6_host_section.h"
 
-static int g_setting;
+static int g_setting = 1; /* on by default, also in runs that never read the config */
 /* -2 = environment not read yet; -1 = MP6_PROTECT_ORBS unset; else 0/1. */
 static int g_env = -2;
 

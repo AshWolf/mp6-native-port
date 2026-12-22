@@ -84,7 +84,7 @@ fast as the device allows. Nothing reaches the save file.
 Mods > **Protect Orbs** stops an orb being thrown onto a space that already
 holds one. The original game only protects trap spaces; a thrown orb can
 replace another thrown orb. The rule covers human and computer players, on
-stock and custom boards. It is off by default and saved as
+stock and custom boards. It is on by default and saved as
 `game.protect_orbs`; `MP6_PROTECT_ORBS=1`/`0` overrides it for a run. If no
 space in range is empty, the orb cannot be thrown and stays in the inventory.
 Board events that scatter orbs are not affected.
