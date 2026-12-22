@@ -14,6 +14,7 @@
 #include "game/wipe.h"
 #include "game/mg/score.h"
 #include "game/mg/colman.h"
+#include <stdio.h>
 #include "game/mg/seqman.h"
 
 #include "mp7_data.h"
@@ -61,6 +62,15 @@ static inline void MgScoreBoxCharColorSet(HUSPR_GROUPID box, int team)
 #define ColMapAttrParamSet ColAttrParamSet
 #define ColMapAttrParamGet ColAttrParamGet
 #define fn_800821B0 ColDirtyClear
+
+#define GMesCreate GameMesCreate
+#define GMesStatGet GameMesStatGet
+#define Hu3DModelShadowMapReset(id) ((void)0)
+/* Coroutines, for games that used their own OS threads (mp7_runtime.c). */
+void *mp7CoCreate(void (*fn)(void *), void *arg);
+void mp7CoResume(void *co);
+void mp7CoYield(void);
+void mp7CoDestroy(void *co);
 
 /* MP7's sound effect and music IDs do not exist in MP6's banks: silent. */
 #define HuAudFXPlay(...) (-1)

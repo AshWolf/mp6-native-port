@@ -44,3 +44,34 @@ u16 MgSeq8PWinSet(s16 c1, s16 c2, s16 c3, s16 c4, s16 c5, s16 c6, s16 c7, s16 c8
     }
     return MgSeqWinnerSet(out[0], out[1], out[2], out[3]);
 }
+
+/* The port's coroutine backend (src/host/host.h). */
+typedef struct Mp6Coro Mp6Coro;
+Mp6Coro *mp6_coro_create(void (*fn)(void *), void *arg, void *stack, size_t stack_size);
+void mp6_coro_switch(Mp6Coro *to);
+void mp6_coro_destroy(Mp6Coro *c);
+
+void *mp7CoCreate(void (*fn)(void *), void *arg) { return mp6_coro_create(fn, arg, NULL, 1024 * 1024); }
+void mp7CoResume(void *co) { mp6_coro_switch((Mp6Coro *)co); }
+void mp7CoYield(void) { mp6_coro_switch(NULL); }
+void mp7CoDestroy(void *co) { mp6_coro_destroy((Mp6Coro *)co); }
+
+/* MP7's abort and assertion handlers. */
+void fn_800F6464(void)
+{
+    printf("[MP7] abort\n");
+    fflush(stdout);
+    abort();
+}
+
+void __msl_assertion_failed(const char *condition, const char *file, int line)
+{
+    printf("[MP7] assert %s:%d: %s\n", file, line, condition);
+    fflush(stdout);
+    abort();
+}
+
+/* Thread queries left in the games' unused thread classes; the port has no OS threads. */
+OSThread *OSGetCurrentThread(void) { return NULL; }
+s32 OSGetThreadPriority(OSThread *thread) { return 16; }
+BOOL OSIsThreadTerminated(OSThread *thread) { return TRUE; }
