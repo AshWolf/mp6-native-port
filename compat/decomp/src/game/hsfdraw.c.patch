@@ -3,16 +3,17 @@
 @@ -5,2 +4,0 @@
 -static inline float acosf(float x) { return (float)acos((double)x); }
 -
-@@ -7,0 +6 @@
+@@ -7,0 +6,2 @@
++#include "mp6_world_bend.h" /* custom boards: the fold moves things after this test */
 +#include "mp6_vtx_light.h" /* custom boards: lit vertex colours */
-@@ -12,0 +12,6 @@
+@@ -12,0 +13,6 @@
 +#include "mp6_shadow_quality.h" /* shadow quality: effective map size */
 +#include "mp6_grounding.h"
 +#include "mp6_fi_model.h" /* deferred-draw matrix identity (Unlocked FPS) */
 +#include "mp6_hsf_dl_dump.h"
 +#include "mp6_draw_census.h" /* MP6_DRAW_CENSUS_OBJ */
 +#include <stdint.h>
-@@ -28,2 +33,6 @@
+@@ -28,2 +34,6 @@
 -void HuSprTexLoad(ANIMDATA *anim, s16 bmpNo, s16 texMapId, GXTexWrapMode wrapS, GXTexWrapMode wrapT,
 -                  GXTexFilter filter);
 +#include <stdio.h>
@@ -21,20 +22,20 @@
 +
 +
 +void HuSprTexLoad(ANIMDATA *anim, s16 bmpNo, s16 texMapId, GXTexWrapMode wrapS, GXTexWrapMode wrapT, GXTexFilter filter);
-@@ -55,2 +64,2 @@
+@@ -55,2 +65,2 @@
 -static s32 MakeCalcNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx);
 -static s32 MakeNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx);
 +static void MakeCalcNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx);
 +static void MakeNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx);
-@@ -135 +144 @@
+@@ -135 +145 @@
 -/* Called by Hu3DInit to allocate the per-frame draw-object queue. */
 +#include "mp6_ao_foliage_draw.h"
-@@ -145,0 +155,4 @@
+@@ -145,0 +156,4 @@
 +    /* Unlocked FPS (include/mp6_fi_model.h): a new deferred batch starts
 +     * here, so drop the previous one's reserved identities. Diagnostic-free
 +     * bookkeeping; nothing about the draw itself changes. */
 +    mp6_fi_capture_defer_reset();
-@@ -158,0 +172,26 @@
+@@ -158,0 +173,26 @@
 +    if (mp6_draw_census_obj_active()) { /* object census -- see mp6ObjCensusActive above */
 +        /* modelP->hsf and modelP->hookFunc are the SAME union member
 +         * (include/game/hu3d.h): for a hook-func model -- every particle
@@ -61,9 +62,9 @@
 +        }
 +        fflush(stdout);
 +    }
-@@ -168,0 +208 @@
+@@ -168,0 +209 @@
 +        mp6_fi_capture_defer_push(DrawObjIdx);
-@@ -200,0 +241,7 @@
+@@ -200,0 +242,7 @@
 +    if (mp6_draw_census_obj_active()) { /* object census (rot/pos: the sky-wheel angle) */
 +        printf("[CENSUS-OBJ]  objCall type=%d name=%s childNum=%d baseRot=(%.1f,%.1f,%.1f) basePos=(%.1f,%.1f,%.1f) curRot=(%.1f,%.1f,%.1f)\n",
 +               object->type, object->name ? object->name : "(null)", object->mesh.childNum,
@@ -71,15 +72,15 @@
 +               object->mesh.base.pos.x, object->mesh.base.pos.y, object->mesh.base.pos.z,
 +               object->mesh.curr.rot.x, object->mesh.curr.rot.y, object->mesh.curr.rot.z);
 +    }
-@@ -270,0 +318,3 @@
+@@ -270,0 +319,3 @@
 +    if (mp6_draw_census_obj_active() && (constData->attr & HU3D_CONST_LOCK)) { /* object census */
 +        printf("[CENSUS-OBJ]  mesh %s -> skip:LOCK\n", object->name ? object->name : "(null)");
 +    }
-@@ -292,0 +343 @@
+@@ -292,0 +344 @@
 +            mp6_ground_object(model, object, MTXBuf[MTXIdx], 1);
-@@ -323,0 +375 @@
+@@ -323,0 +376 @@
 +        mp6_ground_object(model, object, drawObject->matrix, 0);
-@@ -365,0 +418,19 @@
+@@ -365,0 +419,19 @@
 +            if (mp6_draw_census_obj_active()) { /* object census: predict the branch below, in its order */
 +                const char *mp6Br;
 +                if (!shouldDraw) {
@@ -99,13 +100,13 @@
 +                       (unsigned)object->flags, transform->scale.x, transform->scale.y, transform->scale.z);
 +                fflush(stdout);
 +            }
-@@ -371,2 +442,3 @@
+@@ -371,2 +443,3 @@
 -                    (constData->attr & (HU3D_CONST_NEAR | HU3D_CONST_ALTBLEND | HU3D_CONST_XLU) &&
 -                     shadowModelDrawF == FALSE)) {
 +                    shadowModelDrawF == FALSE &&
 +                    ((constData->attr & (HU3D_CONST_NEAR | HU3D_CONST_ALTBLEND | HU3D_CONST_XLU)) ||
 +                     mp6_ground_is_decal(model, object))) {
-@@ -381,0 +454,8 @@
+@@ -381,0 +455,8 @@
 +                    /* Flat ground art follows opaque terrain, before ordinary
 +                     * translucent draws (descending sort). Its unchanged color
 +                     * receives lawn AO without a false depth ledge. No new pass. */
@@ -114,15 +115,33 @@
 +                    /* Unlocked FPS: deferred translucent/NEAR object -- reserve
 +                     * its identity before Hu3DDrawPost emits it out of order. */
 +                    mp6_fi_capture_defer_push(DrawObjIdx);
-@@ -387 +467 @@
+@@ -387 +468 @@
 -                } else if (model->attr & HU3D_ATTR_ZCMP_OFF) {
 +                } else if(model->attr & HU3D_ATTR_ZCMP_OFF) {
-@@ -388,0 +469,2 @@
+@@ -388,0 +470,2 @@
 +                    /* Unlocked FPS: deferred z-compare-off object, same. */
 +                    mp6_fi_capture_defer_push(DrawObjIdx);
-@@ -522,0 +605 @@
+@@ -432,0 +516 @@
++    BOOL bentF = FALSE;
+@@ -477,0 +562 @@
++test:
+@@ -479 +564 @@
+-        return FALSE;
++        goto bent;
+@@ -487,0 +573,10 @@
++    }
++bent:
++    /* World bend: out of sight where it stands, so test where it is drawn too. */
++    if(!bentF && shadowModelDrawF == FALSE) {
++        viewDepth = -viewDepth;
++        bentF = mp6_world_bend_view(&viewX, &viewY, &viewDepth);
++        viewDepth = -viewDepth;
++        if(bentF) {
++            goto test;
++        }
+@@ -522,0 +618 @@
 +    mp6AoFoliageRemember(drawObj, face, drawCnt);
-@@ -553,5 +636,5 @@
+@@ -553,5 +649,5 @@
 -        if ((modelP->attr & HU3D_ATTR_REFLECT_MODEL) || (flags & HSF_MATERIAL_REFLECTMODEL) ||
 -            ((matP->invAlpha != 0.0f || (matP->pass & 0xF) ||
 -              (constDataP->attr & HU3D_CONST_ALTBLEND)) &&
@@ -133,13 +152,13 @@
 +            || (flags & HSF_MATERIAL_REFLECTMODEL)
 +            || ((matP->invAlpha != 0.0f || (matP->pass & 0xF) || (constDataP->attr & HU3D_CONST_ALTBLEND))
 +            && !((modelP->attr & HU3D_ATTR_ZWRITE_OFF) | (flags & (HSF_MATERIAL_DISABLE_ZWRITE|HSF_MATERIAL_NEAR))))) {
-@@ -605 +688 @@
+@@ -605 +701 @@
 -                GXSetArray(GX_VA_POS, objPtr->mesh.vertex->data, sizeof(HuVecF));
 +                GXSetArray(GX_VA_POS, mp6_ground_vertices(modelP, objPtr), sizeof(HuVecF));
-@@ -691 +774 @@
+@@ -691 +787 @@
 -                GXSetArray(GX_VA_POS, objPtr->mesh.vertex->data, sizeof(HuVecF));
 +                GXSetArray(GX_VA_POS, mp6_ground_vertices(modelP, objPtr), sizeof(HuVecF));
-@@ -722,3 +805,25 @@
+@@ -722,3 +818,25 @@
 -                    texAnimP = &Hu3DTexAnimData[animWorkP->animId];
 -                    if ((animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM2D) &&
 -                        !(texAnimP->attr & HU3D_ANIM_ATTR_NOUSE)) {
@@ -168,21 +187,21 @@
 +                     * identical to retail. */
 +                    if((animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM2D)
 +                     && !((texAnimP = &Hu3DTexAnimData[animWorkP->animId])->attr & HU3D_ANIM_ATTR_NOUSE)) {
-@@ -856,0 +962 @@
+@@ -856,0 +975 @@
 +        mp6AoFoliageMaskState();
-@@ -901 +1007 @@
+@@ -901 +1020 @@
 -        if(matP->vtxMode == 0 || matP->vtxMode == 5) {
 +        if(matP->vtxMode == 0 || (matP->vtxMode == 5 && !mp6_vtx_light_get(modelP - Hu3DData))) {
-@@ -1102 +1208 @@
+@@ -1102 +1221 @@
 -        if(matP->vtxMode == 0 || matP->vtxMode == 5) {
 +        if(matP->vtxMode == 0 || (matP->vtxMode == 5 && !mp6_vtx_light_get(modelP - Hu3DData))) {
-@@ -1258 +1364 @@
+@@ -1258 +1377 @@
 -            GXSetTevOrder(tevStage, GX_TEXMAP_NULL, GX_TEXCOORD_NULL, GX_COLOR0A0);
 +            GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-@@ -1581 +1687 @@
+@@ -1581 +1700 @@
 -            GXSetTevOrder(tevStage, GX_TEXMAP_NULL, GX_TEXCOORD_NULL, GX_COLOR0A0);
 +            GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-@@ -2033,4 +2139,7 @@
+@@ -2033,4 +2152,7 @@
 -    GXInitTexObj(&texObj, Hu3DShadow->buf, Hu3DShadow->size, Hu3DShadow->size, GX_TF_I8, GX_CLAMP,
 -                 GX_CLAMP, GX_FALSE);
 -    GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE,
@@ -194,13 +213,13 @@
 +    s32 effSize = mp6_shadow_latched_size(Hu3DShadow->buf, Hu3DShadow->size); /* create-time size, not live config */
 +    GXInitTexObj(&texObj, Hu3DShadow->buf, (u16)effSize, (u16)effSize, GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
 +    GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
-@@ -2106 +2215 @@
+@@ -2106 +2228 @@
 -                GXSetArray(GX_VA_POS, objPtr->mesh.vertex->data, sizeof(HuVecF));
 +                GXSetArray(GX_VA_POS, mp6_ground_vertices(modelP, objPtr), sizeof(HuVecF));
-@@ -2140 +2249 @@
+@@ -2140 +2262 @@
 -                GXSetArray(GX_VA_POS, objPtr->mesh.vertex->data, sizeof(HuVecF));
 +                GXSetArray(GX_VA_POS, mp6_ground_vertices(modelP, objPtr), sizeof(HuVecF));
-@@ -2205,0 +2315,7 @@
+@@ -2205,0 +2328,7 @@
 +    }
 +    if (mp6_draw_census_obj_active()) { /* object census: name the texture each draw binds */
 +        printf("[CENSUS-OBJ]    LoadTexture bmp=%s data=%p fmt=%d %dx%d texId=%d attr=%s tint=(%d,%d,%d,%d)\n",
@@ -208,25 +227,25 @@
 +               bmpPtr->sizeX, bmpPtr->sizeY, texId, attrP->name ? attrP->name : "(null)",
 +               bmpPtr->tint.r, bmpPtr->tint.g, bmpPtr->tint.b, bmpPtr->tint.a);
 +        fflush(stdout);
-@@ -2347,0 +2464,5 @@
+@@ -2347,0 +2477,5 @@
 +            if (mp6_draw_census_obj_active()) { /* object census: whole subtree pruned here */
 +                printf("[CENSUS-OBJ]  node %s -> skip:zero-scale (subtree pruned, childNum=%d)\n",
 +                       objPtr->name ? objPtr->name : "(null)", objPtr->mesh.childNum);
 +                fflush(stdout);
 +            }
-@@ -2399,0 +2521,5 @@
+@@ -2399,0 +2534,5 @@
 +            if (mp6_draw_census_obj_active()) { /* object census: whole subtree pruned here */
 +                printf("[CENSUS-OBJ]  node %s -> skip:zero-scale (subtree pruned, childNum=%d)\n",
 +                       objPtr->name ? objPtr->name : "(null)", objPtr->mesh.childNum);
 +                fflush(stdout);
 +            }
-@@ -2619,0 +2746,5 @@
+@@ -2619,0 +2759,5 @@
 +            /* Unlocked FPS: re-install the identity reserved for this draw
 +             * object at PUSH time. DrawObjNum[] is the depth-sorted emission
 +             * order; DrawObjNum[drawObjNo] is the stable push slot, which is
 +             * what the reservation was keyed by. */
 +            mp6_fi_capture_defer_begin(DrawObjNum[drawObjNo]);
-@@ -2620,0 +2752,8 @@
+@@ -2620,0 +2765,8 @@
 +                if (mp6_draw_census_obj_active()) { /* object census: the hook-func (particle) draws -- the one class the object walk above can never enter, because a hook-func model has no scene graph to walk */
 +                    printf("[CENSUS-OBJ]   PostDraw #%d model=%d HOOKFUNC hook=%p z=%.1f mtxR0=(%.3f,%.3f,%.3f,%.1f) mtxR1=(%.3f,%.3f,%.3f,%.1f) mtxR2=(%.3f,%.3f,%.3f,%.1f)\n",
 +                           drawObjNo, (int)(drawObj->model - Hu3DData), (void *)drawObj->model->hookFunc, drawObj->z,
@@ -235,20 +254,20 @@
 +                           drawObj->matrix[2][0], drawObj->matrix[2][1], drawObj->matrix[2][2], drawObj->matrix[2][3]);
 +                    fflush(stdout);
 +                }
-@@ -2632,0 +2772,6 @@
+@@ -2632,0 +2785,6 @@
 +                if (mp6_draw_census_obj_active()) { /* object census: deferred z-sorted draws */
 +                    printf("[CENSUS-OBJ]   PostDraw #%d model=%d obj=%s z=%.1f\n",
 +                           drawObjNo, (int)(drawObj->model - Hu3DData),
 +                           drawObj->object->name ? drawObj->object->name : "(null)", drawObj->z);
 +                    fflush(stdout);
 +                }
-@@ -2634,0 +2780,2 @@
+@@ -2634,0 +2793,2 @@
 +                mp6_fi_capture_object_matrix((int)(drawObj->model-Hu3DData),
 +                    mp6_fi_object_index((int)(drawObj->model-Hu3DData),drawObj->object));
-@@ -2723,0 +2871,2 @@
+@@ -2723,0 +2884,2 @@
 +            /* Unlocked FPS: close this deferred draw object's bracket. */
 +            mp6_fi_capture_model_end();
-@@ -2743,0 +2893,10 @@
+@@ -2743,0 +2906,10 @@
 +    if (mp6_draw_census_obj_active()) { /* object census (matrix row: the applied wheel rotation) */
 +        printf("[CENSUS-OBJ]   ObjDraw model=%d obj=%s faceCount=%d mtxR0=(%.3f,%.3f,%.3f,%.1f) mtxR1=(%.3f,%.3f,%.3f,%.1f) mtxR2=(%.3f,%.3f,%.3f,%.1f)\n",
 +               (int)(drawObj->model - Hu3DData),
@@ -259,12 +278,12 @@
 +               drawObj->matrix[2][0], drawObj->matrix[2][1], drawObj->matrix[2][2], drawObj->matrix[2][3]);
 +        fflush(stdout);
 +    }
-@@ -2745,0 +2905,2 @@
+@@ -2745,0 +2918,2 @@
 +    mp6_fi_capture_object_matrix((int)(drawObj->model-Hu3DData),
 +        mp6_fi_object_index((int)(drawObj->model-Hu3DData),drawObj->object));
-@@ -2933,0 +3095 @@
+@@ -2933,0 +3108 @@
 +    mp6_hsf_dl_dump(objPtr, faceBuf, DLBufStartP, totalSize, DLTotalNum, DrawData, matChgCnt); /* MP6_DL_DUMP */
-@@ -2974 +3136,9 @@
+@@ -2974 +3149,9 @@
 -        DrawData[drawCnt].dlOfs = (u32) DLBufP - (u32) DLBufStartP;
 +        {
 +            uintptr_t current = (uintptr_t)DLBufP;
@@ -275,7 +294,7 @@
 +            }
 +            DrawData[drawCnt].dlOfs = (s32)(current - start);
 +        }
-@@ -3078,0 +3249,36 @@
+@@ -3078,0 +3262,36 @@
 +                /* Real, unpatched original decomp gap, same class as
 +                 * game/hsfman.c's Hu3DZClear and game/sprput.c's
 +                 * HuSpr3DDisp: this GXBegin(GX_TRIANGLES, ...,
@@ -312,35 +331,35 @@
 +                 * necessarily-coarser, wrong-buffer fallback to eventually
 +                 * mis-close. */
 +                GXEnd();
-@@ -3150,0 +3357,5 @@
+@@ -3150,0 +3370,5 @@
 +                /* Same class and same fix as the HSF_FACE_TRI case above
 +                 * (this function's own comment there has the full
 +                 * root-cause story) -- GXQUADS' own vertex loop always
 +                 * emits exactly faceNumBuf[drawCnt] vertices too. */
 +                GXEnd();
-@@ -3223,0 +3435,6 @@
+@@ -3223,0 +3448,6 @@
 +                /* Same class and same fix as the HSF_FACE_TRI case above
 +                 * (this function's own comment there has the full
 +                 * root-cause story) -- the initial 3 vertices plus this
 +                 * strip loop always emit exactly faceNumBuf[drawCnt]
 +                 * vertices in total too. */
 +                GXEnd();
-@@ -3241,3 +3458 @@
+@@ -3241,3 +3471 @@
 -/* Emits an indexed vertex normal with an edge-based tangent and bitangent for GX NBT data;
 -* saves the tangent and bitangent for subsequent MakeNBT calls. */
 -static s32 MakeCalcNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx) {
 +static void MakeCalcNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx) {
-@@ -3278,3 +3493 @@
+@@ -3278,3 +3506 @@
 -/* Emits the selected vertex normal with MakeCalcNBT's saved tangent and bitangent while
 -* MDFaceDraw writes GX commands; startVtx is unused. */
 -static s32 MakeNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx) {
 +static void MakeNBT(HSF_OBJECT *objPtr, HSF_FACE *face, s16 endVtx, s16 startVtx) {
-@@ -3313,3 +3526 @@
+@@ -3313,3 +3539 @@
 -    /* The mask applies to the comparison result, so high face-type bits can start a new group
 -    * in this counting pass even when the low three bits match. */
 -    if(matP != materialBak || (polyTypeBak != face->type & 7) || (face->type & 7) == 4) {
 +    if(matP != materialBak || polyTypeBak != (face->type & 7) || (face->type & 7) == 4) {
-@@ -3714 +3925,26 @@
+@@ -3714 +3938,26 @@
 -/* Called while copying a model; duplicates object records and remaps tree pointers. */
 +static HSF_OBJECT *mp6_hsf_duplicate_remap(const HSF_DATA *hsf,
 +                                            HSF_OBJECT *objectCopy,
@@ -368,7 +387,7 @@
 +    return (HSF_OBJECT *)((u8 *)objectCopy + delta);
 +}
 +
-@@ -3723 +3959,11 @@
+@@ -3723 +3972,11 @@
 -    objPtr = HuMemDirectMallocNum(HEAP_MODEL, hsf->objectNum * sizeof(HSF_OBJECT), mallocNo);
 +    if(hsf == NULL || hsf->object == NULL || hsf->objectNum <= 0
 +            || (size_t)hsf->objectNum > (size_t)INT32_MAX / sizeof(HSF_OBJECT)) {
@@ -381,12 +400,12 @@
 +        OSReport("[FATAL] HSF object duplicate allocation failed\n");
 +        _Exit(EXIT_FAILURE);
 +    }
-@@ -3731,3 +3977 @@
+@@ -3731,3 +3990 @@
 -                objReplicaP->mesh.replica =
 -                    (HSF_OBJECT *) ((u8 *) objBuf +
 -                                    ((u32) objReplicaP->mesh.replica - (u32) hsf->object));
 +                objReplicaP->mesh.replica = mp6_hsf_duplicate_remap(hsf, objBuf, srcObj->mesh.replica);
-@@ -3736,5 +3980,12 @@
+@@ -3736,5 +3993,12 @@
 -                objPtr->mesh.parent = (HSF_OBJECT *) ((u8 *) objBuf + ((u32) srcObj->mesh.parent -
 -                                                                       (u32) hsf->object));
 -            }
@@ -404,7 +423,7 @@
 +            } else {
 +                objPtr->mesh.child = NULL;
 +            }
-@@ -3742,2 +3993,5 @@
+@@ -3742,2 +4006,5 @@
 -                objPtr->constData =
 -                    HuMemDirectMallocNum(HEAP_MODEL, sizeof(HSF_CONSTDATA), mallocNo);
 +                objPtr->constData = HuMemDirectMallocNum(HEAP_MODEL, sizeof(HSF_CONSTDATA), mallocNo);
@@ -412,12 +431,12 @@
 +                    OSReport("[FATAL] HSF duplicate const-data allocation failed\n");
 +                    _Exit(EXIT_FAILURE);
 +                }
-@@ -3747,3 +4001 @@
+@@ -3747,3 +4014 @@
 -                objPtr->mesh.child[j] =
 -                    (HSF_OBJECT *) ((u8 *) objBuf +
 -                                    ((u32) srcObj->mesh.child[j] - (u32) hsf->object));
 +                objPtr->mesh.child[j] = mp6_hsf_duplicate_remap(hsf, objBuf, srcObj->mesh.child[j]);
-@@ -3779,2 +4031,20 @@
+@@ -3779,2 +4044,20 @@
 -            objPtr->mesh.attribute =
 -                (HSF_ATTRIBUTE *) (attrBuf + (objPtr->mesh.attribute - hsf->attribute));
 +            /* 64-bit/checked-build portability fix, NULL-in-pointer-rebase

@@ -9,7 +9,7 @@
 #include "mp6_world_bend.h"
 
 /* third_party/aurora/include/dolphin/gx/GXAurora.h (game code sees the decomp's GX headers). */
-#define GX_WORLD_BEND_HEADER 40
+#define GX_WORLD_BEND_HEADER 44
 extern void GXSetWorldBend(const float *values, unsigned int count);
 
 static MP6_WORLD_BEND bend;
@@ -22,7 +22,7 @@ static float focus[3]; /* the board camera's target when it was last set */
 
 void mp6_world_bend_set(const MP6_WORLD_BEND *b)
 {
-    bendOn = b != NULL && (b->radius > 0.0f || b->amount > 0.0f);
+    bendOn = b != NULL && (b->radius > 0.0f || b->amount > 0.0f || b->pageAngle != 0.0f || b->turn != 0.0f || b->shift[0] != 0.0f);
     if (bendOn) {
         bend = *b;
     }
@@ -78,6 +78,50 @@ static void HomeGet(float *home)
     }
 }
 
+void mp6_world_bend_drift(const float *from, const float *to, float *out)
+{
+    float a[3], b[3];
+    int i;
+
+    out[0] = out[1] = out[2] = 0.0f;
+    if (bend.amount > 0.0f && bend.islandNum > 0) {
+        Drift(from, a);
+        Drift(to, b);
+        for (i = 0; i < 3; i++) {
+            out[i] = ((b[i] - to[i]) - (a[i] - from[i])) * bend.amount;
+        }
+    }
+}
+
+static void Page(float *p)
+{
+    float side = bend.pageAngle > 0.0f ? 1.0f : -1.0f;
+    float angle = fabsf(bend.pageAngle);
+    float s = side * (p[0] - bend.pageX);
+
+    if (angle > 0.005f && s > 0.0f) {
+        float len = 3.14159265f * bend.pageRadius;
+        float r = len / angle;
+        float a = (s < len ? s : len) / r;
+        float on = s > len ? s - len : 0.0f;
+        float high = p[1] - bend.pageGround;
+        float tall = (high - 0.5f * bend.pageRadius) / (0.4f * bend.pageRadius);
+
+        if (tall > 0.0f) {
+            high += (bend.pageRadius * (0.9f - 0.4f * expf(-tall)) - high) * (s < len ? s / len : 1.0f) * angle / 3.14159265f;
+        }
+        p[0] = bend.pageX + side * ((r - high) * sinf(a) + on * cosf(a));
+        p[1] = bend.pageGround + r - (r - high) * cosf(a) + on * sinf(a);
+    }
+    {
+        float x = p[0], y = p[1];
+
+        p[0] = x * cosf(bend.turn) - y * sinf(bend.turn) + bend.shift[0];
+        p[1] = x * sinf(bend.turn) + y * cosf(bend.turn) + bend.shift[1];
+        p[2] += bend.shift[2];
+    }
+}
+
 int mp6_world_bend_point(float *x, float *y, float *z)
 {
     float p[3] = { *x, *y, *z };
@@ -124,6 +168,7 @@ int mp6_world_bend_point(float *x, float *y, float *z)
             p[2] -= az / r * (reach - r);
         }
     }
+    Page(p);
     *x = p[0];
     *y = p[1];
     *z = p[2];
@@ -140,8 +185,11 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
         return;
     }
     focus[0] = Hu3DCamera[camera].target.x;
-    focus[1] = Hu3DCamera[camera].target.y - bend.lift;
+    focus[1] = Hu3DCamera[camera].target.y;
     focus[2] = Hu3DCamera[camera].target.z;
+    if (bend.anchorOn) {
+        memcpy(focus, bend.anchor, sizeof(focus));
+    }
     memset(block, 0, sizeof(block));
     PSMTXInverse(view, inv);
     memcpy(&v[0], inv, sizeof(Mtx));
@@ -154,6 +202,12 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
     v[31] = (float)bend.islandNum;
     HomeGet(&v[32]);
     v[35] = bend.maxAngle;
+    v[36] = bend.pageX;
+    v[37] = bend.pageAngle;
+    v[38] = bend.pageRadius;
+    v[39] = bend.pageGround;
+    v[40] = bend.turn;
+    memcpy(&v[41], bend.shift, sizeof(bend.shift));
     n = v[29] > 0.0f ? bend.islandNum : 0;
     for (i = 0; i < n; i++) {
         const MP6_BEND_ISLAND *s = &bend.island[i];
@@ -170,6 +224,25 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
     blockNum = GX_WORLD_BEND_HEADER + 8 * n;
     GXSetWorldBend(v, blockNum);
     bendSent = 1;
+}
+
+int mp6_world_bend_view(float *x, float *y, float *z)
+{
+    const float *inv = &block[0], *view = &block[12];
+    float w[3];
+    int i;
+
+    if (!bendSent) {
+        return 0;
+    }
+    for (i = 0; i < 3; i++) {
+        w[i] = inv[4 * i] * *x + inv[4 * i + 1] * *y + inv[4 * i + 2] * *z + inv[4 * i + 3];
+    }
+    mp6_world_bend_point(&w[0], &w[1], &w[2]);
+    *x = view[0] * w[0] + view[1] * w[1] + view[2] * w[2] + view[3];
+    *y = view[4] * w[0] + view[5] * w[1] + view[6] * w[2] + view[7];
+    *z = view[8] * w[0] + view[9] * w[1] + view[10] * w[2] + view[11];
+    return 1;
 }
 
 void mp6_world_bend_level(int model)

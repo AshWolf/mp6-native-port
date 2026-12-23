@@ -2,8 +2,8 @@
  *
  * To add one: write its function, and add it to eventTbl under the name the settings file uses.
  *
- *   fold   The town folds up over the player's head until its far side hangs above them. They jump, the
- *          town rolls round them, and they stand on a space over there. No choice: any blue or red space
+ *   fold   The far half of the board folds over like the page of a book and hangs above the player. They
+ *          leap up and land on it, the world turns over, and the half they left opens out again. No choice: any blue or red space
  *          on the far side, and landing on it does nothing more.
  *
  * Test lever: MP6_MOD_TEST_HAPPENING=<name> makes every blue space run that event, from one of the
@@ -15,17 +15,15 @@
 #include "game/board/masu.h"
 #include "game/board/player.h"
 #include "game/board/status.h"
-#include "game/board/window.h"
 #include "game/gamework.h"
 #include "game/process.h"
 #include "mp6_events.h"
+#include "mp6_world_bend.h"
 #include "msm_se.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "mp4_data.h"
-#include "../../../src/mp4/mp4_board.h"
 #include "happenings.h"
 #include "stages.h"
 
@@ -40,14 +38,6 @@ static const MODBOARDINFO *info;
 static s16 spaceId[MOD_BOARD_HAPPENING_MAX][MOD_BOARD_HAPPENING_SPACE_MAX];
 static const char *testName; /* test lever, NULL off */
 static int testNext;
-static char mesBuf[160];
-
-static void Say(const char *text)
-{
-    Mp4TextEncode(mesBuf, text);
-    mbWinCreate(2, (u32)(uintptr_t)mesBuf, -1);
-    mbWinTopWait();
-}
 
 static float Ease(int tick, int ticks)
 {
@@ -58,23 +48,32 @@ static float Ease(int tick, int ticks)
 
 /* ---- The Fold ---- */
 
-#define FOLD_LEVEL 260.0f  /* level ground kept round the player */
-#define FOLD_ANGLE 2.9f    /* where the landing space hangs: all but upside down above the player */
+#define FOLD_RADIUS 700.0f /* the far half hangs twice this high */
 #define FOLD_PITCH 27.0f   /* camera: from looking down to nearly level */
-#define FOLD_HOLD 50       /* the town hangs there a moment before the jump */
 #define FOLD_NEAR 0.6f     /* the far side: at least this much of the way to the furthest space */
 #define FOLD_EYE 100.0f    /* the board camera looks this far above the ground */
+#define FOLD_BODY 70.0f    /* players flip round their middle */
+#define FOLD_PI 3.14159265f
 #define MASU_MATTR_HIDE 0x40000000
 
-/* How far along the fold a space is: the town folds up to both sides and away from the camera. */
-static float FoldDistance(const HuVecF *from, const HuVecF *to)
-{
-    float dx = to->x - from->x;
-    float dz = to->z < from->z ? from->z - to->z : 0.0f;
+/* Ticks each part takes. */
+#define FOLD_CLOSE 130
+#define FOLD_HANG 20
+#define FOLD_LEAP 56
+#define FOLD_STAND 24
+#define FOLD_TURN 80
+#define FOLD_OPEN 110
 
-    return sqrtf(dx * dx + dz * dz);
-}
+typedef struct {
+    int playerNo;
+    HuVecF from, to; /* the two spaces */
+    float side;      /* +1: the far half is towards +x */
+    STAGEFOLD fold;
+    float flat;      /* level ground between the player and the crease */
+    HuVecF apart;    /* how much further apart the islands carry the two spaces */
+} FOLD;
 
+/* The board folds along a line away from the camera, so only x counts. */
 static float FoldTargetDistance(const HuVecF *from, int id)
 {
     HuVecF pos;
@@ -85,7 +84,7 @@ static float FoldTargetDistance(const HuVecF *from, int id)
         return -1.0f;
     }
     mbMasuPosGet((s16)id, &pos);
-    return FoldDistance(from, &pos);
+    return fabsf(pos.x - from->x);
 }
 
 static s16 FoldTargetPick(const HuVecF *from)
@@ -113,25 +112,82 @@ static s16 FoldTargetPick(const HuVecF *from)
     return 0;
 }
 
-/* The camera looks at the middle of the folded town, straight above the ground point. */
-static void FoldCamera(const HuVecF *ground, float lift)
+static void FoldLook(float x, float y, float z)
 {
-    HuVecF pos = *ground;
+    HuVecF pos;
 
-    pos.y += FOLD_EYE + lift;
+    pos.x = x;
+    pos.y = y;
+    pos.z = z;
     mbCameraFocusPosSet(&pos);
     mbCameraSpeedSet(1.0f);
 }
 
+/* Seen from the space the player leaves: the far half closes over it (close 0..1), then all turns over. */
+static void FoldFrom(FOLD *f, float close, float turn)
+{
+    float dist, angle = f->side * FOLD_PI * turn, axisY = f->from.y + f->fold.radius;
+
+    mp6_world_bend_drift(&f->from.x, &f->to.x, &f->apart.x);
+    dist = fabsf(f->to.x + f->apart.x - f->from.x);
+    f->flat = (dist - FOLD_PI * f->fold.radius) * 0.5f; /* the landing space ends up straight above */
+    f->fold.anchor = f->from;
+    f->fold.anchor.y += FOLD_EYE;
+    f->fold.edge = f->from.x + f->side * f->flat;
+    f->fold.angle = f->side * FOLD_PI * close;
+    f->fold.ground = f->from.y;
+    f->fold.turn = angle; /* about a line half way up, straight above the player */
+    f->fold.shift.x = f->from.x - (f->from.x * cosf(angle) - axisY * sinf(angle));
+    f->fold.shift.y = axisY - (f->from.x * sinf(angle) + axisY * cosf(angle));
+    StagesFoldSet(&f->fold);
+}
+
+/* The same picture, once turned over, seen from the landing space: the half they left hangs above. Skies are
+ * not folded, so the view does not cut to the landing space: it starts where it was (away 1) and glides there. */
+static void FoldTo(FOLD *f, float close, float away)
+{
+    mp6_world_bend_drift(&f->from.x, &f->to.x, &f->apart.x);
+    f->fold.anchor = f->to;
+    f->fold.anchor.y += FOLD_EYE;
+    f->fold.edge = f->to.x - f->side * f->flat;
+    f->fold.angle = -f->side * FOLD_PI * close;
+    f->fold.ground = f->from.y - f->apart.y;
+    f->fold.turn = 0.0f;
+    f->fold.shift.x = (f->from.x - f->to.x) * away;
+    f->fold.shift.y = f->apart.y * away;
+    f->fold.shift.z = f->apart.z * away;
+    StagesFoldSet(&f->fold);
+}
+
+/* Puts the player's middle at a point of the picture, turned `angle` radians about the line of sight.
+ * They are short of the crease, so only the islands (if adrift) move them: that is taken off first. */
+static void FoldPose(const FOLD *f, float x, float y, float z, float angle)
+{
+    HuVecF want, pos, off;
+    int i;
+
+    want.x = pos.x = x + FOLD_BODY * sinf(angle);
+    want.y = pos.y = y - FOLD_BODY * cosf(angle);
+    want.z = pos.z = z;
+    for (i = 0; i < 4; i++) {
+        mp6_world_bend_drift(&f->from.x, &pos.x, &off.x);
+        pos.x = want.x - off.x;
+        pos.y = want.y - off.y;
+        pos.z = want.z - off.z;
+    }
+    mbPlayerPosSetV(f->playerNo, &pos);
+    mbPlayerRotSet(f->playerNo, 0.0f, 0.0f, angle * 180.0f / FOLD_PI);
+}
+
 static void FoldRun(int playerNo, s16 masuId)
 {
-    HuVecF from, to, pos;
-    s16 target;
-    float radius, lift, zoom;
+    static FOLD f; /* static: small stacks */
+    float r, dist, top, topZ;
     int ticks, i;
+    s16 target;
 
-    mbMasuPosGet(masuId, &from);
-    target = FoldTargetPick(&from);
+    mbMasuPosGet(masuId, &f.from);
+    target = FoldTargetPick(&f.from);
     if (testName != NULL && getenv("MP6_MOD_TEST_HAPPENING_TO") != NULL) {
         target = (s16)atoi(getenv("MP6_MOD_TEST_HAPPENING_TO"));
     }
@@ -139,75 +195,109 @@ static void FoldRun(int playerNo, s16 masuId)
         OSReport("[HAPPENING] fold: no space to land on\n");
         return;
     }
-    mbMasuPosGet(target, &to);
-    radius = (FoldDistance(&from, &to) - FOLD_LEVEL) / FOLD_ANGLE;
-    if (radius < 500.0f) radius = 500.0f;
-    lift = radius * 0.95f;
-    zoom = radius * 5.0f / 2400.0f; /* the whole circle in view; 2400 = the walking camera */
-    OSReport("[HAPPENING] fold: player %d, space %d -> %d, bowl radius %.0f\n", playerNo, masuId, target, radius);
+    mbMasuPosGet(target, &f.to);
+    f.playerNo = playerNo;
+    f.side = f.to.x > f.from.x ? 1.0f : -1.0f;
+    dist = fabsf(f.to.x - f.from.x);
+    r = dist / FOLD_PI * 0.95f;
+    if (r > FOLD_RADIUS) r = FOLD_RADIUS;
+    memset(&f.fold, 0, sizeof(f.fold));
+    f.fold.radius = r;
+    f.fold.pitch = FOLD_PITCH;
+    f.fold.zoom = r * 5.2f / 2400.0f; /* both halves in view; 2400 = the walking camera */
+    OSReport("[HAPPENING] fold: player %d, space %d -> %d, height %.0f\n", playerNo, masuId, target, 2.0f * r);
     mp6_event_post("board.fold", target, "start");
 
     mbPlayerMotIdleSet(playerNo);
     mbPlayerRotateStart(playerNo, 0, 15);
-    Say("The town is folding over\nyour head!\nYou jump to the other side!#");
     mbStatusDispBackup();
     mbStatusDispSetAll(FALSE);
     mbCameraMoveWait();
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
 
-    /* The town folds up. */
-    ticks = mp6_quick_play_scale_ticks(170);
+    /* The far half swings up and over. */
+    ticks = mp6_quick_play_scale_ticks(FOLD_CLOSE);
     mbAudFXPlay(1053);
-    mbCameraShakeSet(ticks * 2 / 3, 14.0f);
     for (i = 1; i <= ticks; i++) {
-        float t = Ease(i, ticks);
+        float t = Ease(i, ticks), early = i * 2 < ticks ? Ease(i * 2, ticks) : 1.0f;
 
-        StagesFoldOver(t, radius, FOLD_LEVEL, FOLD_PITCH, zoom, lift);
-        FoldCamera(&from, lift * t);
+        f.fold.flatten = early;
+        f.fold.camera = early;
+        FoldFrom(&f, t, 0.0f);
+        FoldLook(f.from.x, f.from.y + FOLD_EYE + (r - FOLD_EYE) * early, f.from.z);
         HuPrcVSleep();
     }
+    mbCameraShakeSet(16, 30.0f);
     mp6_event_post("board.fold", target, "over");
-    HuPrcSleep(mp6_quick_play_scale_ticks(FOLD_HOLD));
+    ticks = mp6_quick_play_scale_ticks(FOLD_HANG);
+    for (i = 1; i <= ticks; i++) {
+        FoldFrom(&f, 1.0f, 0.0f);
+        HuPrcVSleep();
+    }
 
-    /* The jump: the player's ground point runs to the landing space and the fold goes with it. */
-    ticks = mp6_quick_play_scale_ticks(120);
-    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    /* The leap: up, slowing half way, over, and down onto the other half. */
     mbPlayerMotionShiftSet(playerNo, 4, 0.0f, 4.0f, HU3D_MOTATTR_NONE);
     mbAudFXPlay(MSM_SE_BRD00_40);
+    ticks = mp6_quick_play_scale_ticks(FOLD_LEAP);
     for (i = 1; i <= ticks; i++) {
-        float t = Ease(i, ticks), u = (float)i / (float)ticks;
+        float u = (float)i / (float)ticks, c = u - 0.5f;
+        float up = 0.5f * u + 0.5f * (4.0f * c * c * c + 0.5f);
+        float over = (u - 0.2f) / 0.6f;
 
-        pos.x = from.x + (to.x - from.x) * t;
-        pos.y = from.y + (to.y - from.y) * t;
-        pos.z = from.z + (to.z - from.z) * t;
-        FoldCamera(&pos, lift);
-        pos.y += radius * 1.1f * 4.0f * u * (1.0f - u);
-        mbPlayerPosSetV(playerNo, &pos);
+        over = over < 0.0f ? 0.0f : over > 1.0f ? 1.0f : over * over * (3.0f - 2.0f * over);
+        FoldFrom(&f, 1.0f, 0.0f);
+        top = 2.0f * (f.from.y + r) - f.to.y - f.apart.y; /* the landing space, upside down */
+        topZ = f.to.z + f.apart.z;
+        FoldPose(&f, f.from.x, f.from.y + FOLD_BODY + (top - f.from.y - 2.0f * FOLD_BODY) * up,
+            f.from.z + (topZ - f.from.z) * u, f.side * FOLD_PI * over);
+        FoldLook(f.from.x, f.from.y + r, f.from.z + (topZ - f.from.z) * Ease(i, ticks));
         if (i == ticks / 2) {
             mp6_event_post("board.fold", target, "air");
         }
         HuPrcVSleep();
     }
-    GwPlayer[playerNo].masuId = target;
-    GwPlayer[playerNo].masuIdNext = target;
-    mbPlayerPosSetV(playerNo, &to);
     mbPlayerMotionShiftSet(playerNo, 5, 0.0f, 4.0f, HU3D_MOTATTR_NONE);
     mbAudFXPlay(1053);
-    mbCameraShakeSet(20, 60.0f);
+    mbCameraShakeSet(14, 40.0f);
     mp6_event_post("board.fold", target, "land");
 
-    /* It opens again. */
-    ticks = mp6_quick_play_scale_ticks(120);
+    /* They stand there upside down a moment, then the world turns over. */
+    ticks = mp6_quick_play_scale_ticks(FOLD_STAND + FOLD_TURN);
     for (i = 1; i <= ticks; i++) {
-        float t = 1.0f - Ease(i, ticks);
+        int start = ticks * FOLD_STAND / (FOLD_STAND + FOLD_TURN);
+        float t = i > start ? Ease(i - start, ticks - start) : 0.0f;
 
-        StagesFoldOver(t, radius, FOLD_LEVEL, FOLD_PITCH, zoom, lift);
-        FoldCamera(&to, lift * t);
-        if (i == 30) {
+        FoldFrom(&f, 1.0f, t);
+        top = 2.0f * (f.from.y + r) - f.to.y - f.apart.y;
+        topZ = f.to.z + f.apart.z;
+        FoldPose(&f, f.from.x, top - FOLD_BODY, topZ, f.side * FOLD_PI); /* the turn carries them */
+        FoldLook(f.from.x, f.from.y + r, topZ);
+        if (i == start) {
             mbPlayerMotIdleSet(playerNo);
         }
         HuPrcVSleep();
     }
-    StagesFoldOver(0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f);
+    mp6_event_post("board.fold", target, "turned");
+
+    /* The half they left opens out again. */
+    GwPlayer[playerNo].masuId = target;
+    GwPlayer[playerNo].masuIdNext = target;
+    mbPlayerPosSetV(playerNo, &f.to);
+    mbPlayerRotSet(playerNo, 0.0f, 0.0f, 0.0f);
+    ticks = mp6_quick_play_scale_ticks(FOLD_OPEN);
+    for (i = 1; i <= ticks; i++) {
+        float t = Ease(i, ticks), late = i * 2 > ticks ? Ease(i * 2 - ticks, ticks) : 0.0f;
+        float high;
+
+        f.fold.flatten = 1.0f - late;
+        f.fold.camera = 1.0f - late;
+        FoldTo(&f, 1.0f - t, 1.0f - t);
+        high = f.fold.ground + r;
+        FoldLook(f.to.x + f.fold.shift.x, high + (f.to.y + FOLD_EYE - high) * late + f.fold.shift.y,
+            f.to.z + f.fold.shift.z);
+        HuPrcVSleep();
+    }
+    StagesFoldSet(NULL);
     mbPlayerColSnapPlayerSet(playerNo, TRUE);
     mbPlayerPosResetAll(); /* beside anyone already there */
     mbCameraFocusPlayerSet(playerNo);

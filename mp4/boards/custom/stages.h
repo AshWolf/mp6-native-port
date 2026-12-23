@@ -11,9 +11,16 @@ void StagesCreate(const MODBOARDINFO *info, const s16 *modelMdl, int modelNum);
 void StagesKill(void);
 BOOL StagesCameraUsed(void);                   /* a stage moves the camera */
 void StagesCamera(float *pitch, float *zoom);  /* added to the camera's tilt and distance */
-/* An event folds the board further, amount 0 (the stage as it is) .. 1: a bowl that may close overhead
- * (radius, level zone), camera pitch and distance, and how far above the ground the camera looks. */
-void StagesFoldOver(float amount, float radius, float level, float pitch, float zoom, float lift);
+/* An event folds half the board over the other half (the page, mp6_world_bend.h); NULL ends it. */
+typedef struct {
+    float flatten;      /* 0..1: how much of the stage's own bowl is let down */
+    float camera;       /* 0..1: how much of the camera below replaces the stage's */
+    float pitch, zoom;
+    HuVecF anchor;      /* the point of the board that stays put */
+    float edge, angle, radius, ground, turn; /* the page */
+    HuVecF shift;
+} STAGEFOLD;
+void StagesFoldSet(const STAGEFOLD *fold);
 BOOL StagesMapViewIs(void);                    /* the whole-board map (Y) is open */
 void StagesLookAround(BOOL enterF);            /* mbScrollHookSet: the look-around view (X) opens, closes */
 const char *StageNameGet(void);                /* for scripts: the current point of the party, "" none */

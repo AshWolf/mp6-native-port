@@ -20,10 +20,19 @@ typedef struct {
     float radius;     /* bowl radius, 0 = level */
     float flat;       /* level zone round the camera's target */
     float maxAngle;   /* radians: the furthest it curls */
-    float lift;       /* the camera looks this far above the point the bowl is built round */
     float amount;     /* islands: 0 together .. 1 adrift */
     float gap;
     int islandNum;
+    /* The page, on top of the rest: the land past a crease (a line along z) swings up and over like the page
+     * of a book, undistorted but for the crease. At pi it hangs upside down, 2 * pageRadius above the ground. */
+    float pageX;      /* the crease */
+    float pageAngle;  /* radians, 0 = open; above 0 the side with the larger x swings, below 0 the other */
+    float pageRadius;
+    float pageGround; /* ground height it closes over */
+    float turn;       /* then everything turns about the z axis (radians) */
+    float shift[3];   /* and moves */
+    int anchorOn;     /* the point that stays put (bowl middle, home island); 0 = the camera's target */
+    float anchor[3];
     MP6_BEND_ISLAND island[MP6_BEND_ISLAND_MAX];
 } MP6_WORLD_BEND;
 
@@ -35,7 +44,11 @@ void mp6_world_bend_end(void);
  * Hu3DExec calls _model before (1) and after (0) each model it draws. */
 void mp6_world_bend_level(int model);
 void mp6_world_bend_model(int model, int begin);
+/* How much further apart the islands carry two points. */
+void mp6_world_bend_drift(const float *from, const float *to, float *out);
 /* Where a world point is drawn; returns 0 (point untouched) when the bend is off. */
 int mp6_world_bend_point(float *x, float *y, float *z);
+/* The same for a point as the camera sees it, while the bent board is being drawn (else returns 0). */
+int mp6_world_bend_view(float *x, float *y, float *z);
 
 #endif

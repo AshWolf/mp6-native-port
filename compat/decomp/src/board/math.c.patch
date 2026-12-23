@@ -1,0 +1,46 @@
+--- a/src/board/math.c
++++ b/src/board/math.c
+@@ -13,0 +14 @@
++#include "mp6_world_bend.h" /* custom boards: the fold moves things after the cull test */
+@@ -1203,0 +1205,37 @@
++/* World bend: a part the test above hid may still be drawn in view. Keeps it if a ball around its
++ * bounds, at the place the bend carries its centre to, touches the view. */
++static void ObjectCullBent(HSF_OBJECT *object, Mtx mtx)
++{
++    HU3D_CAMERA *cameraP = &Hu3DCamera[Hu3DCameraNo];
++    HuVecF half;
++    HuVecF center;
++    float fovTan;
++    float radius;
++    float scale;
++    float depth;
++
++    PSVECAdd(&object->mesh.mesh.min, &object->mesh.mesh.max, &center);
++    PSVECScale(&center, &center, 0.5f);
++    PSVECSubtract(&object->mesh.mesh.max, &center, &half);
++    PSMTXMultVec(mtx, &center, &center);
++    if (!mp6_world_bend_view(&center.x, &center.y, &center.z)) {
++        return;
++    }
++    scale = mtx[0][0] * mtx[0][0] + mtx[1][0] * mtx[1][0] + mtx[2][0] * mtx[2][0];
++    radius = mtx[0][1] * mtx[0][1] + mtx[1][1] * mtx[1][1] + mtx[2][1] * mtx[2][1];
++    if (radius > scale) {
++        scale = radius;
++    }
++    radius = mtx[0][2] * mtx[0][2] + mtx[1][2] * mtx[1][2] + mtx[2][2] * mtx[2][2];
++    if (radius > scale) {
++        scale = radius;
++    }
++    radius = PSVECMag(&half) * sqrtf(scale);
++    fovTan = mbSinDeg(cameraP->fov * 0.5f) / mbCosDeg(cameraP->fov * 0.5f);
++    depth = radius - center.z; /* of the ball's far side */
++    if (depth > cameraP->near && MathAbsFloat(center.x) < depth * fovTan * cameraP->aspect + radius
++        && MathAbsFloat(center.y) < depth * fovTan + radius) {
++        object->flags &= ~HSF_MATERIAL_DISPOFF;
++    }
++}
++
+@@ -1247,0 +1286,3 @@
++    if ((object->flags & HSF_MATERIAL_DISPOFF) && shadowModelDrawF == FALSE) {
++        ObjectCullBent(object, *currMtx);
++    }
