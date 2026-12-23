@@ -66,6 +66,10 @@ extern BOOL mbSaveNewF;                               /* board/board.c */
 extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.c MOD patch */
 extern void mbOpeningWelcomeSet(u32 mess);                       /* board/opening.c MOD patch */
 extern void mbScrollWrapSet(float periodX, float periodZ, float centreX, float centreZ); /* board/scroll.c MOD patch */
+extern void mbMapCameraSet(const HuVecF *rot, const HuVecF *pos, float zoom);           /* board/scroll.c */
+extern void mbScrollInit(int dataNum);                                                  /* board/scroll.c */
+extern int mbCapThrowColCreate(int dataNum);                                            /* board/capsule.c */
+extern void mbObjectSetup(s32 boardNo, void (*boardInit)(void), void (*boardClose)(void)); /* board/board.c */
 extern void mbScrollHookSet(void (*hook)(BOOL enterF));                                 /* board/scroll.c */
 extern void mbScrollWrapFarSet(float periodX, float periodZ, float farX, float farZ, float centreX,
     float centreZ);                                                                        /* board/scroll.c */
@@ -89,6 +93,7 @@ static s16 starList[CUSTOM_STAR_MAX]; /* star candidate spaces, in space order *
 static int starListNum;
 static s16 starMasuId;
 static HuVecF boardCenter;
+static HuVecF boardMin, boardMax; /* the spaces' extent */
 static HuVecF openingRot = { -45.0f, 0.0f, 0.0f };
 static char hatenaMes[2][160];
 static char welcomeMes[MOD_BOARD_WELCOME_MAX + MOD_BOARD_NAME_MAX + 32];
@@ -362,6 +367,8 @@ static float SpacesPrepare(void)
     if (num <= 0) {
         return 3000.0f;
     }
+    boardMin = minPos;
+    boardMax = maxPos;
     boardCenter.x = (minPos.x + maxPos.x) * 0.5f;
     boardCenter.y = minPos.y;
     boardCenter.z = (minPos.z + maxPos.z) * 0.5f;
@@ -697,6 +704,7 @@ static void FreeLookHook(BOOL enterF)
     int num = mbMasuRawNumGet();
     int i;
 
+    StagesLookAround(enterF);
     freeLookF = enterF;
     if (hide >= 0 && hide < modelNum) {
         mbObjDispSet(modelMdl[hide], !enterF);
@@ -1631,6 +1639,10 @@ static void CustomCameraLookAt(MBCAMERA *cameraP)
     float rotY = cameraP->rot.y;
     float zoom = cameraP->zoom;
 
+    if (StagesMapViewIs()) {
+        cameraLookAtOrig(cameraP); /* the whole-board map has its own view */
+        return;
+    }
     if (boardInfo->cameraOrbit) {
         float dx = cameraP->center.x - orbitCentre[0];
         float dz = cameraP->center.z - orbitCentre[1];
@@ -1733,6 +1745,24 @@ static void CameraSetup(float size)
         orbitRadius[1], boardInfo->cameraZoom, boardInfo->cameraPitch);
 }
 
+/* The whole-board map (Y): far enough back for every space to fit above the button hints. MP6 looks
+ * down at 78 degrees with a 30 degree lens (half the picture: 0.268 of the distance up, 0.322 across). */
+static void MapCameraFit(void)
+{
+    float halfX = (boardMax.x - boardMin.x) * 0.5f;
+    float halfZ = (boardMax.z - boardMin.z) * 0.5f;
+    float height = boardMax.y - boardMin.y;
+    float distX = halfX / (0.322f * 0.86f);
+    float distZ = halfZ / (0.268f * 0.68f);
+    float dist = (distX > distZ ? distX : distZ) + height;
+    HuVecF centre = boardCenter;
+
+    if (dist < 4000.0f) dist = 4000.0f;
+    if (dist > 25000.0f) dist = 25000.0f; /* the map draws up to 30000 away */
+    centre.z += dist * 0.268f * 0.14f; /* the board sits a little above the middle */
+    mbMapCameraSet(NULL, &centre, dist);
+}
+
 /* ---- Board setup ---- */
 
 static void CustomCreate(void)
@@ -1830,8 +1860,9 @@ static void CustomCreate(void)
     mbOpeningInstHookSet(NULL);
     mbOpeningStarInstHookSet(NULL);
     mbOpeningViewSet(&openingRot, &boardCenter, dist);
-    mbMapCameraSet(NULL, &boardCenter, dist * 1.3f);
+    MapCameraFit();
     CameraSetup(size);
+    mbScrollHookSet(StagesLookAround); /* FreeLookSetup replaces it */
     if (wrapX > 0.0f || wrapZ > 0.0f) {
         WrapCameraSetup();
     }

@@ -10,10 +10,14 @@
  *
  * The fold and the islands are the world bend (include/mp6_world_bend.h): only the picture changes.
  *
+ * The whole-board map (Y) is always level, since its paths and icons are drawn flat. The look-around view
+ * (X) is closer than the walking camera, so a stage's extra distance counts for more there.
+ *
  * Test levers: MP6_MOD_TEST_TURN=n shows every turn as turn n of 25 (MP6_MOD_TEST_NIGHT=1 starts at
  * night); console "stage <number or name>" and "fold <radius> [islands 0-1] [level zone] [pitch]
  * [zoom]" hold one, "off" lets go. */
 #include "dolphin.h"
+#include "game/board/camera.h"
 #include "game/board/main.h"
 #include "game/board/object.h"
 #include "game/gamework.h"
@@ -31,6 +35,7 @@
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
 #define FOLD_ANGLE 1.65f    /* a wall just past upright: the far side of the board towers over the players */
 #define STAGE_HELD_NONE -1
+#define LOOK_AROUND_ZOOM 3.5f /* a stage 10% further away: look-around 35% further away */
 
 typedef struct {
     float curl;   /* 1000 / bowl radius; 0 = level */
@@ -49,7 +54,7 @@ static float ease; /* 0..1 from -> to */
 static int lineNow; /* timeline line, -1 none */
 static int nightNow;
 static int lineHeld;
-static BOOL foldHeldF, bendF, cameraF, skyF;
+static BOOL foldHeldF, bendF, cameraF, skyF, lookAroundF;
 static u32 tick;
 
 static BOOL TimelineLine(const MODBOARDSTAGE *s)
@@ -200,6 +205,10 @@ static void LookApply(void)
         return;
     }
     memset(&bend, 0, sizeof(bend));
+    if (StagesMapViewIs()) {
+        mp6_world_bend_set(&bend); /* level */
+        return;
+    }
     bend.radius = s->curl > 0.01f ? 1000.0f / (s->curl * (1.0f + 0.03f * sinf(tick * 0.012f))) : 0.0f; /* it breathes */
     bend.flat = s->level;
     bend.maxAngle = FOLD_ANGLE;
@@ -301,7 +310,7 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     mdlNum = modelNum;
     tick = 0;
     lineHeld = STAGE_HELD_NONE;
-    foldHeldF = bendF = cameraF = skyF = FALSE;
+    foldHeldF = bendF = cameraF = skyF = lookAroundF = FALSE;
     for (i = 0; i < info->stageNum; i++) {
         const MODBOARDSTAGE *s = &info->stage[i];
 
@@ -349,8 +358,21 @@ void StagesCamera(float *pitch, float *zoom)
 
     if (cameraF) {
         *pitch += s->pitch;
-        *zoom *= s->zoom;
+        *zoom *= lookAroundF && s->zoom > 1.0f && !foldHeldF ? 1.0f + (s->zoom - 1.0f) * LOOK_AROUND_ZOOM : s->zoom;
     }
+}
+
+BOOL StagesMapViewIs(void)
+{
+    float near, far;
+
+    mbCameraNearFarGet(&near, &far);
+    return near == 100.0f && far == 30000.0f; /* only the map (MapViewExec, board/scroll.c) sets these */
+}
+
+void StagesLookAround(BOOL enterF)
+{
+    lookAroundF = enterF;
 }
 
 const char *StageNameGet(void)
