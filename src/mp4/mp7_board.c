@@ -39,7 +39,7 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
 static int g_first = -1, g_num;
 static int g_partner[4] = { -1, -1, -1, -1 };
 static int g_home[4] = { -1, -1, -1, -1 }; /* the board's character while the partner plays */
-static int g_draw8;
+static int g_draw8, g_since; /* minigames since the last eight-player one */
 
 int32_t mp7_dvd_path_to_entrynum(const char *path); /* src/mp4/mp4_dvd.c */
 int mp6_enh_heap_scale(void);                       /* src/enh/mp6_enhancements.c */
@@ -62,6 +62,7 @@ void mp7_board_init(void)
 
     for (i = 0; i < 4; i++) g_partner[i] = -1; /* a new party */
     g_picked = 0;
+    g_since = 0;
     for (i = 0; i < 4; i++) g_home[i] = -1;
     if (g_first >= 0 || !mp6_eight_player_enabled()) return;
     if (mp7_dvd_path_to_entrynum("dll/m780dll.rel") < 0) {
@@ -227,7 +228,10 @@ int mp7_board_draw(void)
     const char *force = getenv("MP7_8P_DRAW");
     if (!mp7_board_active()) return g_draw8 = 0;
     if (force != NULL && (*force == '4' || *force == '8')) return g_draw8 = *force == '8';
-    return g_draw8 = mbRandMod(2);
+    /* MP7's rule (MgCallMain): three in ten, and always the third since the last one. */
+    g_draw8 = mbRandMod(100) < 30 || g_since >= 2;
+    g_since = g_draw8 ? 0 : g_since + 1;
+    return g_draw8;
 }
 
 /* "Mario or Toad: who plays?" for board player `i`; returns the one chosen. */
@@ -252,16 +256,34 @@ static int AskWho(int i, int a, int b)
  * takes the pieces down with it. mp7_board_restore puts it back. */
 void mp7_board_played(int no)
 {
-    int i, type = MgDataTbl[no].type;
+    int i, first[4], second[4], chosen[4], art = 1;
 
-    if (!mp7_board_active() || !g_picked || mp7_board_row(no) || type == MG_TYPE_KETTOU) return;
+    if (!mp7_board_wants_pick(no)) return;
     for (i = 0; i < 4; i++) {
-        int a = GwPlayer[i].charNo, b = mp7_board_partner(i);
-        int pick = GwPlayer[i].comF ? (mbRandMod(2) ? b : a) : AskWho(i, a, b);
+        first[i] = GwPlayer[i].charNo;
+        second[i] = mp7_board_partner(i);
+        art = art && mp7_pick_has_art(first[i]) && mp7_pick_has_art(second[i]);
+    }
+    if (art) {
+        /* The game's name stays up while they choose. */
+        int name = mbWinCreateHelp(MgDataTbl[no].nameMes);
+        mbWinPosSet((s16)name, 288 - 100, 40);
+        mp7_pick_run(first, second, chosen);
+        mbWinKill((s16)name);
+    }
+    for (i = 0; i < 4; i++) {
+        int a = first[i], b = second[i];
+        /* MP7 has no portrait for Koopa Kid: a text window then. */
+        int pick = art ? chosen[i] : GwPlayer[i].comF ? (mbRandMod(2) ? b : a) : AskWho(i, a, b);
         g_home[i] = a;
         GwPlayerConf[i].charNo = (s16)pick;
         OSReport("[MP7] team %d: character %d plays\n", i, pick);
     }
+}
+
+int mp7_board_wants_pick(int no)
+{
+    return mp7_board_active() && g_picked && !mp7_board_row(no) && MgDataTbl[no].type != MG_TYPE_KETTOU;
 }
 
 void mp7_board_restore(void)

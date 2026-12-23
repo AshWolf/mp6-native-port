@@ -17,11 +17,17 @@ int mp7_board_offers(int type, int no);
  * the first ones nobody has. Fixed for the party. */
 int mp7_board_partner(int player);
 /* A 4-player roll: TRUE when it draws an eight-player game, FALSE for an ordinary 4-player one
- * (half each; MP7_8P_DRAW=4 or 8 forces one). mp7_board_offers follows it. */
+ * (by MP7's rule: 30%, and always the third since the last; MP7_8P_DRAW=4 or 8 forces one).
+ * mp7_board_offers follows it. */
 int mp7_board_draw(void);
 /* MgCallCallMg: row `no` is about to be played. For any game but an eight-player one, each team
  * chooses which of the two plays. */
 void mp7_board_played(int no);
+/* TRUE when the teams choose who plays row `no`. */
+int mp7_board_wants_pick(int no);
+/* src/mp4/mp7_pick.c: MP7's pick screen; pick[i] is first[i] or second[i]. */
+void mp7_pick_run(const int first[4], const int second[4], int pick[4]);
+int mp7_pick_has_art(int charNo);
 /* Board load, before the players' models: the board's own character back in each piece. */
 void mp7_board_restore(void);
 /* The partner to show beside board player `player`, or -1 (not eight-player, or not picked yet). */
