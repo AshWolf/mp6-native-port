@@ -9,8 +9,11 @@
 #include <aurora/rmlui.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,7 +33,7 @@ constexpr int kToadette = 10;
 constexpr int kDoneDelay = 45; /* frames the finished line-up stays up */
 
 struct Entry {
-    std::string name, image;
+    std::string name, folder; /* folder: a model's, holding its portraits */
     int model; /* library model, or -1 for the stock character */
     int base;  /* CHARNO_*; a costume's can be changed with L/R */
 };
@@ -56,6 +59,7 @@ int g_frame;       /* frames since open, so the press that got here isn't read a
 bool g_dirty;
 bool g_open;
 std::string g_status;
+std::string g_ui; /* the extracted retail art */
 
 const char *base_name(int base) { return mp6::skins::slot(base).label; }
 
@@ -108,42 +112,55 @@ int active_com()
     return -1;
 }
 
+/* Laid out in the game's 640x480 pixels over its own scene: everything sits above y = 330, where
+ * the retail help line and message window stay (mdparty draws those). The art is the retail
+ * screen's, extracted by porting/menu_art.py. */
 const char *kStyle = R"RCSS(
-*, *:before, *:after { box-sizing: border-box; }
-body { width: 100%; height: 100%; margin: 0; padding: 14dp 24dp; font-family: "Titan One"; font-size: 15dp;
-       color: #17100b; background-color: #24405ef4; display: flex; flex-direction: column; z-index: 2; pointer-events: none; }
-h { display: block; color: #fff9e7; font-size: 24dp; text-align: center; margin-bottom: 8dp; }
-grid { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; flex: 1; }
-tile { display: flex; flex-direction: column; align-items: center; width: 15%; height: 31%; margin: 0.6%; padding: 3dp;
-       background-color: #fff9e7; border: 4dp #dfbd60; border-radius: 8dp; }
-tile.taken { background-color: #9a9a92; border-color: #6f6f68; }
-tile img { flex: 1; width: 80%; }
-tile big { display: block; flex: 1; font-size: 40dp; color: #c9a646; margin-top: 8dp; }
-tile name { display: block; font-size: 15dp; }
-tile base { display: block; font-size: 11dp; color: #7a5a1e; }
-tags { display: flex; justify-content: center; height: 16dp; }
-tag { display: block; font-size: 11dp; color: #ffffff; padding: 0 5dp; margin: 0 1dp; border-radius: 4dp; }
-.p0 { background-color: #2668d9; } .p1 { background-color: #d9342b; }
-.p2 { background-color: #1f9d46; } .p3 { background-color: #c88a00; }
-.b0 { border-color: #2668d9; } .b1 { border-color: #d9342b; } .b2 { border-color: #1f9d46; } .b3 { border-color: #c88a00; }
-bar { display: flex; justify-content: center; margin-top: 6dp; }
-seat { display: block; width: 23%; margin: 0 0.6%; padding: 5dp; border-radius: 8dp; color: #ffffff; text-align: center; }
-seat line { display: block; font-size: 12dp; }
-f { display: block; color: #cfe0f5; font-size: 13dp; text-align: center; margin-top: 6dp; }
+body { position: absolute; width: 100%; height: 100%; margin: 0; padding: 0; font-family: "Titan One";
+       color: #ffffff; z-index: 2; pointer-events: none; }
+stage { position: absolute; left: 50%; top: 0; width: 133.333vh; height: 100vh; margin-left: -66.667vh; }
+img, t { position: absolute; display: block; }
+img.taken { image-color: #6c6c74; }
+t { text-align: center; white-space: nowrap; font-effect: outline(2dp #1b2a6b); }
 )RCSS";
+
+/* game pixels -> vh */
+std::string px(float v)
+{
+    char out[24];
+    std::snprintf(out, sizeof(out), "%.3fvh", v / 4.8f);
+    return out;
+}
+
+std::string place(float x, float y, float w, float h)
+{
+    return "left:" + px(x) + ";top:" + px(y) + ";width:" + px(w) + ";height:" + px(h) + ";";
+}
+
+std::string image(const std::string &file, float x, float y, float w, float h, const char *cls = "")
+{
+    return "<img class=\"" + std::string(cls) + "\" src=\"" + escape(file) + "\" style=\"" + place(x, y, w, h) + "\"/>";
+}
+
+std::string text(const std::string &words, float cx, float y, float size)
+{
+    return "<t style=\"" + place(cx - 120, y, 240, size + 4) + "font-size:" + px(size) + ";\">" + words + "</t>";
+}
 
 class CostumeView : public mp6::ui::Document {
 public:
     CostumeView()
-        : Document(Rml::String("<rml><head><style>") + kStyle +
-                   "</style></head><body><h>Choose your character</h><grid id=\"grid\"/><bar id=\"bar\"/>"
-                   "<f id=\"foot\"/></body></rml>")
+        : Document(Rml::String("<rml><head><style>") + kStyle + "</style></head><body><stage id=\"stage\"/></body></rml>")
     {
     }
     void show() override
     {
         if (mDocument != nullptr)
             mDocument->Show(Rml::ModalFlag::None, Rml::FocusFlag::None, Rml::ScrollFlag::None);
+    }
+    void conceal()
+    {
+        if (mDocument != nullptr) mDocument->Hide();
     }
     /* Called from the game's step, not update(): update() only runs where the launcher hooked the UI. */
     void refresh()
@@ -154,69 +171,86 @@ public:
     }
 
 private:
+    /* The portrait of an entry; the picked frame winks, as the retail cards do. */
+    static std::string face(const Entry &e, bool picked)
+    {
+        const char *frame = picked ? "1.png" : "0.png";
+        if (e.model >= 0) return e.folder + "/portrait_" + frame;
+        return g_ui + "/face" + std::to_string(e.base) + "_" + frame;
+    }
+
     void render()
     {
+        static const char *kSeat[] = { "p1", "p2", "p3", "p4" };
+        static const char *kDifficulty[] = { "weak", "normal", "hard", "brutal" };
         const int com = active_com();
-        std::string grid;
-        for (size_t i = 0; i < g_entries.size(); ++i) {
-            const Entry &e = g_entries[i];
-            std::string tags, cls;
-            int here = -1;
-            for (int p = 0; p < 4; ++p) {
-                const Player &pl = g_players[p];
-                const bool choosing = pl.stage == Stage::Pick && (!pl.com || p == com);
-                if ((choosing || pl.stage != Stage::Pick) && pl.cursor == int(i)) {
-                    tags += "<tag class=\"p" + std::to_string(p) + "\">" + (pl.com ? "CPU " : "P") +
-                            std::to_string(p + 1) + (pl.stage == Stage::Pick ? "" : " OK") + "</tag>";
-                    if (here < 0) here = p;
-                }
-            }
-            if (here >= 0) cls = "b" + std::to_string(here);
-            const bool mine = here >= 0 && g_players[here].stage != Stage::Pick;
-            if (!mine && (holder(e.base, -1) >= 0 || !base_allowed(e.base))) cls += " taken";
-            grid += "<tile class=\"" + cls + "\"><tags>" + tags + "</tags>";
-            if (!e.image.empty()) /* the preview shows front and side: keep the front */
-                grid += "<img src=\"" + escape(e.image) + "\" rect=\"0 170 420 460\"/>";
-            else
-                grid += "<big>" + escape(e.name.substr(0, 1)) + "</big>";
-            grid += "<name>" + escape(e.name) + "</name><base>" +
-                    (e.model >= 0 ? std::string("plays as ") + base_name(e.base)
-                                  : std::string(base_allowed(e.base) ? "" : "locked")) +
-                    "</base></tile>";
-        }
-        std::string bar;
-        static const char *kDifficulty[] = { "Easy", "Normal", "Hard", "Brutal" };
+        std::string out;
+
+        /* the four players along the top */
         for (int p = 0; p < 4; ++p) {
             const Player &pl = g_players[p];
             const Entry &e = g_entries[pl.cursor];
-            std::string a, b;
-            if (pl.stage == Stage::Pick) {
-                const bool choosing = !pl.com || p == com;
-                a = choosing ? e.name : std::string("waiting");
-                if (choosing) b = base_free(e.base, p) ? "choosing" : std::string(base_name(e.base)) + " is taken";
-            } else {
-                a = e.name;
-                if (pl.stage == Stage::Difficulty) b = std::string("&lt; ") + kDifficulty[pl.difficulty] + " &gt;";
-                else b = pl.com ? std::string(kDifficulty[pl.difficulty]) : std::string("ready");
+            const float cx = 176.0f + 96.0f * p;
+            const bool choosing = pl.stage == Stage::Pick && (!pl.com || p == com);
+            const bool picked = pl.stage != Stage::Pick;
+            out += image(picked || choosing ? face(e, picked) : g_ui + (pl.com ? "/cpu_face.png" : "/man_face.png"),
+                         cx - 30, 6, 60, 60);
+            out += image(g_ui + "/tag_" + (pl.com ? "cpu" : kSeat[p]) + ".png", cx - 22, 57, 44, 22);
+            if (choosing || picked) {
+                out += text(escape(e.name), cx, 78, 12);
+                if (pl.com && picked) {
+                    out += image(g_ui + "/tag_" + kDifficulty[pl.difficulty] + ".png", cx - 22, 92, 44, 22);
+                    if (pl.stage == Stage::Difficulty) out += text("&lt;", cx - 34, 95, 14) + text("&gt;", cx + 34, 95, 14);
+                } else if (e.model >= 0) {
+                    out += text(std::string("as ") + base_name(e.base), cx, 93, 10);
+                }
             }
-            bar += "<seat class=\"p" + std::to_string(p) + "\"><line>" + (pl.com ? "CPU " : "Player ") +
-                   std::to_string(p + 1) + "</line><line>" + a + "</line><line>" + b + "</line></seat>";
         }
-        if (auto *g = mDocument->GetElementById("grid")) g->SetInnerRML(grid);
-        if (auto *b = mDocument->GetElementById("bar")) b->SetInnerRML(bar);
-        if (auto *f = mDocument->GetElementById("foot"))
-            f->SetInnerRML(!g_status.empty() ? g_status
-                                             : std::string("A choose  |  B back  |  L / R change who "
-                                                           "a costume plays as  |  X leave"));
+
+        /* the roster */
+        const int rows = int(g_entries.size() + kColumns - 1) / kColumns;
+        const float pitch = std::min(72.0f, 218.0f / rows), size = pitch - 4;
+        for (size_t i = 0; i < g_entries.size(); ++i) {
+            const Entry &e = g_entries[i];
+            const float cx = 320.0f + 74.0f * (float(i % kColumns) - (kColumns - 1) / 2.0f);
+            const float y = 112.0f + pitch * float(i / kColumns);
+            bool mine = false;
+            std::string marks;
+            int here = 0;
+            for (int p = 0; p < 4; ++p) {
+                const Player &pl = g_players[p];
+                const bool choosing = pl.stage == Stage::Pick && (!pl.com || p == com);
+                if ((!choosing && pl.stage == Stage::Pick) || pl.cursor != int(i)) continue;
+                mine = mine || pl.stage != Stage::Pick;
+                const char *seat = pl.com ? "cpu" : kSeat[p];
+                const float grow = choosing ? 6.0f : 2.0f;
+                marks += image(g_ui + "/ring_" + seat + ".png", cx - size / 2 - grow, y - grow, size + 2 * grow,
+                               size + 2 * grow);
+                marks += image(g_ui + "/tag_" + seat + ".png", cx - size / 2 - 8 + 26.0f * here, y - 8, 34, 17);
+                ++here;
+            }
+            const bool taken = !mine && (holder(e.base, -1) >= 0 || !base_allowed(e.base));
+            out += image(face(e, mine), cx - size / 2, y, size, size, taken ? "taken" : "");
+            out += marks;
+        }
+        bool costume = false; /* someone choosing is on a model: say what L / R do */
+        for (int p = 0; p < 4; ++p) {
+            const Player &pl = g_players[p];
+            if (pl.stage == Stage::Pick && (!pl.com || p == com) && g_entries[pl.cursor].model >= 0) costume = true;
+        }
+        if (!g_status.empty()) out += text(g_status, 320, 326, 11);
+        else if (costume) out += text("L / R: change who it plays as", 320, 326, 11);
+        if (auto *s = mDocument->GetElementById("stage")) s->SetInnerRML(out);
     }
 };
 
+/* Made once and never freed, only shown and hidden: it is not on the UI's document stacks, which
+ * are not updated or torn down on every way into and out of the game. */
 CostumeView *g_view;
 
 void close_view()
 {
-    if (g_view != nullptr) g_view->hide(true);
-    g_view = nullptr;
+    if (g_view != nullptr) g_view->conceal();
     g_open = false;
     mp6::skins::sync_voices(); /* drop the voices of picks that were not applied */
 }
@@ -252,7 +286,11 @@ extern "C" int mp6CostumeSelectAvailable(void)
 {
     const char *env = std::getenv("MP6_COSTUME_SELECT");
     if (env != nullptr && std::strcmp(env, "0") == 0) return 0;
-    return aurora::rmlui::is_initialized() && mp6::skins::model_count() > 0;
+    if (!aurora::rmlui::is_initialized() || mp6::skins::model_count() == 0) return 0;
+    /* without the art porting/menu_art.py extracts, the retail cards stay */
+    const std::filesystem::path preview(mp6::skins::model_preview(0));
+    std::error_code error;
+    return std::filesystem::exists(preview.parent_path().parent_path().parent_path() / "ui" / "face0_0.png", error);
 }
 
 extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toadetteLocked, int maxDifficulty)
@@ -261,7 +299,12 @@ extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toad
     g_entries.clear();
     for (int s = 0; s < mp6::skins::slot_count(); ++s) g_entries.push_back({ mp6::skins::slot(s).label, "", -1, s });
     for (int m = 0; m < mp6::skins::model_count(); ++m)
-        g_entries.push_back({ mp6::skins::model_name(m), mp6::skins::model_preview(m), m, mp6::skins::model_base(m) });
+        {
+        const std::filesystem::path preview(mp6::skins::model_preview(m));
+        /* <library>/models/<id>/preview.png: the retail art is <library>/ui */
+        if (!preview.empty()) g_ui = (preview.parent_path().parent_path().parent_path() / "ui").generic_string();
+        g_entries.push_back({ mp6::skins::model_name(m), preview.parent_path().generic_string(), m, mp6::skins::model_base(m) });
+    }
     g_toadetteLocked = toadetteLocked != 0;
     g_maxDifficulty = maxDifficulty;
     for (int i = 0; i < 4; ++i) {
@@ -295,11 +338,24 @@ extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toad
         fontLoaded = true;
     }
     close_view();
-    auto view = std::make_unique<CostumeView>();
-    g_view = view.get();
-    mp6::ui::push_document(std::move(view), true, true);
+    if (g_view == nullptr) g_view = new CostumeView;
+    g_view->show();
     g_open = true;
     mp6_event_post("costume.open", int(g_entries.size()), "open");
+}
+
+extern "C" int mp6CostumeSelectPrompt(int *cpusLeft)
+{
+    const int com = active_com();
+    int left = 0;
+    for (const Player &p : g_players)
+        if (p.com && p.stage != Stage::Ready) ++left;
+    *cpusLeft = left;
+    bool ready = true;
+    for (const Player &p : g_players) ready = ready && p.stage == Stage::Ready;
+    if (ready) return MP6_COSTUME_PROMPT_NONE;
+    if (com < 0) return MP6_COSTUME_PROMPT_HUMAN;
+    return g_players[com].stage == Stage::Difficulty ? MP6_COSTUME_PROMPT_DIFFICULTY : MP6_COSTUME_PROMPT_CPU;
 }
 
 extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned short dirRep[4],

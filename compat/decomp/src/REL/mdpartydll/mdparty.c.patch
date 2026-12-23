@@ -169,19 +169,41 @@
 +             * of a projected y; see include/mp6_hwcast.h.
 +             */
 +            pos2D.x - 18.0f, (s16)MP6_FCTIWZ_S32(pos2D.y - 23.0f));
-@@ -5915,0 +6055,2 @@
+@@ -2964,0 +3104,9 @@
++/* MOD: the costume screen draws the roster itself, so the retail cards stay hidden while their
++ * animations run; only the four picked ones are turned back on (Mp6CostumePhase). */
++static void Mp6CardShow(s16 modelId)
++{
++    if (!mp6CostumeSelectAvailable()) {
++        Hu3DModelAttrReset(modelId, HU3D_ATTR_DISPOFF);
++    }
++}
++
+@@ -2987 +3135 @@
+-        Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
++        Mp6CardShow(entry->modelId);
+@@ -3907 +4055 @@
+-            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
++            Mp6CardShow(entry->modelId);
+@@ -4019 +4167 @@
+-            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
++            Mp6CardShow(entry->modelId);
+@@ -4073 +4221 @@
+-            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
++            Mp6CardShow(entry->modelId);
+@@ -5915,0 +6064,2 @@
 +    /* [MP6] Quick Party: skip the hosts' welcome lines. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -5920,0 +6062 @@
+@@ -5920,0 +6071 @@
 +    }
-@@ -5946,0 +6089 @@
+@@ -5946,0 +6098 @@
 +    return 0;
-@@ -6068,0 +6212,2 @@
+@@ -6068,0 +6221,2 @@
 +    /* [MP6] Quick Party: go straight to board selection. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -6070,0 +6216 @@
+@@ -6070,0 +6225 @@
 +    }
-@@ -6292,0 +6439,72 @@
+@@ -6292,0 +6448,94 @@
 +/* MOD: the costume select screen (src/gx/ui/costume_select.cpp) stands in for both card loops. It
 + * leaves the four slots as a confirmed card pick does, so the animations and steps after it see
 + * nothing unusual. Returns what the loops do: 0 confirmed, 1 back, -1 leave. */
@@ -207,9 +229,26 @@
 +        players[i].character = entry->chrSel;
 +        players[i].difficulty = 1;
 +    }
++    fn_1_444C(MDPARTY_MSG_SELECT_PROMPT); /* the retail help line and prompts, under the screen */
++    fn_1_5194();
 +    while (TRUE) {
 +        mp6CostumeSelectOpen(players, lbl_1_bss_2A == 0, lbl_1_bss_2C == 0 ? 2 : 3);
 +        do {
++            int cpusLeft;
++            int prompt = mp6CostumeSelectPrompt(&cpusLeft);
++
++            if (prompt == MP6_COSTUME_PROMPT_HUMAN) {
++                fn_1_4020(3, MDPARTY_MSG_HUMAN_CHARACTER_PROMPT, 0);
++            } else if (prompt == MP6_COSTUME_PROMPT_CPU) {
++                fn_1_4258(3, MDPARTY_MSG_CPU_SLOT_MESSAGE_BASE - (cpusLeft - 1), 0);
++                fn_1_4020(3, MDPARTY_MSG_CPU_CHARACTER_PROMPT, 0);
++            } else if (prompt == MP6_COSTUME_PROMPT_DIFFICULTY) {
++                fn_1_4020(3, MDPARTY_MSG_CPU_DIFFICULTY_PROMPT, 0);
++            }
++            /* the retail cards would show through the screen */
++            for (i = 0; i < 11; i++) {
++                Hu3DModelAttrSet(lbl_1_bss_288[i].modelId, HU3D_ATTR_DISPOFF);
++            }
 +            HuPrcVSleep();
 +            state = mp6CostumeSelectStep(HuPadBtnDown, HuPadDStkRep, players, &sound, &voice);
 +            if (sound == MP6_COSTUME_SE_MOVE) {
@@ -226,16 +265,19 @@
 +            }
 +        } while (state == MP6_COSTUME_RUNNING);
 +        if (state == MP6_COSTUME_BACK) {
++            fn_1_45D0();
 +            return 1;
 +        }
 +        if (state == MP6_COSTUME_QUIT) {
 +            if (fn_1_2EF24()) {
 +                continue;
 +            }
++            fn_1_45D0();
 +            return -1;
 +        }
 +        break;
 +    }
++    fn_1_45D0();
 +    for (i = 0, entry = lbl_1_bss_9BC; i < 4; i++, entry++) {
 +        entry->chrSel = players[i].character;
 +        entry->characterChoiceState = 1;
@@ -247,6 +289,8 @@
 +            }
 +        }
 +        lbl_1_data_E12[entry->chrSel].selectionState = 1;
++        /* only the four picked cards come back, to fly to their seats */
++        Hu3DModelAttrReset(lbl_1_bss_288[entry->chrSel].modelId, HU3D_ATTR_DISPOFF);
 +        fn_1_9A7C(i, entry->isComputer ? entry->computerDifficulty + 5 : entry->padNo);
 +        fn_1_C158((s16)entry->chrSel, 0, (s16)entry->chrSel, 1);
 +        fn_1_C158((s16)entry->chrSel, 2, (s16)entry->chrSel, 1);
@@ -254,17 +298,17 @@
 +    return 0;
 +}
 +
-@@ -6302,0 +6521,3 @@
+@@ -6302,0 +6552,3 @@
 +    if (mp6CostumeSelectAvailable()) { /* MOD */
 +        result = Mp6CostumePhase();
 +    } else
-@@ -6433,0 +6655,3 @@
+@@ -6433,0 +6686,3 @@
 +    if (mp6CostumeSelectAvailable()) { /* MOD */
 +        result = Mp6CostumePhase();
 +    } else
-@@ -6630,0 +6855 @@
+@@ -6630,0 +6886 @@
 +    return 0;
-@@ -6634,0 +6860,35 @@
+@@ -6634,0 +6891,35 @@
 +/* MOD: the custom board list, opened with Y on the board picker. Shows one board at a time in the
 + * board-name window; Up/Down changes it. Returns the chosen board (0-9), or -1 for B. */
 +static s16 ModBoardPickerRun(void)
@@ -300,9 +344,9 @@
 +    }
 +}
 +
-@@ -6638,0 +6899 @@
+@@ -6638,0 +6930 @@
 +    ModBoardPendingSet(-1); /* MOD */
-@@ -6680,0 +6942,11 @@
+@@ -6680,0 +6973,11 @@
 +            }
 +            if (HuPadBtnDown[0] & PAD_BUTTON_Y) { /* MOD: custom boards */
 +                s16 modBoard = ModBoardPickerRun();
@@ -314,7 +358,7 @@
 +                    break;
 +                }
 +                lbl_1_data_DA8[0] = -1; /* show the board name again */
-@@ -6986 +7258,7 @@
+@@ -6986 +7289,7 @@
 -                result = fn_1_30B4C();
 +                /* [MP6] Quick Party: never offer the Party Mode lesson. Backing
 +                 * out of board selection asks the usual leave/stay question. */
@@ -323,7 +367,7 @@
 +                } else {
 +                    result = fn_1_30B4C();
 +                }
-@@ -7390 +7668 @@
+@@ -7390 +7699 @@
 -OMOBJMAN *lbl_1_bss_0;
 +OMOBJMAN *lbl_1_bss_0;
 \ No newline at end of file

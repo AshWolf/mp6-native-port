@@ -1233,6 +1233,7 @@ void aurora_texture_sources_released(const void *begin, const void *end)
 #ifdef MP6_HEADLESS_BUILD
 /* The costume select screen is UI (src/gx/ui/costume_select.cpp): headless keeps the stock cards. */
 #include "mp6_costume_select.h"
+int mp6CostumeSelectPrompt(int *cpusLeft) { *cpusLeft = 0; return 0; }
 int mp6CostumeSelectAvailable(void) { return 0; }
 void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toadetteLocked, int maxDifficulty)
 {

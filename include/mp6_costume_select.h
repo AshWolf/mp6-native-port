@@ -23,6 +23,11 @@ typedef struct Mp6CostumePlayer {
 enum { MP6_COSTUME_RUNNING = 0, MP6_COSTUME_DONE = 1, MP6_COSTUME_BACK = 2, MP6_COSTUME_QUIT = -1 };
 enum { MP6_COSTUME_SE_NONE, MP6_COSTUME_SE_MOVE, MP6_COSTUME_SE_PICK, MP6_COSTUME_SE_BACK, MP6_COSTUME_SE_NO };
 
+enum { MP6_COSTUME_PROMPT_HUMAN, MP6_COSTUME_PROMPT_CPU, MP6_COSTUME_PROMPT_DIFFICULTY, MP6_COSTUME_PROMPT_NONE };
+/* Which of the retail prompts fits now, and how many CPUs still have to choose.
+ * NONE once everyone has: leave the last one up. */
+int mp6CostumeSelectPrompt(int *cpusLeft);
+
 /* 1 when the screen should replace the cards: the UI is up, the library has a model, and
  * MP6_COSTUME_SELECT is not "0". */
 int mp6CostumeSelectAvailable(void);
