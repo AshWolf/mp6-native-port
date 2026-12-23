@@ -1522,6 +1522,7 @@ void mp6_msm_render(int16_t *out, uint32_t frames)
         mp6_unlock();
         /* mods: MP4 MusyX music, outside the mixer lock (it takes MusyX's own). */
         mp4_music_render_add(out, frames, masterVol);
+        mp6_costume_voice_mix(out, frames, masterVol);
     }
 
     mp6_wav_capture(out, frames, wavArmed);
@@ -2064,6 +2065,27 @@ MsmSeVoice *find_sfx_voice_by_no(int seNo)
     return NULL;
 }
 
+/* MP6_SE_DUMP=<folder>: write each sound effect that plays to <folder>/se<id>.wav (mono). Used to
+ * make character-costume voice files from the user's own disc (porting/CHARACTER_MODS.md). */
+static void mp6_se_dump_wav(int seId, const int16_t *pcm, uint32_t samples, uint32_t rate)
+{
+    const char *dir = getenv("MP6_SE_DUMP");
+    char path[512];
+    FILE *f;
+    uint32_t h[11];
+    if (!dir || !dir[0] || !pcm || !samples) return;
+    if (!rate) rate = MP6_MSM_OUT_RATE;
+    snprintf(path, sizeof(path), "%s/se%d.wav", dir, seId);
+    f = fopen(path, "wb");
+    if (!f) return;
+    memcpy(&h[0], "RIFF", 4); h[1] = 36 + samples * 2; memcpy(&h[2], "WAVE", 4); memcpy(&h[3], "fmt ", 4);
+    h[4] = 16; h[5] = 1 | (1 << 16); h[6] = rate; h[7] = rate * 2; h[8] = 2 | (16 << 16);
+    memcpy(&h[9], "data", 4); h[10] = samples * 2;
+    fwrite(h, 1, sizeof(h), f);
+    fwrite(pcm, 2, samples, f);
+    fclose(f);
+}
+
 int msmSePlay(int seId, MSM_SEPARAM *param)
 {
     MsmPcmRetirement retired = {0};
@@ -2117,6 +2139,13 @@ int msmSePlay(int seId, MSM_SEPARAM *param)
         char seIdText[16];
         snprintf(seIdText, sizeof(seIdText), "%d", seId);
         mp6_event_post("se.play", (long)seId, seIdText);
+    }
+
+    /* A costume's own voice line stands in for the character's (costume_voice.c). The handle is
+     * one no voice slot has, so status reads "done" and a stop does nothing. */
+    if (mp6_costume_voice_play(seId, (param && (param->flag & MSM_SEPARAM_VOL)) ? param->vol : MSM_VOL_MAX,
+                               (param && (param->flag & MSM_SEPARAM_PAN)) ? param->pan : MSM_PAN_CENTER)) {
+        return INT_MAX;
     }
 
     memset(&fxEnv, 0, sizeof(fxEnv));
@@ -2384,6 +2413,8 @@ int msmSePlay(int seId, MSM_SEPARAM *param)
      * an envelope may be installed at all reads the FINAL loopMode -- see
      * mp6_se_install_env's own comment. */
     mp6_se_install_env(&fxEnv, &info, loopMode, &envPlan);
+
+    mp6_se_dump_wav(seId, mono, info.length, info.sampleRateHz);
 
     vol = (param && (param->flag & MSM_SEPARAM_VOL)) ? param->vol : MSM_VOL_MAX;
     pan = (param && (param->flag & MSM_SEPARAM_PAN)) ? param->pan : def->pan;

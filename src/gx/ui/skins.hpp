@@ -31,6 +31,10 @@ unsigned revision();
 int model_count();
 const std::string &model_id(int model);
 const std::string &model_name(int model);
+/* The character (slot number) a costume borrows its moves and voice from unless the player changes it. */
+int model_base(int model);
+/* The model's preview render (front and side view), for the costume select screen. */
+std::string model_preview(int model);
 
 /* Model number over this character, or -1 for the stock one. */
 int selected(int slot);
@@ -44,6 +48,10 @@ enum class Result { Applied, Building, Busy, Failed };
 Result choose(int slot, int model);
 /* The stock character again. */
 void stock(int slot);
+/* The select screen says a line as soon as a pick is made, before the model goes on: give the
+ * character this model's voice now (model -1: its own). sync_voices goes back to what is applied. */
+void preview_voice(int slot, int model);
+void sync_voices();
 
 bool building();
 /* What the menu row shows: "Stock", the model's name, or "<name> (building…)". */

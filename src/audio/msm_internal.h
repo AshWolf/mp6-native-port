@@ -619,6 +619,11 @@ extern int g_mixerLockInit;
  * the short window after msmSePlay publishes the temporary voice. */
 extern int g_savestateMixerMuted;
 
+/* costume_voice.c */
+int mp6_costume_voice_play(int seId, int vol, int pan);
+void mp6_costume_voice_mix(int16_t *out, uint32_t frames, int masterVol);
+void mp6_costume_voice_set(int charNo, const char *dir);
+
 void mp6_lock(void);
 void mp6_unlock(void);
 

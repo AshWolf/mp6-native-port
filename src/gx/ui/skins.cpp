@@ -22,7 +22,10 @@
 
 namespace fs = std::filesystem;
 
+extern "C" void mp6_costume_voice_set(int charNo, const char *dir); /* src/audio/costume_voice.c */
+
 namespace mp6::skins {
+void sync_voices();
 namespace {
 
 const Slot kSlots[] = {
@@ -34,6 +37,7 @@ constexpr int kSlotCount = int(sizeof(kSlots) / sizeof(kSlots[0]));
 
 struct Model {
     std::string id, name, onlySlot; // onlySlot: "" or the one character an imported pack fits
+    std::string base;               // default base character for the costume select
 };
 struct Build {
     std::string model, slot, folder;
@@ -110,6 +114,14 @@ fs::file_time_type stamp(const fs::path &p)
     return ec ? fs::file_time_type::min() : t;
 }
 
+std::string voice_dir(int model)
+{
+    std::error_code ec;
+    if (model < 0 || model >= int(g_models.size())) return "";
+    fs::path dir = root() / "models" / g_models[model].id / "voice";
+    return fs::is_directory(dir, ec) ? dir.string() : std::string();
+}
+
 void reload()
 {
     g_models.clear();
@@ -117,7 +129,8 @@ void reload()
     g_selection.clear();
     for (auto &r : read_rows(root() / "library.txt")) {
         if (r[0] == "M" && r.size() >= 3) {
-            g_models.push_back({ r[1], r[2], r.size() > 3 && r[3] != "-" ? r[3] : "" });
+            g_models.push_back({ r[1], r[2], r.size() > 3 && r[3] != "-" ? r[3] : "",
+                                r.size() > 4 ? r[4] : "" });
         } else if (r[0] == "B" && r.size() >= 5) {
             g_builds.push_back({ r[1], r[2], r[3], r[4] == "1" });
         }
@@ -129,6 +142,7 @@ void reload()
     g_selStamp = stamp(root() / "selection.txt");
     g_haveStamps = true;
     ++g_rev;
+    sync_voices();
 }
 
 int slot_index(const std::string &id)
@@ -180,6 +194,7 @@ bool write_text(const fs::path &dst, const std::string &text)
 /* selection.txt and active.txt (the list the DVD layer watches), from g_selection. */
 bool save_selection()
 {
+    sync_voices();
     std::string sel;
     std::string active = "# Skins Starlit is using right now, one folder per line. Written by the in-game menu;\n"
                          "# Starlit re-reads this while the game runs.\n";
@@ -246,6 +261,24 @@ bool start_build(int slot, int model)
 
 } // namespace
 
+void preview_voice(int slot, int model)
+{
+    if (slot >= 0 && slot < kSlotCount) mp6_costume_voice_set(slot, voice_dir(model).c_str());
+}
+
+/* Each character speaks with the voice of the model over it, if that model has one. */
+void sync_voices()
+{
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        int model = -1;
+        auto it = g_selection.find(kSlots[slot].id);
+        if (it != g_selection.end())
+            for (auto &b : g_builds)
+                if (b.folder == it->second) model = model_index(b.model);
+        preview_voice(slot, model);
+    }
+}
+
 int slot_count() { return kSlotCount; }
 const Slot &slot(int index) { return kSlots[index]; }
 
@@ -288,6 +321,19 @@ int model_count()
 }
 const std::string &model_id(int model) { return g_models[model].id; }
 const std::string &model_name(int model) { return g_models[model].name; }
+
+int model_base(int model)
+{
+    const Model &m = g_models[model];
+    int s = slot_index(m.onlySlot.empty() ? m.base : m.onlySlot);
+    return s >= 0 ? s : 0;
+}
+std::string model_preview(int model)
+{
+    std::error_code ec;
+    fs::path p = root() / "models" / g_models[model].id / "preview.png";
+    return fs::exists(p, ec) ? fs::absolute(p, ec).generic_string() : std::string();
+}
 
 int selected(int slot)
 {

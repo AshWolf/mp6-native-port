@@ -1713,6 +1713,7 @@ RMLUI_UI_SOURCES = [
     "src/gx/ui/prelaunch.cpp",
     "src/gx/ui/settings.cpp",
     "src/gx/ui/skins.cpp",  # in-game Characters section (skins.hpp)
+    "src/gx/ui/costume_select.cpp",  # Party Mode costume select (mp6_costume_select.h)
 ]
 
 
@@ -1773,6 +1774,7 @@ HOST_STATE_SECTION_SOURCES = {
     "src/audio/msm_bank.c",
     "src/audio/msm_diag.c",
     "src/audio/msm_savestate.c",
+    "src/audio/costume_voice.c",
     "src/audio/audio_out_sdl.c",
     "src/gx/aurora_bridge.c",
     # SDL mouse/touch accumulators and finger/down-edge latches describe the
@@ -2172,6 +2174,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/audio/msm_bank.c",
     "src/audio/msm_diag.c",
     "src/audio/msm_savestate.c",
+    "src/audio/costume_voice.c",
     # The GameCube Microphone (include/mp6_mic.h): the MIC/M2S/gsapi engine
     # game/mic.c drives (game state, decomp flags for the SDK types) and the
     # process-owned host half (setting, talk button, backend queue, pump).
