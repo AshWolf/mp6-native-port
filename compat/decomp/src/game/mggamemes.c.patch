@@ -1,7 +1,18 @@
 --- a/src/game/mggamemes.c
 +++ b/src/game/mggamemes.c
-@@ -2422,3 +2422 @@
+@@ -59,0 +60,2 @@
++/* src/audio/costume_voice.c: a costume's name in the banner's capitals, or NULL. */
++extern char *mp6_costume_banner_name(int charNo);
+@@ -2422,3 +2424 @@
 -    /* This condition rejects no value; the consumed type does not select text,
 -     * which is always the winner message. */
 -    if(type < 0 && type >= 6) {
 +    if(type < 0 || type >= 6) {
+@@ -2469,0 +2470,3 @@
++        if (GameMesLanguageNo != 0 && mp6_costume_banner_name(charNo)) {
++            nameMes = mp6_costume_banner_name(charNo);
++        }
+@@ -2485,0 +2489,3 @@
++        }
++        if (GameMesLanguageNo != 0 && mp6_costume_banner_name(charNo)) {
++            mes->charNum = strlen(nameMes); /* letters and spaces, whatever the base name had */

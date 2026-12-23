@@ -193,6 +193,22 @@ const char *mp6_costume_name(int charNo)
     return charNo >= 0 && charNo < CV_CHARS && g_name[charNo][0] ? g_name[charNo] : NULL;
 }
 
+/* The same name for the minigames' "... Won!" banner: plain capitals. */
+char *mp6_costume_banner_name(int charNo)
+{
+    static char upper[CV_CHARS][32];
+    const char *name = mp6_costume_name(charNo);
+    int n;
+    if (!name) return NULL;
+    for (n = 0; name[n]; n++) {
+        unsigned char c = (unsigned char)name[n];
+        upper[charNo][n] = c == 0x10 ? ' ' : c == '=' ? '-' : c == 0x85 ? '.' : c == '\\' ? '\''
+                           : c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
+    }
+    upper[charNo][n] = '\0';
+    return upper[charNo];
+}
+
 /* The card texture porting/menu_art.py draws (models/<id>/card.bin), ready for the GPU. */
 #define CV_CARD_BYTES 0x20000 /* 128x512 RGB5A3 */
 static _Alignas(32) unsigned char g_card[CV_CHARS][CV_CARD_BYTES];
