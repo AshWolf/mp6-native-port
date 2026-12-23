@@ -19,6 +19,6 @@
 +    }
 +    mp7_board_pick(); /* STARLIT: eight-player partners, once a party */
 @@ -610,0 +623 @@
-+    mp7_board_rotate(); /* STARLIT: before the players load */
++    mp7_board_restore(); /* STARLIT: before the players load */
 @@ -611,0 +625 @@
 +    mp7_board_follow_create(); /* STARLIT: the partners */

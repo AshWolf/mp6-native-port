@@ -1,6 +1,6 @@
 /* Eight-player board play (Starlit): four teams of two on MP6's boards, as MP7 does it. The board
- * keeps its four pieces; each has a partner who joins for the minigames, and every round draws one
- * of the ported MP7 eight-player games. Switched on by MP7_8P=1 (needs the MP7 disc's files).
+ * keeps its four pieces; each has a partner who joins for the minigames, and a 4-player roll draws
+ * a ported MP7 eight-player game or an ordinary 4-player one. The two are equals on the board. Switched on by MP7_8P=1 (needs the MP7 disc's files).
  * src/mp4/mp7_board.c; hooked into board/mgcall.c and instDll/setup.c by their patches. */
 #ifndef MP7_BOARD_H
 #define MP7_BOARD_H
@@ -16,10 +16,18 @@ int mp7_board_offers(int type, int no);
 /* The character who plays beside board player `player` (0-3): MP7_PARTNERS=a,b,c,d (0-7), else
  * the first ones nobody has. Fixed for the party. */
 int mp7_board_partner(int player);
-/* MgCallCallMg: row `no` is about to be played. */
+/* A 4-player roll: TRUE when it draws an eight-player game, FALSE for an ordinary 4-player one
+ * (half each; MP7_8P_DRAW=4 or 8 forces one). mp7_board_offers follows it. */
+int mp7_board_draw(void);
+/* MgCallCallMg: row `no` is about to be played. For any game but an eight-player one, each team
+ * chooses which of the two plays. */
 void mp7_board_played(int no);
-/* Board load, before the players' models: after an eight-player game, partners swap places. */
-void mp7_board_rotate(void);
+/* Board load, before the players' models: the board's own character back in each piece. */
+void mp7_board_restore(void);
+/* The partner to show beside board player `player`, or -1 (not eight-player, or not picked yet). */
+int mp7_board_shown_partner(int player);
+/* board/status.c: show `charNo` beside the panel's first face. */
+void mbStatusPartnerSet(int statusNo, int charNo);
 /* Board process, before the first turn: each person picks a partner (computers get one), once a
  * party. */
 void mp7_board_pick(void);

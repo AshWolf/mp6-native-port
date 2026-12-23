@@ -1,9 +1,57 @@
 --- a/src/board/telop.c
 +++ b/src/board/telop.c
-@@ -17,0 +18 @@
+@@ -3,0 +4 @@
++#include "mp7_board.h" /* STARLIT */
+@@ -17,0 +19 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -400 +401,3 @@
+@@ -308 +310 @@
+-    telopOMObj = omAddObj(mbObjMan, 262, 1, 0, TelopInitOMExec);
++    telopOMObj = omAddObj(mbObjMan, 262, 2, 0, TelopInitOMExec); /* STARLIT: 2 bubbles */
+@@ -322,0 +325,9 @@
++    /* STARLIT: eight-player teams -- the partner's bubble beside the first. */
++    telopOMObj->mdlId[1] = -1;
++    if (playerNo >= 0 && telopNo < 16) {
++        int partner = mp7_board_shown_partner(playerNo);
++        if (partner >= 0 && partner < 16) {
++            telopOMObj->mdlId[1] = espEntry(mbBoardDataNumGet(telopFileTbl[partner]), 100, 0);
++            espDrawNoSet(telopOMObj->mdlId[1], 32);
++        }
++    }
+@@ -354 +365 @@
+-    espPosSet(obj->mdlId[0], 288.0f, 240.0f);
++    espPosSet(obj->mdlId[0], obj->mdlId[1] >= 0 ? 168.0f : 288.0f, 240.0f);
+@@ -357,0 +369,6 @@
++    if (obj->mdlId[1] >= 0) { /* STARLIT */
++        espPosSet(obj->mdlId[1], 408.0f, 240.0f);
++        espTPLvlSet(obj->mdlId[1], 0.0f);
++        espScaleSet(obj->mdlId[1], 0.0f, 0.0f);
++        espDispOn(obj->mdlId[1]);
++    }
+@@ -360,0 +378,12 @@
++/* STARLIT: the bubble, or a team's two at three quarters of the size. */
++static void TelopBubbleSet(OMOBJ *obj, float level, float scale)
++{
++    int i;
++    if (obj->mdlId[1] >= 0) scale *= 0.75f;
++    for (i = 0; i < 2; i++) {
++        if (i == 1 && obj->mdlId[1] < 0) break;
++        espTPLvlSet(obj->mdlId[i], level);
++        espScaleSet(obj->mdlId[i], scale, scale);
++    }
++}
++
+@@ -369,0 +399 @@
++        if (obj->mdlId[1] >= 0) espKill(obj->mdlId[1]); /* STARLIT */
+@@ -380,2 +410 @@
+-            espTPLvlSet(obj->mdlId[0], animationProgress);
+-            espScaleSet(obj->mdlId[0], animationProgress, animationProgress);
++            TelopBubbleSet(obj, animationProgress, animationProgress);
+@@ -400 +429,3 @@
 -                    || GwPlayer[telopWork->playerNo].comF) {
 +                    || GwPlayer[telopWork->playerNo].comF
 +                    /* [MP6] Quick Party: the turn banner passes as for a CPU. */
 +                    || mp6_quick_play_scene()) {
+@@ -415,2 +446 @@
+-            espTPLvlSet(obj->mdlId[0], 1.0f - animationProgress);
+-            espScaleSet(obj->mdlId[0], 1.0f + animationProgress, 1.0f + animationProgress);
++            TelopBubbleSet(obj, 1.0f - animationProgress, 1.0f + animationProgress);

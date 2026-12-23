@@ -38,7 +38,8 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
 
 static int g_first = -1, g_num;
 static int g_partner[4] = { -1, -1, -1, -1 };
-static int g_swapDue;
+static int g_home[4] = { -1, -1, -1, -1 }; /* the board's character while the partner plays */
+static int g_draw8;
 
 int32_t mp7_dvd_path_to_entrynum(const char *path); /* src/mp4/mp4_dvd.c */
 int mp6_enh_heap_scale(void);                       /* src/enh/mp6_enhancements.c */
@@ -60,8 +61,8 @@ void mp7_board_init(void)
     int count, i, j;
 
     for (i = 0; i < 4; i++) g_partner[i] = -1; /* a new party */
-    g_swapDue = 0;
     g_picked = 0;
+    for (i = 0; i < 4; i++) g_home[i] = -1;
     if (g_first >= 0 || !mp6_eight_player_enabled()) return;
     if (mp7_dvd_path_to_entrynum("dll/m780dll.rel") < 0) {
         OSReport("[MP7] eight-player: no Mario Party 7 disc files (mp7-disc), playing as usual\n");
@@ -100,7 +101,7 @@ int mp7_board_active(void)
 
 int mp7_board_offers(int type, int no)
 {
-    if (type == MG_TYPE_4P && mp7_board_active()) return mp7_board_row(no);
+    if (type == MG_TYPE_4P && mp7_board_active()) return g_draw8 ? mp7_board_row(no) : !mp7_board_row(no);
     return !mp7_board_row(no);
 }
 
@@ -129,31 +130,6 @@ int mp7_board_partner(int player)
         g_partner[i] = c;
     }
     return g_partner[player];
-}
-
-void mp7_board_played(int no)
-{
-    int i;
-    if (!mp7_board_row(no)) return;
-    for (i = 0; i < 4; i++) (void)mp7_board_partner(i); /* settle them before anyone swaps */
-    g_swapDue = 1;
-}
-
-void mp7_board_rotate(void)
-{
-    int i;
-    if (!g_swapDue) return;
-    g_swapDue = 0;
-    for (i = 0; i < 4; i++) {
-        s16 leader = GwPlayer[i].charNo;
-        s16 next = (s16)g_partner[i];
-        /* The board stages the new leader's motions; make room by dropping the old one's. */
-        if (CharMotionAMemPGet(leader)) CharMotionClose(leader);
-        GwPlayer[i].charNo = next;
-        GwPlayerConf[i].charNo = next;
-        g_partner[i] = leader;
-        OSReport("[MP7] team %d: character %d leads, %d follows\n", i, next, leader);
-    }
 }
 
 /* ---- the partner picker ------------------------------------------------------------------- */
@@ -229,6 +205,7 @@ void mp7_board_pick(void)
     }
     g_picked = 1;
     mp7_board_follow_create();
+    for (i = 0; i < 4; i++) mbStatusPartnerSet(i, g_partner[i]);
 
     len = 0;
     for (i = 0; i < 4; i++) {
@@ -243,10 +220,72 @@ void mp7_board_pick(void)
     mbWipeWait();
 }
 
+/* ---- who plays an ordinary minigame ------------------------------------------------------- */
+
+int mp7_board_draw(void)
+{
+    const char *force = getenv("MP7_8P_DRAW");
+    if (!mp7_board_active()) return g_draw8 = 0;
+    if (force != NULL && (*force == '4' || *force == '8')) return g_draw8 = *force == '8';
+    return g_draw8 = mbRandMod(2);
+}
+
+/* "Mario or Toad: who plays?" for board player `i`; returns the one chosen. */
+static int AskWho(int i, int a, int b)
+{
+    static char text[128];
+    int choice, turn = GwSystem.turnPlayerNo;
+
+    snprintf(text, sizeof(text), "%s\020or\020%s\202\020who\020plays\303\n\017%s\020\020\017%s", NameOf(a), NameOf(b),
+             NameOf(a), NameOf(b));
+    GwSystem.turnPlayerNo = i; /* the window answers to this team's controller */
+    do {
+        mbWinCreateChoice(MBWIN_TYPE_EVENT, (u32)(uintptr_t)text, -1, 0);
+        mbWinTopWait();
+        choice = mbWinTopChoiceGet();
+    } while (choice < 0 || choice > 1);
+    GwSystem.turnPlayerNo = turn;
+    return choice ? b : a;
+}
+
+/* Only the minigame's configuration changes: the board still has its own character loaded, and
+ * takes the pieces down with it. mp7_board_restore puts it back. */
+void mp7_board_played(int no)
+{
+    int i, type = MgDataTbl[no].type;
+
+    if (!mp7_board_active() || !g_picked || mp7_board_row(no) || type == MG_TYPE_KETTOU) return;
+    for (i = 0; i < 4; i++) {
+        int a = GwPlayer[i].charNo, b = mp7_board_partner(i);
+        int pick = GwPlayer[i].comF ? (mbRandMod(2) ? b : a) : AskWho(i, a, b);
+        g_home[i] = a;
+        GwPlayerConf[i].charNo = (s16)pick;
+        OSReport("[MP7] team %d: character %d plays\n", i, pick);
+    }
+}
+
+void mp7_board_restore(void)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        if (g_home[i] < 0) continue;
+        GwPlayerConf[i].charNo = (s16)g_home[i];
+        g_home[i] = -1;
+    }
+}
+
+int mp7_board_shown_partner(int player)
+{
+    return g_picked && player >= 0 && player < 4 && mp7_board_active() ? g_partner[player] : -1;
+}
+
 /* ---- the partners on the board ------------------------------------------------------------ */
 
 static MBMODELID g_follow[4];
 static int g_followMot[4];
+
+void mbObjOffsetGet(MBMODELID modelId, HuVecF *offset);
+void mbObjOffsetSet(MBMODELID modelId, float x, float y, float z);
 
 static void FollowExec(OMOBJ *obj)
 {
@@ -254,7 +293,7 @@ static void FollowExec(OMOBJ *obj)
     (void)obj;
     for (i = 0; i < 4; i++) {
         MBMODELID lead = mbPlayerObjIDGet(i);
-        HuVecF pos, rot;
+        HuVecF pos, rot, off;
         float a;
         int mot, show;
 
@@ -265,9 +304,13 @@ static void FollowExec(OMOBJ *obj)
         mbObjPosGet(lead, &pos);
         mbObjRotGet(lead, &rot);
         a = rot.y * 0.017453292f;
-        /* A step behind and to one side of the leader. */
-        mbObjPosSet(g_follow[i], pos.x - 90.0f * sinf(a) + 70.0f * cosf(a), pos.y,
-                    pos.z - 90.0f * cosf(a) - 70.0f * sinf(a));
+        /* Side by side, the space between them: the leader's model moves one way (drawn only; its
+         * position stays on the space) and the partner stands the other. */
+        mbObjOffsetGet(lead, &off);
+        off.x = -60.0f * cosf(a);
+        off.z = 60.0f * sinf(a);
+        mbObjOffsetSet(lead, off.x, off.y, off.z);
+        mbObjPosSet(g_follow[i], pos.x + 60.0f * cosf(a), pos.y, pos.z - 60.0f * sinf(a));
         mbObjRotSet(g_follow[i], rot.x, rot.y, rot.z);
         mot = mbObjMotionGet(lead);
         if (mot < 1 || mot > 15) mot = 1; /* an event's own motion: stand by */

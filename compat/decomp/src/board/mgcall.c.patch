@@ -15,7 +15,7 @@
 +    /* STARLIT: refill the memory from the saved history, so repeats don't return at a new party. */
 +    mp6_mgw_party_start(mgCallHisPtr, mgCallHisSize, mgCallHisOfsTbl, 9);
 @@ -443,0 +453,4 @@
-+    if (mp7_board_active()) {
++    if (mp7_board_draw()) {
 +        espDispOff(workP->sprId[0]); /* STARLIT: the art says "4-Player" */
 +        mp7_board_banner();
 +    }

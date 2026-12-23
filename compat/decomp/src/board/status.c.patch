@@ -1,12 +1,13 @@
 --- a/src/board/status.c
 +++ b/src/board/status.c
-@@ -14,0 +15,4 @@
-+
+@@ -3,0 +4 @@
++#include "mp7_board.h" /* STARLIT */
+@@ -15,0 +17,4 @@
 +#include "mp6_widescreen.h" /* widescreen support -- true-edge status anchoring */
 +#include <stdio.h>  /* MP6_STATUS_DIAG panel-identity trace (StatusDiagOn) */
 +#include <stdlib.h>
-@@ -193,0 +198,113 @@
 +
+@@ -194,0 +200,113 @@
 +/* ---------------------------------------------------------------------
 + * Widescreen: anchor the board status layer to the TRUE screen edges.
 + *
@@ -119,10 +120,11 @@
 +    n += (int)sizeof(len);
 +    return StatusDiagHash(scratch, n);
 +}
-@@ -260 +377 @@
++
+@@ -260 +378 @@
 -        HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +        HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);
-@@ -288,0 +406,10 @@
+@@ -288,0 +407,10 @@
 +    if(StatusDiagOn()) {
 +        int i;
 +        printf("[STATUS-DIAG] mbStatusReset enter: proc=%p", (void *)statusProc);
@@ -133,7 +135,7 @@
 +        printf("\n");
 +        fflush(stdout);
 +    }
-@@ -291,0 +419,9 @@
+@@ -291,0 +420,9 @@
 +    if(StatusDiagOn()) {
 +        int i;
 +        printf("[STATUS-DIAG] mbStatusReset leave:");
@@ -143,13 +145,13 @@
 +        printf("\n");
 +        fflush(stdout);
 +    }
-@@ -377 +513 @@
+@@ -377 +514 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);
-@@ -421 +557 @@
+@@ -421 +558 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 700.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(700.0f), 72.0f);
-@@ -476,0 +613,30 @@
+@@ -476,0 +614,30 @@
 +        if(mp6_widescreen_enabled()) {
 +            /* A resting panel is never re-positioned by the retail code
 +             * (this early return is the whole at-rest path), so a LIVE
@@ -180,7 +182,7 @@
 +                HuSprGrpPosSet(status->gid, wantX, status->posEnd.y);
 +            }
 +        }
-@@ -495 +661,8 @@
+@@ -495 +662,8 @@
 -    HuSprGrpPosSet(status->gid, pos.x, pos.y);
 +    /* The ONE place a moving panel's position reaches its sprite group.
 +     * posBegin/posEnd are both native and both on the SAME side of centre
@@ -190,19 +192,19 @@
 +     * translation of the whole slide -- it never crosses the side test
 +     * mid-move. */
 +    HuSprGrpPosSet(status->gid, StatusAnchorX(pos.x), pos.y);
-@@ -679 +852 @@
+@@ -679 +853 @@
 -        HuSprGrpPosSet(status->gid, status->posEnd.x, status->posEnd.y);
 +        HuSprGrpPosSet(status->gid, StatusAnchorX(status->posEnd.x), status->posEnd.y);
-@@ -731 +904 @@
+@@ -731 +905 @@
 -    HuSprGrpPosSet(status->gid, status->posEnd.x, status->posEnd.y);
 +    HuSprGrpPosSet(status->gid, StatusAnchorX(status->posEnd.x), status->posEnd.y);
-@@ -766 +939 @@
+@@ -766 +940 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);
-@@ -768 +941 @@
+@@ -768 +942 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 700.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(700.0f), 72.0f);
-@@ -814 +987,9 @@
+@@ -814 +988,9 @@
 -    pos->x = spriteGroup->pos.x;
 +    /* The group's own stored X is ANCHORED (that is the only form this
 +     * file ever writes); the status API is native end to end, so undo the
@@ -213,10 +215,36 @@
 +     * the 2D ortho change above removes. Exact inverse, exact no-op
 +     * when disabled. */
 +    pos->x = StatusUnanchorX(spriteGroup->pos.x);
-@@ -824 +1005 @@
+@@ -824 +1006 @@
 -    pos->x = spriteGroup->pos.x;
 +    pos->x = StatusUnanchorX(spriteGroup->pos.x);
-@@ -891 +1072,28 @@
+@@ -848,0 +1031,25 @@
++/* STARLIT: eight-player teams -- both teammates' faces on the panel, the same size, side by side.
++ * Member 12 and its frame (14) are free in the individual layout. */
++void mbStatusPartnerSet(int statusNo, int charNo)
++{
++    STATUSWORK *status = &statusWork[statusNo];
++    HUSPRID sprId;
++    int i;
++
++    if (charNo < 0 || charNo >= GW_CHARA_MAX) return;
++    mbSprCreate(mbBoardDataNumGet(statusKaoFileTbl[charNo]), 1499, NULL, &sprId);
++    HuSprGrpMemberSet(status->gid, 12, sprId);
++    mbSprCreate(mbBoardDataNumGet(DATANUM(DATA_board, 53)), 1489, NULL, &sprId);
++    HuSprGrpMemberSet(status->gid, 14, sprId);
++    for (i = 11; i <= 14; i++) {
++        BOOL first = i == 11 || i == 13;
++        HuSprAttrSet(status->gid, i, HUSPR_ATTR_LINEAR);
++        HuSprPosSet(status->gid, i, first ? -30.0f : -4.0f, first ? -7.0f : 7.0f);
++        HuSprScaleSet(status->gid, i, 0.72f, 0.72f);
++    }
++    {
++        HUSPRITE *from = &HuSprData[HuSprGrpData[status->gid].sprId[13]];
++        HuSprColorSet(status->gid, 14, from->r, from->g, from->b);
++    }
++}
++
+@@ -891 +1098,28 @@
 -    mbSprCreate(mbBoardDataNumGet(statusKaoFileTbl[characterNo]), 1500, NULL, &sprId);
 +    {
 +        ANIMDATA *kaoAnim = NULL;
@@ -246,15 +274,17 @@
 +            fflush(stdout);
 +        }
 +    }
-@@ -1089 +1297 @@
+@@ -925,0 +1160 @@
++    mbStatusPartnerSet(statusNo, mp7_board_shown_partner(statusNo)); /* STARLIT */
+@@ -1089 +1324 @@
 -                HuSprGrpPosSet(status->gid, status->posBegin.x, status->posBegin.y);
 +                HuSprGrpPosSet(status->gid, StatusAnchorX(status->posBegin.x), status->posBegin.y);
-@@ -1094 +1302 @@
+@@ -1094 +1329 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 700.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(700.0f), 72.0f);
-@@ -1100 +1308 @@
+@@ -1100 +1335 @@
 -                HuSprGrpPosSet(status->gid, status->posEnd.x, status->posEnd.y);
 +                HuSprGrpPosSet(status->gid, StatusAnchorX(status->posEnd.x), status->posEnd.y);
-@@ -1107 +1315 @@
+@@ -1107 +1342 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);
