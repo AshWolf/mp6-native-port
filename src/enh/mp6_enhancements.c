@@ -22,6 +22,7 @@
  * membership in build.py's HOST_STATE_SECTION_SOURCES.
  */
 
+#include "mp6_eight_player.h"
 #include "mp6_enhancements.h"
 
 #include <stdlib.h>
@@ -446,6 +447,27 @@ int mp6_enh_ambient_occlusion(void)
     return ab >= 0 ? ab : enh_configured_ambient_occlusion();
 }
 
+/* "8-Player Teams" (include/mp6_eight_player.h). */
+static int g_eightPlayer;
+
+int mp6_eight_player_env_override(void)
+{
+    const char *value = getenv("MP7_8P");
+    return value != NULL && value[0] != '\0';
+}
+
+int mp6_eight_player_enabled(void)
+{
+    const char *value = getenv("MP7_8P");
+    if (value != NULL && value[0] != '\0') return !(value[0] == '0' && value[1] == '\0');
+    return g_eightPlayer;
+}
+
+void mp6_eight_player_set_enabled(int enabled)
+{
+    g_eightPlayer = enabled ? 1 : 0;
+}
+
 int mp6_enh_heap_scale(void)
 {
 #ifdef __EMSCRIPTEN__
@@ -461,7 +483,7 @@ int mp6_enh_heap_scale(void)
     (void)enh_env_int("MP6_ENH_HEAP_SCALE", &v.heapScale);
     mp6_enh_values_sanitize(&v);
     /* MP7 eight-player games overflow the DVD heap below x4. */
-    if (getenv("MP7_8P") != NULL && v.heapScale < 4) return 4;
+    if (mp6_eight_player_enabled() && v.heapScale < 4) return 4;
     return v.heapScale;
 }
 

@@ -73,6 +73,8 @@ struct Mp6LauncherConfig {
     int menuMotion;         /* interface.menu_motion: decorative menu animation */
     int unlockAll;          /* game.unlock_all: the Unlock All mod (include/mp6_unlock_all.h);
                                default off, published live, never written into saves */
+    int eightPlayer;        /* game.eight_player: boards play four teams of two
+                               (include/mp6_eight_player.h); default off */
     int protectOrbs;        /* game.protect_orbs: no throwing onto an orbed space
                                (include/mp6_protect_orbs.h); default on */
     int quickPlay;          /* game.quick_play: the Quick Party mod (include/mp6_quick_play.h);

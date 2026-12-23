@@ -50,6 +50,7 @@
 #include "mp6_unlock_all.h" /* [MP6] Extras tab: Unlock All mod */
 #include "mp6_mic.h"        /* [MP6] Sound tab: the GameCube Mic */
 #include "mp6_protect_orbs.h" /* [MP6] Protect Orbs */
+#include "mp6_eight_player.h" /* [MP6] 8-Player Teams */
 #include "mp6_quick_play.h" /* [MP6] Extras tab: Quick Party mod */
 #include "mp6_mg_mode.h"    /* [MP6] Extras tab: Minigames mode */
 #if defined(__ANDROID__) || defined(MP6_SETTINGS_TOUCH_QA)
@@ -87,7 +88,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchEnabled == other.touchEnabled && touchSize == other.touchSize &&
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
-        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && quickPlay == other.quickPlay &&
+        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay &&
         minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
@@ -1602,6 +1603,16 @@ void SettingsWindow::build_extras(Rml::Element *content)
 
         config_bool_select(leftPane, rightPane,
             {
+                .key = "8-Player Teams",
+                .helpText = "Boards play four teams of two, as in Mario Party 7: each player picks a partner, the two take turns leading, and every round is one of eight 8-player minigames. Needs the Mario Party 7 disc files.<br/><br/>Restart Starlit after changing this.",
+                .getValue = [] { return cfg().eightPlayer != 0; },
+                .setValue = [](bool value) { cfg().eightPlayer = value ? 1 : 0; },
+                .isDisabled = [] { return mp6_eight_player_env_override() != 0; },
+                .isModified = [] { return cfg().eightPlayer != 0; },
+            });
+
+        config_bool_select(leftPane, rightPane,
+            {
                 .key = "Protect Orbs",
                 .helpText = "Orbs cannot be thrown onto a space that already has an orb. On by default; off plays as the original game, where a thrown orb can replace another.<br/><br/>Applies to players and computer players, from the next orb used.",
                 .getValue = [] { return cfg().protectOrbs != 0; },
@@ -1779,6 +1790,7 @@ void SettingsWindow::update()
     source.freecam = mInGame ? mp6_freecam_enabled() : 0;
     source.unlockAll = config.unlockAll;
     source.protectOrbs = config.protectOrbs;
+    source.eightPlayer = config.eightPlayer;
     source.quickPlay = config.quickPlay;
     source.minigames = config.minigames;
     source.microphone = config.microphone;

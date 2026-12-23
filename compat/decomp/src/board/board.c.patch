@@ -9,7 +9,7 @@
 -    if (mbReturnMgCheck()) {
 +    BOOL returnMgF = mbReturnMgCheck(); /* STARLIT */
 +    if (returnMgF) {
-@@ -387,0 +392,7 @@
+@@ -387,0 +392,8 @@
 +    /* STARLIT: MP6_MAP_AFTER_MG -- the scrollable board view, for player 1's controller, each time
 +     * play comes back from a minigame (include/mp6_mg_mode.h). */
 +    if (returnMgF && GWPartyGet() != FALSE && mp6_map_after_mg_enabled()) {
@@ -17,5 +17,8 @@
 +        mbev_Scroll(0, FALSE);
 +        mp6_map_after_mg_end();
 +    }
-@@ -610,0 +622 @@
++    mp7_board_pick(); /* STARLIT: eight-player partners, once a party */
+@@ -610,0 +623 @@
 +    mp7_board_rotate(); /* STARLIT: before the players load */
+@@ -611,0 +625 @@
++    mp7_board_follow_create(); /* STARLIT: the partners */

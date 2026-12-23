@@ -20,5 +20,13 @@ int mp7_board_partner(int player);
 void mp7_board_played(int no);
 /* Board load, before the players' models: after an eight-player game, partners swap places. */
 void mp7_board_rotate(void);
+/* Board process, before the first turn: each person picks a partner (computers get one), once a
+ * party. */
+void mp7_board_pick(void);
+/* Board load, after the players' models: the partners' models, following their leaders. */
+void mp7_board_follow_create(void);
+/* The minigame call's banner: a window over MP6's "4-Player" art, until mp7_board_banner_kill. */
+void mp7_board_banner(void);
+void mp7_board_banner_kill(void);
 
 #endif

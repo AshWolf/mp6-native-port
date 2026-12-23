@@ -14,40 +14,47 @@
 +    mp7_board_init(); /* STARLIT: before the history, which names games by row */
 +    /* STARLIT: refill the memory from the saved history, so repeats don't return at a new party. */
 +    mp6_mgw_party_start(mgCallHisPtr, mgCallHisSize, mgCallHisOfsTbl, 9);
-@@ -450 +459,3 @@
+@@ -443,0 +453,4 @@
++    if (mp7_board_active()) {
++        espDispOff(workP->sprId[0]); /* STARLIT: the art says "4-Player" */
++        mp7_board_banner();
++    }
+@@ -450 +463,3 @@
 -    if (workP->type == MG_TYPE_4P && mbRandMod(100) < 10 && mbPlayerMaxCoinGet() >= 10) {
 +    /* STARLIT: MP6_TEST_MG_BATTLE=1 (test only) turns every 4-player roll into a Battle. */
 +    if (workP->type == MG_TYPE_4P && (mp6_test_mg_battle() || mbRandMod(100) < 10)
 +        && mbPlayerMaxCoinGet() >= 10 && !mp7_board_active()) {
-@@ -546,0 +558,3 @@
+@@ -509,0 +525 @@
++    mp7_board_banner_kill(); /* STARLIT */
+@@ -546,0 +563,3 @@
 +    if (mp7_board_active()) {
 +        type = MG_TYPE_4P; /* STARLIT: eight players are always four teams */
 +    }
-@@ -854,0 +869 @@
+@@ -854,0 +874 @@
 +    mp6_mgw_reset(); /* STARLIT: drop a pick left by an earlier list (Battle, counting) */
-@@ -1009 +1024 @@
+@@ -1009 +1029 @@
 -    focusNo = mbRandMod(listNum);
 +    focusNo = mp6_mgw_focus(mbRandMod(listNum), listNum); /* STARLIT: the weighted pick's slot */
-@@ -1124,0 +1140 @@
+@@ -1124,0 +1145 @@
 +    int freshNum; /* STARLIT */
-@@ -1141 +1157 @@
+@@ -1141 +1162 @@
 -        if (mgData->type != type) {
 +        if (mgData->type != type || !mp7_board_offers(type, no)) { /* STARLIT */
-@@ -1160,0 +1177 @@
+@@ -1160,0 +1182 @@
 +    freshNum = num; /* STARLIT: games not in the memory come first in tempTbl */
-@@ -1167 +1184 @@
+@@ -1167 +1189 @@
 -                skipF = FALSE;
 +                skipF = !mp7_board_offers(type, historyNo); /* STARLIT */
-@@ -1194,0 +1212,2 @@
+@@ -1194,0 +1217,2 @@
 +    /* STARLIT: choose the game the roulette will land on by weight (mgweights.txt). */
 +    mp6_mgw_select(type, tempTbl, freshNum);
-@@ -1201,0 +1221 @@
+@@ -1201,0 +1226 @@
 +    mp6_mgw_place(tempTbl, num, height); /* STARLIT: put it in a random shown slot */
-@@ -1381,0 +1402 @@
+@@ -1381,0 +1407 @@
 +    mp6_mgw_select(type, tempTbl, num); /* STARLIT: weighted pick, as MgRouletteNumGet */
-@@ -1388,0 +1410 @@
+@@ -1388,0 +1415 @@
 +    mp6_mgw_place(tempTbl, num, height);
-@@ -1948,0 +1971,32 @@
+@@ -1948,0 +1976,32 @@
 +/* STARLIT: ported MP4 Battle games (MG_FLAG_PORTED rows that Mp4MgTypeMap types MG_TYPE_BATTLE:
 + * m438, m439, m440, m441, m455) join this list but have no card in battleMgDataTbl -- the lookup
 + * below ran off the table's end (j == 6). They show their MP4 instruction picture instead
@@ -80,9 +87,9 @@
 +    return scale > 1.0f ? 1.0f : scale;
 +}
 +
-@@ -1950,0 +2005 @@
+@@ -1950,0 +2010 @@
 +    float picScale[3]; /* STARLIT: card scale (1 for MP6's own cards) */
-@@ -2002 +2057,7 @@
+@@ -2002 +2062,7 @@
 -        if (!GwSystem.curTime) {
 +        picScale[i] = 1.0f;
 +        if (j >= 6) { /* STARLIT: not one of MP6's six (a ported game): its instruction picture */
@@ -91,15 +98,15 @@
 +            picScale[i] = MgCallBattlePicScaleGet(workP->battleSprId[i]);
 +            espScaleSet(workP->battleSprId[i], picScale[i], picScale[i]);
 +        } else if (!GwSystem.curTime) {
-@@ -2019 +2080 @@
+@@ -2019 +2085 @@
 -        workP->battleWinId[i] = mbWinCreateHelp(battleMgDataTbl[j][0]);
 +        workP->battleWinId[i] = mbWinCreateHelp(MgDataTbl[list[i]].nameMes); /* STARLIT: same name for MP6's */
-@@ -2116,0 +2178,2 @@
+@@ -2116,0 +2183,2 @@
 +                    /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                    mp6_quick_play_hold("minigame pick");
-@@ -2206 +2269 @@
+@@ -2206 +2274 @@
 -                    time * scaleX, time);
 +                    picScale[i] * time * scaleX, picScale[i] * time); /* STARLIT: picScale */
-@@ -2623,0 +2687,2 @@
+@@ -2623,0 +2692,2 @@
 +    mp6_mgw_played(type, no); /* STARLIT: saved history and comeback */
 +    mp7_board_played(no); /* STARLIT: partners swap when the board comes back */

@@ -41,7 +41,24 @@
 -void mbev_CapCallTrap(int playerNo, s16 id, s16 idNext);
 +void mbev_CapCallKettou(int playerNo, int id, BOOL stopF);
 +BOOL mbev_CapCallTrap(int playerNo, int id, int idNext);
-@@ -707,0 +723,9 @@
+@@ -398,0 +414,16 @@
++/* STARLIT: eight-player partners stand beside the players (src/mp4/mp7_board.c). */
++MBMODELID mbPlayerCharModelCreate(int charNo)
++{
++    int motion[20];
++    int i;
++    MBMODELID modelId;
++
++    for (i = 0; i < 15; i++) {
++        motion[i] = charMotDirTbl[charNo] | charMotNoTbl[i];
++    }
++    motion[i] = HU_DATANUM_NONE;
++    modelId = mbObjCharCreate(charNo, charMdlFileTbl[charNo], motion, FALSE);
++    CharModelDataClose(charNo);
++    return modelId;
++}
++
+@@ -707,0 +739,9 @@
 +    { /* MP6_TEST_CAPSULE_SWEEP (src/os/test_capsule_sweep.c): hold the swept capsule. */
 +        const int mp6SweepCapsule = mp6_test_capsule_sweep_pick(playerNo, GwSystem.turnNo);
 +        if (mp6SweepCapsule >= 0 && GwPlayer[playerNo].comF && GwPlayer[playerNo].capsuleUse == -1) {
@@ -51,13 +68,13 @@
 +            mbPlayerCapsuleAdd(playerNo, mp6SweepCapsule);
 +        }
 +    }
-@@ -1114,0 +1139,6 @@
+@@ -1114,0 +1155,6 @@
 +    /* [MP6] Quick Party: walking, jumping and climbing between spaces take
 +     * 1/scale as many frames, and the run animation keeps pace with them. */
 +    if (mp6_quick_play_scale_ticks(maxTime) != maxTime && maxTime > 0) {
 +        motSpeed *= (float)maxTime / (float)mp6_quick_play_scale_ticks(maxTime);
 +        maxTime = (s16)mp6_quick_play_scale_ticks(maxTime);
 +    }
-@@ -1262,0 +1293,2 @@
+@@ -1262,0 +1309,2 @@
 +    /* [MP6] Quick Party: board turns-on-the-spot run at the board time scale. */
 +    maxTime = (s16)mp6_quick_play_scale_ticks(maxTime);
