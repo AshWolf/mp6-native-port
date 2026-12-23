@@ -213,30 +213,57 @@ void *mp6_costume_card(int charNo)
     return charNo >= 0 && charNo < CV_CHARS && g_cardOn[charNo] ? g_card[charNo] : NULL;
 }
 
-/* The board's face art (models/<id>/faces.bin), in that file's order. Each set is one file per
- * character, in character order from `first`; only the pixels (and a banner's palette) differ
- * between characters, so a costume's are written over the base character's as the file is loaded.
- * The English game has its own copies of both archives. */
-static const struct { int dir, other, first; uint32_t bytes, palette; } kIconSet[] = {
-    { DATA_board, DATA_board_us, 54, 6272, 0 },       /* player panels and the map (56x56) */
-    { DATA_board, DATA_board_us, 121, 3872, 0 },      /* roulette (84x84) */
-    { DATA_bpause6, DATA_bpause6_us, 20, 8192, 0 },   /* pause menu (128x128) */
-    { DATA_board, DATA_board_us, 147, 800, 0 },       /* battle minigame picker (40x40) */
-    { DATA_board_us, DATA_board_us, 77, 40000, 512 }, /* "Go, ...!" turn banner (200x200) */
+/* The face pictures (models/<id>/faces.bin, from porting/menu_art.py). The disc keeps one file per
+ * character for each place a face is drawn, in character order from `first`; only the pictures
+ * differ between characters, so a costume's are written over the base character's as the file is
+ * loaded. menu_art.py's FACE_SETS is this table. */
+enum { ART_PANEL, ART_WHITE, ART_OCTAGON, ART_BANNER, ART_STRIP, ART_PLAIN, ART_DARK };
+static const struct { int dir, other, first, count, art; } kIconSet[] = {
+    { DATA_board, DATA_board_us, 54, 14, ART_PANEL },        /* player panels and the map */
+    { DATA_board, DATA_board_us, 121, 11, ART_WHITE },       /* roulette */
+    { DATA_bpause6, DATA_bpause6_us, 20, 11, ART_OCTAGON },  /* pause menu */
+    { DATA_board, DATA_board_us, 147, 11, ART_WHITE },       /* battle minigame picker */
+    { DATA_board_us, DATA_board_us, 77, 12, ART_BANNER },    /* "Go, ...!" */
+    { DATA_mgconst, DATA_mgconst, 0, 14, ART_PLAIN },        /* minigames' own HUD */
+    { DATA_mgconst, DATA_mgconst, 14, 14, ART_DARK },
+    { DATA_mgconst, DATA_mgconst, 32, 14, ART_DARK },
+    { DATA_bbattle, DATA_bbattle, 15, 13, ART_WHITE },
+    { DATA_m603, DATA_m603, 38, 14, ART_PANEL },
+    { DATA_m639, DATA_m639, 19, 14, ART_PLAIN },
+    { DATA_m655, DATA_m655, 15, 14, ART_PLAIN },
+    { DATA_decathlon, DATA_decathlon, 39, 10, ART_WHITE },
+    { DATA_mgmbingo, DATA_mgmbingo, 31, 11, ART_WHITE },
+    { DATA_mgmtournament, DATA_mgmtournament, 16, 11, ART_WHITE },
+    { DATA_micquiz, DATA_micquiz, 109, 10, ART_WHITE },
+    { DATA_option, DATA_option, 48, 10, ART_WHITE },
+    { DATA_option, DATA_option, 36, 11, ART_STRIP },         /* the other modes' character cards */
+    { DATA_mdmic, DATA_mdmic, 29, 11, ART_STRIP },
+    { DATA_mdmini, DATA_mdmini, 28, 11, ART_STRIP },
+    { DATA_mdsing, DATA_mdsing, 22, 11, ART_STRIP },
+    { DATA_mgmbattle, DATA_mgmbattle, 37, 11, ART_STRIP },
 };
-#define CV_ICON_SETS 5
-#define CV_ICON_BANNER 4
-#define CV_ICON_BYTES (6272 + 3872 + 8192 + 800 + 40000 + 512)
-static unsigned char g_icons[CV_CHARS][CV_ICON_BYTES];
-static int g_iconsOn[CV_CHARS];
+#define CV_ICON_SETS ((int)(sizeof(kIconSet) / sizeof(kIconSet[0])))
+static unsigned char *g_icons[CV_CHARS];
+static long g_iconBytes[CV_CHARS];
 
 void mp6_costume_icons_set(int charNo, const char *path)
 {
     FILE *f;
+    long size;
     if (charNo < 0 || charNo >= CV_CHARS) return;
-    g_iconsOn[charNo] = 0;
+    free(g_icons[charNo]);
+    g_icons[charNo] = NULL;
     if (!path || !path[0] || !(f = fopen(path, "rb"))) return;
-    g_iconsOn[charNo] = fread(g_icons[charNo], 1, CV_ICON_BYTES, f) == CV_ICON_BYTES;
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    rewind(f);
+    if (size > 4 && size < 0x1000000 && (g_icons[charNo] = malloc(size)) != NULL) {
+        if (fread(g_icons[charNo], 1, size, f) != (size_t)size || memcmp(g_icons[charNo], "FAC1", 4)) {
+            free(g_icons[charNo]);
+            g_icons[charNo] = NULL;
+        }
+        g_iconBytes[charNo] = size;
+    }
     fclose(f);
 }
 
@@ -254,23 +281,37 @@ void (*mp6_costume_sync_hook)(void);
 void mp6_costume_icons_patch(int dataNum, void *data)
 {
     unsigned char *anim = data;
-    uint32_t offset = 0;
     int set;
-    for (set = 0; set < CV_ICON_SETS; offset += kIconSet[set].bytes + kIconSet[set].palette, set++) {
+    for (set = 0; set < CV_ICON_SETS; set++) {
         int dir = dataNum & ~0xFFFF, charNo = (dataNum & 0xFFFF) - kIconSet[set].first;
-        uint32_t bmp;
+        uint32_t bmp, fmt, bytes, colours;
+        long at;
         if (dir != kIconSet[set].dir && dir != kIconSet[set].other) continue;
-        if (set == 0 && charNo >= CV_CHARS && charNo < CV_CHARS + 3) charNo = 9; /* Koopa Kid's colours */
-        if (set == CV_ICON_BANNER && charNo >= 10) charNo--; /* the colours share one banner */
-        if (charNo < 0 || charNo >= CV_CHARS || !anim) continue;
+        if (charNo < 0 || charNo >= kIconSet[set].count || !anim) continue;
+        /* after the characters come Koopa Kid's colours; the banners and board battle have fewer */
+        if (kIconSet[set].art == ART_BANNER) {
+            if (charNo >= 10) charNo--;
+        } else if (kIconSet[set].count == 13 ? charNo >= 10 : charNo >= CV_CHARS) {
+            charNo = 9;
+        }
         if (mp6_costume_sync_hook) mp6_costume_sync_hook();
-        if (!g_iconsOn[charNo]) return;
+        if (!g_icons[charNo]) return;
         bmp = cv_be32(anim + 16);
-        if (bmp > 0x1000 || cv_be32(anim + bmp + 8) != kIconSet[set].bytes) return;
-        memcpy(anim + cv_be32(anim + bmp + 16), g_icons[charNo] + offset, kIconSet[set].bytes);
-        if (kIconSet[set].palette)
-            memcpy(anim + cv_be32(anim + bmp + 12), g_icons[charNo] + offset + kIconSet[set].bytes,
-                   kIconSet[set].palette);
+        if (bmp > 0x1000) return;
+        fmt = anim[bmp + 1] & 0xF;
+        colours = (anim[bmp + 2] << 8 | anim[bmp + 3]) & 0x7FFF;
+        bytes = cv_be32(anim + bmp + 8);
+        /* kind, format, palette entries, texel bytes, texels, palette */
+        for (at = 4; at + 8 <= g_iconBytes[charNo];) {
+            const unsigned char *p = g_icons[charNo] + at;
+            uint32_t entries = p[2] << 8 | p[3], size = cv_be32(p + 4);
+            at += 8 + (long)size + 2 * entries;
+            if (p[0] != kIconSet[set].art || p[1] != fmt || size != bytes) continue;
+            if (at > g_iconBytes[charNo] || (entries && entries > colours)) return;
+            memcpy(anim + cv_be32(anim + bmp + 16), p + 8, size);
+            if (entries) memcpy(anim + cv_be32(anim + bmp + 12), p + 8 + size, 2 * entries);
+            return;
+        }
         return;
     }
 }
