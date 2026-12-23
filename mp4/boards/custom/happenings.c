@@ -3,8 +3,9 @@
  * To add one: write its function, and add it to eventTbl under the name the settings file uses.
  *
  *   fold   The far half of the board folds over like the page of a book and hangs above the player. They
- *          leap up and land on it, the world turns over, and the half they left opens out again. No choice: any blue or red space
- *          on the far side, and landing on it does nothing more.
+ *          leap up and land on it, the world turns over, and the half they left opens out again. No
+ *          choice: any blue or red space on the far side, and landing on it does nothing more.
+ *   blink, pull, extra, guest   Chrismouth's others: village.c.
  *
  * Test lever: MP6_MOD_TEST_HAPPENING=<name> makes every blue space run that event, from one of the
  * event's own spaces in turn; MP6_MOD_TEST_HAPPENING_TO=<space> is where the fold then lands. */
@@ -26,6 +27,7 @@
 
 #include "happenings.h"
 #include "stages.h"
+#include "village.h"
 
 extern int mp6_quick_play_scale_ticks(int ticks);
 
@@ -39,7 +41,7 @@ static s16 spaceId[MOD_BOARD_HAPPENING_MAX][MOD_BOARD_HAPPENING_SPACE_MAX];
 static const char *testName; /* test lever, NULL off */
 static int testNext;
 
-static float Ease(int tick, int ticks)
+float HappeningEase(int tick, int ticks)
 {
     float t = (float)tick / (float)ticks;
 
@@ -219,7 +221,7 @@ static void FoldRun(int playerNo, s16 masuId)
     ticks = mp6_quick_play_scale_ticks(FOLD_CLOSE);
     mbAudFXPlay(1053);
     for (i = 1; i <= ticks; i++) {
-        float t = Ease(i, ticks), early = i * 2 < ticks ? Ease(i * 2, ticks) : 1.0f;
+        float t = HappeningEase(i, ticks), early = i * 2 < ticks ? HappeningEase(i * 2, ticks) : 1.0f;
 
         f.fold.flatten = early;
         f.fold.camera = early;
@@ -250,7 +252,7 @@ static void FoldRun(int playerNo, s16 masuId)
         topZ = f.to.z + f.apart.z;
         FoldPose(&f, f.from.x, f.from.y + FOLD_BODY + (top - f.from.y - 2.0f * FOLD_BODY) * up,
             f.from.z + (topZ - f.from.z) * u, f.side * FOLD_PI * over);
-        FoldLook(f.from.x, f.from.y + r, f.from.z + (topZ - f.from.z) * Ease(i, ticks));
+        FoldLook(f.from.x, f.from.y + r, f.from.z + (topZ - f.from.z) * HappeningEase(i, ticks));
         if (i == ticks / 2) {
             mp6_event_post("board.fold", target, "air");
         }
@@ -265,7 +267,7 @@ static void FoldRun(int playerNo, s16 masuId)
     ticks = mp6_quick_play_scale_ticks(FOLD_STAND + FOLD_TURN);
     for (i = 1; i <= ticks; i++) {
         int start = ticks * FOLD_STAND / (FOLD_STAND + FOLD_TURN);
-        float t = i > start ? Ease(i - start, ticks - start) : 0.0f;
+        float t = i > start ? HappeningEase(i - start, ticks - start) : 0.0f;
 
         FoldFrom(&f, 1.0f, t);
         top = 2.0f * (f.from.y + r) - f.to.y - f.apart.y;
@@ -286,7 +288,7 @@ static void FoldRun(int playerNo, s16 masuId)
     mbPlayerRotSet(playerNo, 0.0f, 0.0f, 0.0f);
     ticks = mp6_quick_play_scale_ticks(FOLD_OPEN);
     for (i = 1; i <= ticks; i++) {
-        float t = Ease(i, ticks), late = i * 2 > ticks ? Ease(i * 2 - ticks, ticks) : 0.0f;
+        float t = HappeningEase(i, ticks), late = i * 2 > ticks ? HappeningEase(i * 2 - ticks, ticks) : 0.0f;
         float high;
 
         f.fold.flatten = 1.0f - late;
@@ -309,6 +311,10 @@ static void FoldRun(int playerNo, s16 masuId)
 
 static const HAPPENING eventTbl[] = {
     { "fold", FoldRun },
+    { "blink", BlinkRun },
+    { "pull", PullRun },
+    { "extra", ExtraRun },
+    { "guest", GuestRun },
 };
 #define EVENT_NUM ((int)(sizeof(eventTbl) / sizeof(eventTbl[0])))
 
@@ -322,6 +328,21 @@ static const HAPPENING *EventFind(const char *name)
         }
     }
     return NULL;
+}
+
+BOOL HappeningPlace(const char *name, HuVecF *pos)
+{
+    int i;
+
+    for (i = 0; i < info->placeNum; i++) {
+        if (strcmp(info->place[i].name, name) == 0) {
+            pos->x = info->place[i].at[0];
+            pos->y = info->place[i].at[2];
+            pos->z = -info->place[i].at[1];
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 /* The Happening space nearest a point of the settings file (Blender x y). */
@@ -384,6 +405,7 @@ void HappeningsCreate(const MODBOARDINFO *boardInfo)
             }
         }
     }
+    VillageCreate();
 }
 
 /* Test lever: the player is put on one of the event's own spaces first. */

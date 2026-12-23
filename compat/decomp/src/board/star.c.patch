@@ -37,7 +37,7 @@
 +        /* Native: as above, use the supplied vector, not host pointer bytes.
 +         * The previous port already used this input for positioned awards. */
 +        objNo = ZtarPlayerCreate(playerNo, pos);
-@@ -2591,0 +2606,22 @@
+@@ -2591,0 +2606,28 @@
 +
 +/* STARLIT: a board that moves a space (Aurora Lane Galaxy's turning station) keeps the Star or Ztar
 + * over it: their objects follow the space's position across the board (height unchanged). */
@@ -60,4 +60,9 @@
 +        work->pos.z = pos.z;
 +    }
 +}
-\ No newline at end of file
++
++/* STARLIT: a board event takes the Star off its space without a sale; mbStarMasuNextSet puts it elsewhere. */
++void mbStarMasuObjKill(int masuId)
++{
++    StarMasuKill(masuId);
++}

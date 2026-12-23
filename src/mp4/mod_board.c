@@ -64,6 +64,7 @@
  *   happening = fold | -1970 -384 | -1703 196
  *                                       ; which event (mp4/boards/custom/happenings.c) the Happening
  *                                       ; spaces at these Blender x y run; one line per event
+ *   place = altar | 170 1310 112        ; a named point (Blender x y z) for those events
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   level_models = 3                    ; never folded (skies, things beyond the board)
@@ -328,6 +329,21 @@ static void HappeningRead(MODBOARDINFO *info, char *value)
     }
 }
 
+static void PlaceRead(MODBOARDINFO *info, char *value)
+{
+    MODBOARDPLACE *p = &info->place[info->placeNum];
+    char *at = strchr(value, '|');
+
+    if (info->placeNum >= MOD_BOARD_PLACE_MAX || at == NULL ||
+        sscanf(at + 1, "%f %f %f", &p->at[0], &p->at[1], &p->at[2]) != 3) {
+        OSReport("[CUSTOM] %s.ini: cannot use place \"%s\"\n", info->id, value);
+        return;
+    }
+    *at = '\0';
+    TextCopy(p->name, sizeof(p->name), Trim(value));
+    info->placeNum++;
+}
+
 static void IniRead(MODBOARDINFO *info)
 {
     static char text[MOD_BOARD_INI_MAX + 1]; /* static: board processes have small stacks */
@@ -480,6 +496,8 @@ static void IniRead(MODBOARDINFO *info)
             StageRead(info, value);
         } else if (strcmp(key, "happening") == 0) {
             HappeningRead(info, value);
+        } else if (strcmp(key, "place") == 0) {
+            PlaceRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "vertex_light") == 0) {

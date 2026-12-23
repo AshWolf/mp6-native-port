@@ -10,4 +10,9 @@
 void HappeningsCreate(const MODBOARDINFO *info); /* once the spaces are read */
 BOOL HappeningRun(int playerNo, s16 masuId);     /* FALSE: no event of its own here */
 
+/* For the events themselves. */
+float HappeningEase(int tick, int ticks);                /* 0..1, slow at both ends */
+BOOL HappeningPlace(const char *name, HuVecF *pos);      /* a "place" line; FALSE: the board has none */
+s16 BoardStarMove(void); /* board.c: the Star goes to another candidate nobody stands on; 0: it cannot */
+
 #endif

@@ -60,6 +60,7 @@
 
 extern void mbStarMoveHookSet(void (*hook)(void));
 extern void mbStarMasuNextSet(int masuId);
+extern void mbStarMasuObjKill(int masuId); /* star.c patch */
 extern void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook); /* board/masu.c MP4 patch */
 extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */
 extern void mbev_ShopScaleSet(float scale);           /* board/shopevent.c, Starlit patch */
@@ -1490,6 +1491,37 @@ static void StarMove(void)
     }
     work->starIndex = (u8)((work->starIndex + 1) % (work->starCount ? work->starCount : 1));
     StarMasuActivate();
+}
+
+/* For an event (happenings.h): the Star goes to its next candidate that nobody stands on. */
+s16 BoardStarMove(void)
+{
+    s16 was = starMasuId;
+    int k, p;
+
+    if (scriptF || starMasuId <= 0) {
+        return 0;
+    }
+    for (k = 1; k < work->starCount; k++) {
+        u8 *next = &work->starOrder[(work->starIndex + 1) % work->starCount];
+        u8 *pick = &work->starOrder[(work->starIndex + k) % work->starCount];
+        s16 id = starList[*pick % starListNum];
+        BOOL takenF = id == was;
+        u8 t = *pick;
+
+        for (p = 0; p < GW_PLAYER_MAX; p++) {
+            takenF |= GwPlayer[p].masuId == id;
+        }
+        if (takenF) {
+            continue;
+        }
+        *pick = *next;
+        *next = t;
+        mbStarMasuObjKill(was);
+        StarMove();
+        return starMasuId;
+    }
+    return 0;
 }
 
 /* ---- Happening space: the board's own event (happenings.c), else coins found or lost ---- */

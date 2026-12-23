@@ -47,6 +47,12 @@ typedef struct {
     float at[MOD_BOARD_HAPPENING_SPACE_MAX][2]; /* Blender x y */
     int num;
 } MODBOARDHAPPENING;
+/* A "place" line: a named point of the board its events use. */
+#define MOD_BOARD_PLACE_MAX 8
+typedef struct {
+    char name[16];
+    float at[3]; /* Blender x y z */
+} MODBOARDPLACE;
 #define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
@@ -105,6 +111,8 @@ typedef struct {
     int stageNum;
     MODBOARDHAPPENING happening[MOD_BOARD_HAPPENING_MAX]; /* happening lines */
     int happeningNum;
+    MODBOARDPLACE place[MOD_BOARD_PLACE_MAX]; /* place lines */
+    int placeNum;
     unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */
     float island[MOD_BOARD_ISLAND_MAX][6]; /* islands: Blender centre x y, drift x y z, tilt in degrees */
