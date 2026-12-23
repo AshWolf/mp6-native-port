@@ -1,4 +1,6 @@
-/* MP6 native port -- a character costume's own voice (porting/CHARACTER_MODS.md).
+/* MP6 native port -- what a character costume changes besides its model (porting/CHARACTER_MODS.md):
+ * voice, name and card art. All three are set by the skins menu (src/gx/ui/skins.cpp) and read by
+ * the game.
  *
  * A model may carry WAV files in mods/characters/models/<id>/voice/. While that model is over a
  * character, the files play in place of that character's voice lines:
@@ -162,4 +164,49 @@ void mp6_costume_voice_mix(int16_t *out, uint32_t frames, int masterVol)
         }
     }
     mp6_unlock();
+}
+
+/* The name, in the message files' own coding: character names are messages 0..10, which
+ * game/window.c asks here for first. */
+static char g_name[CV_CHARS][32];
+
+void mp6_costume_name_set(int charNo, const char *name)
+{
+    int n = 0;
+    if (charNo < 0 || charNo >= CV_CHARS) return;
+    for (; name && *name && n < (int)sizeof(g_name[0]) - 1; name++) {
+        unsigned char c = (unsigned char)*name;
+        if (c == ' ') c = 0x10;
+        else if (c == '-') c = '=';
+        else if (c == '.') c = 0x85;
+        else if (c == '\'') c = '\\';
+        else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) continue;
+        g_name[charNo][n++] = (char)c;
+    }
+    g_name[charNo][n] = '\0';
+}
+
+const char *mp6_costume_name(int charNo)
+{
+    return charNo >= 0 && charNo < CV_CHARS && g_name[charNo][0] ? g_name[charNo] : NULL;
+}
+
+/* The card texture porting/menu_art.py draws (models/<id>/card.bin), ready for the GPU. */
+#define CV_CARD_BYTES 0x20000 /* 128x512 RGB5A3 */
+static _Alignas(32) unsigned char g_card[CV_CHARS][CV_CARD_BYTES];
+static int g_cardOn[CV_CHARS];
+
+void mp6_costume_card_set(int charNo, const char *path)
+{
+    FILE *f;
+    if (charNo < 0 || charNo >= CV_CHARS) return;
+    g_cardOn[charNo] = 0;
+    if (!path || !path[0] || !(f = fopen(path, "rb"))) return;
+    g_cardOn[charNo] = fread(g_card[charNo], 1, CV_CARD_BYTES, f) == CV_CARD_BYTES;
+    fclose(f);
+}
+
+void *mp6_costume_card(int charNo)
+{
+    return charNo >= 0 && charNo < CV_CHARS && g_cardOn[charNo] ? g_card[charNo] : NULL;
 }

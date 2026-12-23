@@ -2,6 +2,7 @@
  * Credit: TwilitRealm. */
 // Credits: TwilitRealm
 
+#include "skins.hpp"
 #include "ui.hpp"
 
 #include <RmlUi/Core.h>
@@ -93,6 +94,7 @@ bool initialize() noexcept
     // Rml::Debugger::Initialise(aurora::rmlui::get_context());
     // Rml::Debugger::SetVisible(true);
 
+    mp6::skins::poll(); /* costumes picked earlier keep their voice, name and card */
     sInitialized = true;
     return true;
 }

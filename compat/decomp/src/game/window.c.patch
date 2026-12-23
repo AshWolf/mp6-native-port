@@ -12,11 +12,19 @@
 @@ -232 +237 @@
 -static s32 GetMesMaxSizeSub(u32 messNum);
 +static s32 GetMesMaxSizeSub(uintptr_t messNum);
-@@ -547,0 +553,3 @@
+@@ -547,0 +553,11 @@
 +    if(messNum >= 0x01000000u) { /* STARLIT: a text pointer (MP6_MESSNUM_ENCODED_MAX) (ported games' names) */
 +        return (char *)(uintptr_t)messNum;
 +    }
-@@ -555 +563,15 @@
++    if(messNum < 11) { /* MOD: a character costume's own name (src/audio/costume_voice.c) */
++        const char *mp6_costume_name(int charNo);
++        const char *name = mp6_costume_name((int)messNum);
++
++        if(name) {
++            return (char *)name;
++        }
++    }
+@@ -555 +571,15 @@
 -// Returns the number of message directories in the loaded archive.
 +/* messDataPtr (game/window.c's HuWinMesRead()) is a plain memcpy() of a
 + * real DVD file's raw bytes (mess/messdata*.bin), never byte-swapped on
@@ -33,29 +41,29 @@
 + * corrupted messData pointer it produced is the direct cause of the
 + * first-ever "GXBegin: called without matching GXEnd" Aurora FATAL this
 + * port hit, a few lines later, once real frame drawing tried to use it. */
-@@ -559 +581 @@
+@@ -559 +589 @@
 -    return *dirNum;
 +    return be32(dirNum);
-@@ -568 +590 @@
+@@ -568 +598 @@
 -    if(directoryIndex >= *messData) {
 +    if(directoryIndex >= be32(messData)) {
-@@ -572,2 +594,2 @@
+@@ -572,2 +602,2 @@
 -    messData += messData[directoryIndex]/sizeof(u32);
 -    return *messData;
 +    messData += be32(&messData[directoryIndex])/sizeof(u32);
 +    return be32(messData);
-@@ -583 +605 @@
+@@ -583 +613 @@
 -    if(directoryIndex >= *messageData) {
 +    if(directoryIndex >= be32(messageData)) {
-@@ -587,2 +609,2 @@
+@@ -587,2 +617,2 @@
 -    messageData += messageData[directoryIndex]/sizeof(u32);
 -    if(messageIndex >= *messageData) {
 +    messageData += be32(&messageData[directoryIndex])/sizeof(u32);
 +    if(messageIndex >= be32(messageData)) {
-@@ -592 +614 @@
+@@ -592 +622 @@
 -    messageData += messageData[messageIndex]/sizeof(u32);
 +    messageData += be32(&messageData[messageIndex])/sizeof(u32);
-@@ -620 +642,19 @@
+@@ -620 +650,19 @@
 -        C_MTXOrtho(proj, 0.0f, HU_DISP_HEIGHT, 0.0f, HU_DISP_WIDTH, 0.0f, 10.0f);
 +        /* This is a THIRD, independent copy of the exact ortho
 +         * HuSprDispInit sets up (game/sprput.c) -- MesDispFunc is a "func
@@ -76,7 +84,7 @@
 +         * same accessor, same formula, no-op (byte-identical native call)
 +         * when widescreen is disabled. */
 +        C_MTXOrtho(proj, 0.0f, HU_DISP_HEIGHT, -mp6_widescreen_half_width_delta(), HU_DISP_WIDTH + mp6_widescreen_half_width_delta(), 0.0f, 10.0f);
-@@ -747,0 +788,78 @@
+@@ -747,0 +796,78 @@
 +/* [MP6] Quick Party (include/mp6_quick_play.h): on sped-up scenes a
 + * "press A to continue" pause dismisses itself after a short glance, as if
 + * every player allowed on the window had pressed its push key. Questions
@@ -155,28 +163,28 @@
 +    }
 +}
 +
-@@ -759,0 +878,6 @@
+@@ -759,0 +886,6 @@
 +                    if (winP->stat != HUWIN_STAT_KEYWAIT) {
 +                        mp6QuickKeyWaitTime[winId] = 0;
 +                    }
 +                    if (mp6QuickAction[winId]) {
 +                        mp6_quick_play_action_prompt();
 +                    }
-@@ -769,0 +894 @@
+@@ -769,0 +902 @@
 +                            mp6_quick_play_keywait(winId, winP);
-@@ -773,0 +899,5 @@
+@@ -773,0 +907,5 @@
 +                            /* [MP6] Quick Party: a choice waiting on live input
 +                             * (no scripted CPU keys queued) keeps normal speed. */
 +                            if (comKeyIdx == comKeyIdxNow) {
 +                                mp6_quick_play_hold("choice window");
 +                            }
-@@ -828 +958,4 @@
+@@ -828 +966,4 @@
 -    while(winP->mesTime >= winP->mesSpeed || (winP->attr & HUWIN_ATTR_CHOICE)) {
 +    /* [MP6] Quick Party: sped-up boards print the whole page at once (the
 +     * game's own speed 0, used by its help windows). */
 +    while(winP->mesTime >= (mp6_quick_play_instant_text() ? 0 : winP->mesSpeed) ||
 +          (winP->attr & HUWIN_ATTR_CHOICE)) {
-@@ -1607,3 +1740,27 @@
+@@ -1607,3 +1748,27 @@
 -// Starts a message by archive ID or inline pointer and resets the current page.
 -// With no loaded archive, an archive ID leaves the old page and pointer in draw-message state.
 -void HuWinMesSet(HUWINID winId, u32 messNum)
@@ -207,7 +215,7 @@
 +#define MP6_MESSNUM_ENCODED_MAX 0x01000000u
 +
 +static void mp6_window_finish_message(HUWINID winId, u32 messNum)
-@@ -1613,13 +1769,0 @@
+@@ -1613,13 +1777,0 @@
 -    winP->stat = HUWIN_STAT_DRAWMES;
 -    if(!(messNum & WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN)) {
 -        if(!messDataPtr) {
@@ -221,7 +229,7 @@
 -    } else {
 -        winP->messData = (void *)messNum;
 -    }
-@@ -1642,0 +1787,31 @@
+@@ -1642,0 +1795,31 @@
 +void HuWinMesSet(HUWINID winId, u32 messNum)
 +{
 +    HUWIN *winP = &winData[winId];
@@ -253,13 +261,13 @@
 +    mp6_window_finish_message(winId, 0);
 +}
 +
-@@ -1648 +1823 @@
+@@ -1648 +1831 @@
 -    if(!(messNum & WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN)) {
 +    if(messNum < MP6_MESSNUM_ENCODED_MAX) {
-@@ -2123 +2298 @@
+@@ -2123 +2306 @@
 -static s32 GetMesMaxSizeSub(u32 messNum)
 +static s32 GetMesMaxSizeSub(uintptr_t messNum)
-@@ -2134 +2309,9 @@
+@@ -2134 +2317,9 @@
 -    if(messNum > WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN) {
 +    /* Same fix as HuWinMesSet/HuWinInsertMesSet above (this file's own
 +     * section-comment there has the full story): a SECOND, independent
@@ -270,14 +278,14 @@
 +     * from the original -- only the condition itself changes, same as the
 +     * other two instances. */
 +    if(messNum >= MP6_MESSNUM_ENCODED_MAX) {
-@@ -2255 +2438 @@
+@@ -2255 +2446 @@
 -            HuWinInsertMesSizeGet((u32)winP->messDataInsert[i], i);
 +            mp6_window_measure_insert_text(winP->messDataInsert[i], i);
-@@ -2330 +2513,2 @@
+@@ -2330 +2521,2 @@
 -    if(messNum > WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN) {
 +    /* Same fix, third instance in this file. */
 +    if(messNum >= MP6_MESSNUM_ENCODED_MAX) {
-@@ -2712,0 +2897,9 @@
+@@ -2712,0 +2905,9 @@
 +
 +void mp6_window_measure_insert_text(const char *text, s16 slot)
 +{
