@@ -25,6 +25,8 @@ namespace fs = std::filesystem;
 extern "C" void mp6_costume_voice_set(int charNo, const char *dir); /* src/audio/costume_voice.c */
 extern "C" void mp6_costume_name_set(int charNo, const char *name);
 extern "C" void mp6_costume_card_set(int charNo, const char *path);
+extern "C" void mp6_costume_icons_set(int charNo, const char *path);
+extern "C" void (*mp6_costume_sync_hook)(void);
 
 namespace mp6::skins {
 void sync_voices();
@@ -268,7 +270,7 @@ void preview_voice(int slot, int model)
     if (slot >= 0 && slot < kSlotCount) mp6_costume_voice_set(slot, voice_dir(model).c_str());
 }
 
-/* Each character takes the voice, name and card of the model over it, if that model has them. */
+/* Each character takes the voice, name, card and icons of the model over it, if that model has them. */
 void sync_voices()
 {
     for (int slot = 0; slot < kSlotCount; ++slot) {
@@ -281,7 +283,13 @@ void sync_voices()
         mp6_costume_name_set(slot, model >= 0 ? g_models[model].name.c_str() : nullptr);
         mp6_costume_card_set(slot, model >= 0
             ? (root() / "models" / g_models[model].id / "card.bin").string().c_str() : nullptr);
+        mp6_costume_icons_set(slot, model >= 0
+            ? (root() / "models" / g_models[model].id / "faces.bin").string().c_str() : nullptr);
     }
+}
+
+namespace {
+const bool g_syncHooked = (mp6_costume_sync_hook = [] { poll(); }, true);
 }
 
 int slot_count() { return kSlotCount; }

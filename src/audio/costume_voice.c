@@ -1,5 +1,5 @@
 /* MP6 native port -- what a character costume changes besides its model (porting/CHARACTER_MODS.md):
- * voice, name and card art. All three are set by the skins menu (src/gx/ui/skins.cpp) and read by
+ * voice, name, card art and face icons. All are set by the skins menu (src/gx/ui/skins.cpp) and read by
  * the game.
  *
  * A model may carry WAV files in mods/characters/models/<id>/voice/. While that model is over a
@@ -13,6 +13,8 @@
 #include "msm_internal.h"
 
 #include <msm_se.h>
+
+#include "datadir_enum.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -209,4 +211,66 @@ void mp6_costume_card_set(int charNo, const char *path)
 void *mp6_costume_card(int charNo)
 {
     return charNo >= 0 && charNo < CV_CHARS && g_cardOn[charNo] ? g_card[charNo] : NULL;
+}
+
+/* The board's face art (models/<id>/faces.bin), in that file's order. Each set is one file per
+ * character, in character order from `first`; only the pixels (and a banner's palette) differ
+ * between characters, so a costume's are written over the base character's as the file is loaded.
+ * The English game has its own copies of both archives. */
+static const struct { int dir, other, first; uint32_t bytes, palette; } kIconSet[] = {
+    { DATA_board, DATA_board_us, 54, 6272, 0 },       /* player panels and the map (56x56) */
+    { DATA_board, DATA_board_us, 121, 3872, 0 },      /* roulette (84x84) */
+    { DATA_bpause6, DATA_bpause6_us, 20, 8192, 0 },   /* pause menu (128x128) */
+    { DATA_board, DATA_board_us, 147, 800, 0 },       /* battle minigame picker (40x40) */
+    { DATA_board_us, DATA_board_us, 77, 40000, 512 }, /* "Go, ...!" turn banner (200x200) */
+};
+#define CV_ICON_SETS 5
+#define CV_ICON_BANNER 4
+#define CV_ICON_BYTES (6272 + 3872 + 8192 + 800 + 40000 + 512)
+static unsigned char g_icons[CV_CHARS][CV_ICON_BYTES];
+static int g_iconsOn[CV_CHARS];
+
+void mp6_costume_icons_set(int charNo, const char *path)
+{
+    FILE *f;
+    if (charNo < 0 || charNo >= CV_CHARS) return;
+    g_iconsOn[charNo] = 0;
+    if (!path || !path[0] || !(f = fopen(path, "rb"))) return;
+    g_iconsOn[charNo] = fread(g_icons[charNo], 1, CV_ICON_BYTES, f) == CV_ICON_BYTES;
+    fclose(f);
+}
+
+static uint32_t cv_be32(const unsigned char *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* Set by the skins menu (src/gx/ui/skins.cpp): reads the selection, which calls the setters above.
+ * Starting straight into a board gets here before anything has opened the menu. */
+void (*mp6_costume_sync_hook)(void);
+
+/* game/data.c calls this with every file it has just unpacked, still as it is on disc (an ANIM's
+ * header holds big-endian offsets: its first bitmap's at 16, then size at +8 and pixels at +16). */
+void mp6_costume_icons_patch(int dataNum, void *data)
+{
+    unsigned char *anim = data;
+    uint32_t offset = 0;
+    int set;
+    for (set = 0; set < CV_ICON_SETS; offset += kIconSet[set].bytes + kIconSet[set].palette, set++) {
+        int dir = dataNum & ~0xFFFF, charNo = (dataNum & 0xFFFF) - kIconSet[set].first;
+        uint32_t bmp;
+        if (dir != kIconSet[set].dir && dir != kIconSet[set].other) continue;
+        if (set == 0 && charNo >= CV_CHARS && charNo < CV_CHARS + 3) charNo = 9; /* Koopa Kid's colours */
+        if (set == CV_ICON_BANNER && charNo >= 10) charNo--; /* the colours share one banner */
+        if (charNo < 0 || charNo >= CV_CHARS || !anim) continue;
+        if (mp6_costume_sync_hook) mp6_costume_sync_hook();
+        if (!g_iconsOn[charNo]) return;
+        bmp = cv_be32(anim + 16);
+        if (bmp > 0x1000 || cv_be32(anim + bmp + 8) != kIconSet[set].bytes) return;
+        memcpy(anim + cv_be32(anim + bmp + 16), g_icons[charNo] + offset, kIconSet[set].bytes);
+        if (kIconSet[set].palette)
+            memcpy(anim + cv_be32(anim + bmp + 12), g_icons[charNo] + offset + kIconSet[set].bytes,
+                   kIconSet[set].palette);
+        return;
+    }
 }
