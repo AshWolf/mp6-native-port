@@ -48,6 +48,7 @@
 #include "../../../src/mp4/mod_board.h"
 #include "board_script.h"
 #include "stages.h"
+#include "happenings.h"
 #include "mp6_vtx_light.h"
 
 #define CUSTOM_BOARD_ID (boardInfo->id)
@@ -1491,13 +1492,17 @@ static void StarMove(void)
     StarMasuActivate();
 }
 
-/* ---- Happening space: coins found or lost ---- */
+/* ---- Happening space: the board's own event (happenings.c), else coins found or lost ---- */
 
 static int CustomMasuHatena(int playerNo, s16 masuId)
 {
     int coins;
-    BOOL gainF = mbRandMod(3) != 0;
+    BOOL gainF;
 
+    if (HappeningRun(playerNo, masuId)) {
+        return TRUE;
+    }
+    gainF = mbRandMod(3) != 0;
     mbMoveNumDispSet(playerNo, FALSE);
     if (gainF) {
         coins = 5 + mbRandMod(11);
@@ -1805,6 +1810,7 @@ static void CustomCreate(void)
     mbMasuInit(spaceNum);
     WrapSetup();
     size = SpacesPrepare();
+    HappeningsCreate(boardInfo);
     scriptF = FALSE;
     if (strcmp(boardInfo->script, "space") == 0) {
         BOARDSCRIPTCTX ctx;

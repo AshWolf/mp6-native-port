@@ -61,6 +61,9 @@
  *                                       ; (mp4/boards/custom/stages.c). when=day, night, last_night or after;
  *                                       ; none = spread over the party. fold=radius and level zone,
  *                                       ; camera=pitch and zoom, islands=0-1, sky=r g b, show/hide=models
+ *   happening = fold | -1970 -384 | -1703 196
+ *                                       ; which event (mp4/boards/custom/happenings.c) the Happening
+ *                                       ; spaces at these Blender x y run; one line per event
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   level_models = 3                    ; never folded (skies, things beyond the board)
@@ -299,6 +302,32 @@ static void StageRead(MODBOARDINFO *info, char *value)
     }
 }
 
+static void HappeningRead(MODBOARDINFO *info, char *value)
+{
+    MODBOARDHAPPENING *h;
+    char *part, *next;
+
+    if (info->happeningNum >= MOD_BOARD_HAPPENING_MAX) {
+        OSReport("[CUSTOM] %s.ini: more than %d happenings\n", info->id, MOD_BOARD_HAPPENING_MAX);
+        return;
+    }
+    h = &info->happening[info->happeningNum++];
+    for (part = value; part != NULL; part = next) {
+        next = strchr(part, '|');
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        if (part == value) {
+            TextCopy(h->name, sizeof(h->name), Trim(part));
+        } else if (h->num >= MOD_BOARD_HAPPENING_SPACE_MAX ||
+                   sscanf(part, "%f %f", &h->at[h->num][0], &h->at[h->num][1]) != 2) {
+            OSReport("[CUSTOM] %s.ini: happening %s: cannot use \"%s\"\n", info->id, h->name, part);
+        } else {
+            h->num++;
+        }
+    }
+}
+
 static void IniRead(MODBOARDINFO *info)
 {
     static char text[MOD_BOARD_INI_MAX + 1]; /* static: board processes have small stacks */
@@ -449,6 +478,8 @@ static void IniRead(MODBOARDINFO *info)
             info->nightModels = ModelMaskRead(value);
         } else if (strcmp(key, "stage") == 0) {
             StageRead(info, value);
+        } else if (strcmp(key, "happening") == 0) {
+            HappeningRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "vertex_light") == 0) {

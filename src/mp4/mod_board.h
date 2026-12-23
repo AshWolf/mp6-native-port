@@ -19,6 +19,8 @@
 #define MOD_BOARD_WORK_OFS 4
 #define MOD_BOARD_ISLAND_MAX 32
 #define MOD_BOARD_STAGE_MAX 16
+#define MOD_BOARD_HAPPENING_MAX 8
+#define MOD_BOARD_HAPPENING_SPACE_MAX 8
 
 /* When a "stage" line applies (mp4/boards/custom/stages.c). */
 enum { MOD_STAGE_SPREAD, MOD_STAGE_DAY, MOD_STAGE_NIGHT, MOD_STAGE_LAST_NIGHT, MOD_STAGE_AFTER };
@@ -38,6 +40,13 @@ typedef struct {
     unsigned char sky[3];
     unsigned long long show, hide;     /* models (bit n = model n) */
 } MODBOARDSTAGE;
+
+/* A "happening" line: an event of mp4/boards/custom/happenings.c and the spaces that run it. */
+typedef struct {
+    char name[16];
+    float at[MOD_BOARD_HAPPENING_SPACE_MAX][2]; /* Blender x y */
+    int num;
+} MODBOARDHAPPENING;
 #define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
@@ -94,6 +103,8 @@ typedef struct {
     unsigned long long nightModels;    /* night_models: models shown only by night */
     MODBOARDSTAGE stage[MOD_BOARD_STAGE_MAX]; /* stage lines, in order */
     int stageNum;
+    MODBOARDHAPPENING happening[MOD_BOARD_HAPPENING_MAX]; /* happening lines */
+    int happeningNum;
     unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */
     float island[MOD_BOARD_ISLAND_MAX][6]; /* islands: Blender centre x y, drift x y z, tilt in degrees */

@@ -34,6 +34,7 @@
 #define EASE_TICKS 300.0f   /* one stage to the next: 5 seconds */
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
 #define FOLD_ANGLE 1.65f    /* a wall just past upright: the far side of the board towers over the players */
+#define OVER_ANGLE 3.05f    /* an event's fold: right over the players' heads */
 #define STAGE_HELD_NONE -1
 #define LOOK_AROUND_ZOOM 3.5f /* a stage 10% further away: look-around 35% further away */
 
@@ -50,6 +51,8 @@ static const MODBOARDINFO *info;
 static const s16 *mdl;
 static int mdlNum;
 static LOOK from, to, now, foldLook;
+static LOOK over; /* an event's fold (StagesFoldOver) and how much of it */
+static float overAmount, overLift;
 static float ease; /* 0..1 from -> to */
 static int lineNow; /* timeline line, -1 none */
 static int nightNow;
@@ -192,16 +195,31 @@ static float Mix(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+/* The look in force: the stage's, or the console's, with an event's fold mixed in. */
+static LOOK LookNow(void)
+{
+    LOOK s = foldHeldF ? foldLook : now;
+
+    if (overAmount > 0.0f) {
+        s.curl = Mix(s.curl, over.curl, overAmount);
+        s.level = Mix(s.level, over.level, overAmount);
+        s.pitch = Mix(s.pitch, over.pitch, overAmount);
+        s.zoom = Mix(s.zoom, over.zoom, overAmount);
+    }
+    return s;
+}
+
 static void LookApply(void)
 {
     static MP6_WORLD_BEND bend; /* static: small stacks */
-    const LOOK *s = foldHeldF ? &foldLook : &now;
+    LOOK look = LookNow();
+    const LOOK *s = &look;
     int i;
 
     if (skyF) {
         Hu3DBGColorSet((u8)now.sky[0], (u8)now.sky[1], (u8)now.sky[2]);
     }
-    if (!bendF && !foldHeldF) {
+    if (!bendF && !foldHeldF && info->happeningNum == 0) {
         return;
     }
     memset(&bend, 0, sizeof(bend));
@@ -211,7 +229,8 @@ static void LookApply(void)
     }
     bend.radius = s->curl > 0.01f ? 1000.0f / (s->curl * (1.0f + 0.03f * sinf(tick * 0.012f))) : 0.0f; /* it breathes */
     bend.flat = s->level;
-    bend.maxAngle = FOLD_ANGLE;
+    bend.maxAngle = Mix(FOLD_ANGLE, OVER_ANGLE, overAmount);
+    bend.lift = overLift * overAmount;
     bend.amount = s->islands;
     bend.gap = info->islandGap;
     bend.islandNum = info->islandNum;
@@ -310,6 +329,7 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     mdlNum = modelNum;
     tick = 0;
     lineHeld = STAGE_HELD_NONE;
+    overAmount = 0.0f;
     foldHeldF = bendF = cameraF = skyF = lookAroundF = FALSE;
     for (i = 0; i < info->stageNum; i++) {
         const MODBOARDSTAGE *s = &info->stage[i];
@@ -331,7 +351,7 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
             mp6_world_bend_level(mbObjModelIDGet(mdl[i]));
         }
     }
-    if (info->stageNum > 0) {
+    if (info->stageNum > 0 || info->happeningNum > 0) {
         omAddObjEx(mbObjMan, 0x100, 0, 0, -1, StagesExec);
         mp6_console_register("stage", "stage <number or name> | off -- hold one of the board's stages", StageCmd);
         mp6_console_register("fold", "fold <radius> [islands 0-1] [level] [pitch] [zoom] | off -- hold the board's fold", FoldCmd);
@@ -341,7 +361,7 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
 
 void StagesKill(void)
 {
-    if (info != NULL && info->stageNum > 0) {
+    if (info != NULL && (info->stageNum > 0 || info->happeningNum > 0)) {
         mp6_world_bend_set(NULL); /* minigames are level */
     }
     foldHeldF = FALSE;
@@ -349,17 +369,25 @@ void StagesKill(void)
 
 BOOL StagesCameraUsed(void)
 {
-    return cameraF;
+    return cameraF || info->happeningNum > 0;
 }
 
 void StagesCamera(float *pitch, float *zoom)
 {
-    const LOOK *s = foldHeldF ? &foldLook : &now;
+    LOOK s = LookNow();
 
-    if (cameraF) {
-        *pitch += s->pitch;
-        *zoom *= lookAroundF && s->zoom > 1.0f && !foldHeldF ? 1.0f + (s->zoom - 1.0f) * LOOK_AROUND_ZOOM : s->zoom;
-    }
+    *pitch += s.pitch;
+    *zoom *= lookAroundF && s.zoom > 1.0f && !foldHeldF ? 1.0f + (s.zoom - 1.0f) * LOOK_AROUND_ZOOM : s.zoom;
+}
+
+void StagesFoldOver(float amount, float radius, float level, float pitch, float zoom, float lift)
+{
+    overAmount = amount;
+    over.curl = radius > 1.0f ? 1000.0f / radius : 0.0f;
+    over.level = level;
+    over.pitch = pitch;
+    over.zoom = zoom;
+    overLift = lift;
 }
 
 BOOL StagesMapViewIs(void)

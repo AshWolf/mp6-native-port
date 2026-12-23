@@ -20,6 +20,7 @@ typedef struct {
     float radius;     /* bowl radius, 0 = level */
     float flat;       /* level zone round the camera's target */
     float maxAngle;   /* radians: the furthest it curls */
+    float lift;       /* the camera looks this far above the point the bowl is built round */
     float amount;     /* islands: 0 together .. 1 adrift */
     float gap;
     int islandNum;

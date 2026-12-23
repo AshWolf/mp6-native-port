@@ -140,7 +140,7 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
         return;
     }
     focus[0] = Hu3DCamera[camera].target.x;
-    focus[1] = Hu3DCamera[camera].target.y;
+    focus[1] = Hu3DCamera[camera].target.y - bend.lift;
     focus[2] = Hu3DCamera[camera].target.z;
     memset(block, 0, sizeof(block));
     PSMTXInverse(view, inv);

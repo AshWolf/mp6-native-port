@@ -1,0 +1,13 @@
+/* Named happenings: board events that run on chosen Happening spaces, from the "happening" lines of a
+ * board's settings file (mod_board.h, MODBOARDHAPPENING). Happening spaces no line names keep the
+ * built-in coin event. */
+#ifndef CUSTOM_BOARD_HAPPENINGS_H
+#define CUSTOM_BOARD_HAPPENINGS_H
+
+#include "dolphin.h"
+#include "../../../src/mp4/mod_board.h"
+
+void HappeningsCreate(const MODBOARDINFO *info); /* once the spaces are read */
+BOOL HappeningRun(int playerNo, s16 masuId);     /* FALSE: no event of its own here */
+
+#endif
