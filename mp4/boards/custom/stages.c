@@ -46,6 +46,7 @@ typedef struct {
     float zoom;
     float eye;
     float lamp, beam;
+    float arms;   /* below 0: none */
     float sky[3];
 } LOOK;
 
@@ -132,6 +133,7 @@ static void LookGet(int line, int night, LOOK *out)
     out->zoom = 1.0f;
     out->eye = 0.0f;
     out->lamp = out->beam = 0.0f;
+    out->arms = -1.0f;
     for (k = 0; k < 3; k++) {
         out->sky[k] = info->sky[night][k];
     }
@@ -158,6 +160,9 @@ static void LookGet(int line, int night, LOOK *out)
         if ((s->set & MOD_STAGE_SET_BEAM) && night) {
             out->lamp = 1.0f;
             out->beam = s->beam;
+        }
+        if ((s->set & MOD_STAGE_SET_ARMS) && night) {
+            out->arms = s->arms;
         }
         if (s->set & MOD_STAGE_SET_SKY) {
             for (k = 0; k < 3; k++) {
@@ -303,6 +308,7 @@ static void StagesExec(OMOBJ *obj)
         now.eye = Mix(from.eye, to.eye, t);
         now.lamp = Mix(from.lamp, to.lamp, t);
         now.beam = Mix(from.beam, to.beam, t);
+        now.arms = from.arms < 0.0f || to.arms < 0.0f ? to.arms : Mix(from.arms, to.arms, t); /* ropes by day: the models change at once too */
         for (k = 0; k < 3; k++) {
             now.sky[k] = Mix(from.sky[k], to.sky[k], t);
         }
@@ -415,6 +421,12 @@ float StagesBeam(float *knows)
 {
     *knows = now.beam;
     return now.lamp;
+}
+
+float StagesArms(float *adrift)
+{
+    *adrift = now.islands;
+    return now.arms;
 }
 
 void StagesFoldSet(const STAGEFOLD *fold)

@@ -31,6 +31,7 @@ enum { MOD_STAGE_SPREAD, MOD_STAGE_DAY, MOD_STAGE_NIGHT, MOD_STAGE_LAST_NIGHT, M
 #define MOD_STAGE_SET_SKY 8
 #define MOD_STAGE_SET_EYE 16
 #define MOD_STAGE_SET_BEAM 32
+#define MOD_STAGE_SET_ARMS 64
 
 typedef struct {
     char name[24];
@@ -41,6 +42,7 @@ typedef struct {
     float islands;                     /* islands: 0 whole .. 1 adrift */
     float eye;                         /* how far the eye at place "eye" opens on this stage's nights, 0..1 */
     float beam;                        /* the lamp at place "beam" is lit on this stage's nights; 0..1: how much it dwells on the player */
+    float arms;                        /* how far the "arm" lines' arms have come on this stage's nights, 0..1 */
     unsigned char sky[3];
     unsigned long long show, hide;     /* models (bit n = model n) */
 } MODBOARDSTAGE;
@@ -58,6 +60,14 @@ typedef struct {
     char name[16];
     float at[3]; /* Blender x y z */
 } MODBOARDPLACE;
+/* An "arm" line: an arm out of the water (mp4/boards/custom/arms.c). */
+#define MOD_BOARD_ARM_MAX 24
+typedef struct {
+    float root[3], top[3]; /* where it leaves the water, and what it holds or leans to (Blender x y z) */
+    float hold;            /* above 0: wound round a post of this radius; 0: stands free; below 0: lies over top, that high */
+    float size;            /* its radius at the root when full-grown */
+    float from;            /* the arms= at which it first shows */
+} MODBOARDARM;
 #define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
@@ -118,6 +128,8 @@ typedef struct {
     int happeningNum;
     MODBOARDPLACE place[MOD_BOARD_PLACE_MAX]; /* place lines */
     int placeNum;
+    MODBOARDARM arm[MOD_BOARD_ARM_MAX]; /* arm lines */
+    int armNum;
     unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
     unsigned long long foldSinks;      /* fold_sinks: go below the ground while an event folds the board */
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */

@@ -47,6 +47,7 @@
 #include "../../../src/mp4/mp4_board.h"
 #include "../../../src/mp4/mod_board.h"
 #include "board_script.h"
+#include "arms.h"
 #include "beam.h"
 #include "stages.h"
 #include "happenings.h"
@@ -1856,6 +1857,7 @@ static void CustomCreate(void)
     size = SpacesPrepare();
     HappeningsCreate(boardInfo);
     BeamCreate();
+    ArmsCreate(boardInfo);
     scriptF = FALSE;
     if (strcmp(boardInfo->script, "space") == 0) {
         BOARDSCRIPTCTX ctx;

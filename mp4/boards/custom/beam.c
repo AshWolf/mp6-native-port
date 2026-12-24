@@ -36,6 +36,7 @@
 #define SEA_REACH 1500.0f   /* how far out it lands where there is no town */
 #define POOL 330.0f         /* radius of the lit spot */
 #define LAMP_UP 900.0f      /* the second lamp's height over it */
+#define POOL_EDGE 0.9091f   /* cos(atan(POOL * 1.25 / LAMP_UP)): its cone */
 #define CONE_SEGS 28
 #define CONE_STEPS 10
 
@@ -49,6 +50,7 @@ static float angle, dist, height;
 static float power, knows;
 static int laps, rest, away;
 static HuVecF lampAt, spotAt;  /* as drawn */
+static HuVecF overAt, overWay; /* the second lamp, and the way up to it */
 static float color[3];
 static BOOL heldF;
 static HuVecF held;
@@ -211,6 +213,8 @@ static void LightAim(void)
     at.x = spotAt.x + up.x * LAMP_UP;
     at.y = spotAt.y + up.y * LAMP_UP;
     at.z = spotAt.z + up.z * LAMP_UP;
+    overAt = at;
+    overWay = up;
     /* From a warm lamp to something else's light. */
     color[0] = 255.0f + (150.0f - 255.0f) * knows;
     color[1] = 224.0f + (255.0f - 224.0f) * knows;
@@ -225,6 +229,28 @@ static void LightAim(void)
     }
     Hu3DGLightPosAimSetV(light, &at, &spotAt);
     Hu3DGLightColorSet(light, (u8)(color[0] * lit), (u8)(color[1] * lit), (u8)(color[2] * lit), 255);
+}
+
+void BeamOn(const HuVecF *at, float *rgb, HuVecF *toLamp)
+{
+    float in;
+    HuVecF p = *at;
+
+    rgb[0] = rgb[1] = rgb[2] = 0.0f;
+    toLamp->x = toLamp->z = 0.0f;
+    toLamp->y = 1.0f;
+    if (light < 0 || power <= 0.01f || StagesMapViewIs()) {
+        return;
+    }
+    mp6_world_bend_point(&p.x, &p.y, &p.z);
+    toLamp->x = overAt.x - p.x;
+    toLamp->y = overAt.y - p.y;
+    toLamp->z = overAt.z - p.z;
+    Normalize(toLamp);
+    in = Clamp((Dot(toLamp, &overWay) - POOL_EDGE) / (1.0f - POOL_EDGE), 0.0f, 1.0f) * power;
+    rgb[0] = in * color[0] / 255.0f;
+    rgb[1] = in * color[1] / 255.0f;
+    rgb[2] = in * color[2] / 255.0f;
 }
 
 static void BeamExec(OMOBJ *obj)

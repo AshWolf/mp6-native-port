@@ -66,6 +66,9 @@
  *                                       ; which event (mp4/boards/custom/happenings.c) the Happening
  *                                       ; spaces at these Blender x y run; one line per event
  *   place = altar | 170 1310 112        ; a named point (Blender x y z) for those events
+ *   arm = 2300 20 -90 | 2230 100 88 | 13 19 0
+ *                                       ; an arm out of the water by night: root, what it holds, post radius
+ *                                       ; (0 free, below 0 over it), thickness, the stages' arms= it starts at
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   level_models = 3                    ; never folded (skies, things beyond the board)
@@ -87,7 +90,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MOD_BOARD_INI_MAX 4096
+#define MOD_BOARD_INI_MAX 8192
 
 static const char *const mp6BoardNames[MOD_MP6_BOARD_NUM] = {
     "treetop", "garage", "faire", "snowflake", "castaway", "clockwork"
@@ -298,6 +301,9 @@ static void StageRead(MODBOARDINFO *info, char *value)
         } else if (strcmp(key, "beam") == 0) {
             s->beam = (float)atof(arg);
             s->set |= MOD_STAGE_SET_BEAM;
+        } else if (strcmp(key, "arms") == 0) {
+            s->arms = (float)atof(arg);
+            s->set |= MOD_STAGE_SET_ARMS;
         } else if (strcmp(key, "show") == 0) {
             s->show = ModelMaskRead(arg);
         } else if (strcmp(key, "hide") == 0) {
@@ -350,6 +356,19 @@ static void PlaceRead(MODBOARDINFO *info, char *value)
     *at = '\0';
     TextCopy(p->name, sizeof(p->name), Trim(value));
     info->placeNum++;
+}
+
+static void ArmRead(MODBOARDINFO *info, const char *value)
+{
+    MODBOARDARM *a = &info->arm[info->armNum];
+
+    if (info->armNum >= MOD_BOARD_ARM_MAX ||
+        sscanf(value, "%f %f %f | %f %f %f | %f %f %f", &a->root[0], &a->root[1], &a->root[2], &a->top[0], &a->top[1], &a->top[2],
+            &a->hold, &a->size, &a->from) != 9 || a->from >= 1.0f) {
+        OSReport("[CUSTOM] %s.ini: cannot use arm \"%s\"\n", info->id, value);
+        return;
+    }
+    info->armNum++;
 }
 
 static void IniRead(MODBOARDINFO *info)
@@ -507,6 +526,8 @@ static void IniRead(MODBOARDINFO *info)
             HappeningRead(info, value);
         } else if (strcmp(key, "place") == 0) {
             PlaceRead(info, value);
+        } else if (strcmp(key, "arm") == 0) {
+            ArmRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "fold_sinks") == 0) {
