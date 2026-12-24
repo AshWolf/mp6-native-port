@@ -88,6 +88,20 @@ static inline void MgScoreBoxCharColorSet(HUSPR_GROUPID box, int team)
 #define Hu3DBloomSet(on) ((void)0)
 #define Hu3DBloomFadeSet(...) ((void)0)
 #define Hu3DBloomPowerSet(...) ((void)0)
+#define _CharFXPlay(charNo, seId, ...) CharFXPlay(charNo, seId)
+#define MgScoreUnitSet MgScoreUnitBankSet
+#define MgSeqTimerGMesIDGet MgSeqGameMesIdGet
+#define GMesKill GameMesKill
+#define GMesClose GameMesClose
+#ifdef __cplusplus
+#define MgActorPosSetHit MgActorPosSet
+#else
+#define MgActorPosSetHit(who, pos) \
+    MgActorPosSet(_Generic((who), MGPLAYER *: ((MGPLAYER *)(who))->actor, default: (who)), pos)
+#endif
+/* MP7's chase also jitters an actor already on its target; MP6's plain chase stands in. */
+#define MgActorVecChaseAlways MgActorVecChase
+#include <string.h>
 /* MP7's records, kept until the game closes (MP6's save has its own numbering). */
 void mp7RecordSet(int no, u32 value);
 u32 mp7RecordGet(int no);

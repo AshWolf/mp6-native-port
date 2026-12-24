@@ -390,9 +390,18 @@ extern void modw30_reset(void);
     X(mp7m703, "dll/mp7m703dll.rel", mp7m703_prolog, mp7m703_epilog, "mp7m703dll", MP7M703, MP7_CTORS) \
     X(mp7m706, "dll/mp7m706dll.rel", mp7m706_prolog, mp7m706_epilog, "mp7m706dll", MP7M706, MP7_CTORS) \
     X(mp7m707, "dll/mp7m707dll.rel", mp7m707_prolog, mp7m707_epilog, "mp7m707dll", MP7M707, MP7_CTORS) \
+    X(mp7m710, "dll/mp7m710dll.rel", mp7m710_prolog, mp7m710_epilog, "mp7m710dll", MP7M710, MP7_CTORS) \
     X(mp7m714, "dll/mp7m714dll.rel", mp7m714_prolog, mp7m714_epilog, "mp7m714dll", MP7M714, MP7_CTORS) \
+    X(mp7m728, "dll/mp7m728dll.rel", mp7m728_prolog, mp7m728_epilog, "mp7m728dll", MP7M728, MP7_CTORS) \
+    X(mp7m734, "dll/mp7m734dll.rel", mp7m734_prolog, mp7m734_epilog, "mp7m734dll", MP7M734, MP7_CTORS) \
+    X(mp7m736, "dll/mp7m736dll.rel", mp7m736_prolog, mp7m736_epilog, "mp7m736dll", MP7M736, MP7_CTORS) \
+    X(mp7m743, "dll/mp7m743dll.rel", mp7m743_prolog, mp7m743_epilog, "mp7m743dll", MP7M743, MP7_CTORS) \
+    X(mp7m746, "dll/mp7m746dll.rel", mp7m746_prolog, mp7m746_epilog, "mp7m746dll", MP7M746, MP7_CTORS) \
+    X(mp7m755, "dll/mp7m755dll.rel", mp7m755_prolog, mp7m755_epilog, "mp7m755dll", MP7M755, MP7_CTORS) \
     X(mp7m757, "dll/mp7m757dll.rel", mp7m757_prolog, mp7m757_epilog, "mp7m757dll", MP7M757, MP7_CTORS) \
+    X(mp7m760, "dll/mp7m760dll.rel", mp7m760_prolog, mp7m760_epilog, "mp7m760dll", MP7M760, MP7_CTORS) \
     X(mp7m762, "dll/mp7m762dll.rel", mp7m762_prolog, mp7m762_epilog, "mp7m762dll", MP7M762, MP7_CTORS) \
+    X(mp7m764, "dll/mp7m764dll.rel", mp7m764_prolog, mp7m764_epilog, "mp7m764dll", MP7M764, MP7_CTORS) \
     X(mp7m777, "dll/mp7m777dll.rel", mp7m777_prolog, mp7m777_epilog, "mp7m777dll", MP7M777, MP7_CTORS) \
     X(mp7m778, "dll/mp7m778dll.rel", mp7m778_prolog, mp7m778_epilog, "mp7m778dll", MP7M778, MP7_CTORS) \
     X(mp7m779, "dll/mp7m779dll.rel", mp7m779_prolog, mp7m779_epilog, "mp7m779dll", MP7M779, MP7_CTORS) \
