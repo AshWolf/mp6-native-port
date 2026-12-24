@@ -98,15 +98,18 @@ static void Confirm(PANEL *p, int team, int human)
     if (human) omVibrate((s16)team, 20, 4, 4);
 }
 
-void mp7_pick_run(const int first[4], const int second[4], int pick[4])
+void mp7_pick_run(const int first[4], const int second[4], const int plays[4], int pick[4])
 {
     static char prompt[96];
     PANEL panel[4];
-    int i, t, shown = -1, win, left = 4, out = 0;
+    int i, t, shown = -1, win, left = 4, out = 0, num = 0, at;
 
     OSReport("[MP7] pick screen\n");
     for (i = 0; i < 4; i++) {
         PANEL *p = &panel[i];
+        pick[i] = first[i];
+        if (!plays[i]) continue;
+        num++;
         PanelCreate(p, first[i], second[i]);
         p->face = 0;
         p->from = p->to = 0.0f;
@@ -125,7 +128,8 @@ void mp7_pick_run(const int first[4], const int second[4], int pick[4])
         float grow = t < APPEAR ? sinf(1.5707963f * (float)t / APPEAR) : 1.0f;
         int time = TIME_MAX - t;
 
-        for (i = 0; i < 4; i++) {
+        for (at = 0, i = 0; i < 4; i++) {
+            if (!plays[i]) continue;
             PANEL *p = &panel[i];
             int human = !GwPlayer[i].comF, pad = GwPlayer[i].padNo;
             float size = grow;
@@ -152,9 +156,9 @@ void mp7_pick_run(const int first[4], const int second[4], int pick[4])
                 }
             }
             if (out > 0) size *= 1.0f - (float)out / 15.0f;
-            PanelPlace(p, 115.2f * (i + 1), 170.0f, size);
+            PanelPlace(p, 576.0f * ++at / (num + 1), 170.0f, size);
         }
-        for (left = 0, i = 0; i < 4; i++) left += !panel[i].done || panel[i].doneT < 30;
+        for (left = 0, i = 0; i < 4; i++) left += plays[i] && (!panel[i].done || panel[i].doneT < 30);
         if (left == 0) out++;
         /* The last ten seconds, in the prompt. */
         if (left > 0 && time <= TIME_SHOWN && time > 0 && (time + 59) / 60 != shown) {
@@ -166,6 +170,7 @@ void mp7_pick_run(const int first[4], const int second[4], int pick[4])
         HuPrcVSleep();
     }
     for (i = 0; i < 4; i++) {
+        if (!plays[i]) continue;
         pick[i] = panel[i].face ? second[i] : first[i];
         Hu3DAnimKill(panel[i].back);
         Hu3DAnimKill(panel[i].front);

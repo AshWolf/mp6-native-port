@@ -2,12 +2,13 @@
 +++ b/src/board/status.c
 @@ -3,0 +4 @@
 +#include "mp7_board.h" /* STARLIT */
-@@ -15,0 +17,4 @@
+@@ -14,0 +16,4 @@
++
 +#include "mp6_widescreen.h" /* widescreen support -- true-edge status anchoring */
 +#include <stdio.h>  /* MP6_STATUS_DIAG panel-identity trace (StatusDiagOn) */
 +#include <stdlib.h>
+@@ -193,0 +199,113 @@
 +
-@@ -194,0 +200,113 @@
 +/* ---------------------------------------------------------------------
 + * Widescreen: anchor the board status layer to the TRUE screen edges.
 + *
@@ -120,7 +121,6 @@
 +    n += (int)sizeof(len);
 +    return StatusDiagHash(scratch, n);
 +}
-+
 @@ -260 +378 @@
 -        HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +        HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);
@@ -145,6 +145,12 @@
 +        printf("\n");
 +        fflush(stdout);
 +    }
+@@ -345 +482 @@
+-        for(j=0; j<3; j++) {
++        for(j=0; j<(mp7_board_active() ? 5 : 3); j++) { /* STARLIT: teams hold 5 */
+@@ -350 +487 @@
+-                            statusCapsuleOfsTbl[status->layoutNo].x + (j * 24),
++                            statusCapsuleOfsTbl[status->layoutNo].x + (mp7_board_active() ? j * 20 - 16 : j * 24),
 @@ -377 +514 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);
@@ -274,17 +280,23 @@
 +            fflush(stdout);
 +        }
 +    }
-@@ -925,0 +1160 @@
+@@ -906 +1140 @@
+-    for(i=0; i<3; i++) {
++    for(i=0; i<5; i++) {
+@@ -911,0 +1146,2 @@
++    HuSprDispOff(status->gid, STATUS_SPRNO_CAPSULE+3); /* STARLIT: a team's 4th and 5th Orbs */
++    HuSprDispOff(status->gid, STATUS_SPRNO_CAPSULE+4);
+@@ -925,0 +1162 @@
 +    mbStatusPartnerSet(statusNo, mp7_board_shown_partner(statusNo)); /* STARLIT */
-@@ -1089 +1324 @@
+@@ -1089 +1326 @@
 -                HuSprGrpPosSet(status->gid, status->posBegin.x, status->posBegin.y);
 +                HuSprGrpPosSet(status->gid, StatusAnchorX(status->posBegin.x), status->posBegin.y);
-@@ -1094 +1329 @@
+@@ -1094 +1331 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 700.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(700.0f), 72.0f);
-@@ -1100 +1335 @@
+@@ -1100 +1337 @@
 -                HuSprGrpPosSet(status->gid, status->posEnd.x, status->posEnd.y);
 +                HuSprGrpPosSet(status->gid, StatusAnchorX(status->posEnd.x), status->posEnd.y);
-@@ -1107 +1342 @@
+@@ -1107 +1344 @@
 -            HuSprGrpPosSet(statusMasuWork.gid, 472.0f, 72.0f);
 +            HuSprGrpPosSet(statusMasuWork.gid, StatusAnchorX(472.0f), 72.0f);

@@ -1,20 +1,33 @@
 --- a/src/board/dice.c
 +++ b/src/board/dice.c
-@@ -1 +1,2 @@
+@@ -1 +1,3 @@
 -// Runs the board's dice rolls, dice effects, and floating result numbers.
 +#include <stdio.h>
 +#include "mp6_events.h" /* [MOD] test events */
-@@ -23,0 +25 @@
++#include "mp7_board.h" /* STARLIT: eight-player team dice */
+@@ -23,0 +26 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -925,0 +928,3 @@
+@@ -925,0 +929,3 @@
 +    if (work->playerNo < GW_PLAYER_MAX && !GwPlayer[work->playerNo].comF) {
 +        mp6_event_post("board.dice", work->playerNo, "wait"); /* [MOD] test scripts: a human's die is up */
 +    }
-@@ -980,0 +986,2 @@
+@@ -980,0 +987,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("dice block");
-@@ -1512,0 +1520,13 @@
-+
+@@ -981,0 +990,4 @@
++        /* STARLIT: the teammates on one pad hit their blocks with L and R (A works too). */
++        if ((ret == PAD_TRIGGER_L || ret == PAD_TRIGGER_R) && mp7_board_active()) {
++            ret = PAD_BUTTON_A;
++        }
+@@ -1185,0 +1198,3 @@
++    if (mp7_board_team_dice(type)) {
++        return (type == 1 || type == 2) ? 3 : 2; /* STARLIT: a block each, one more with an Orb */
++    }
+@@ -1191,0 +1207,3 @@
++    if (mp7_board_team_dice(type)) {
++        return type == 3 ? 3 : 5; /* STARLIT: 1-5, as MP7's team blocks */
++    }
+@@ -1513,0 +1532,13 @@
 +    /* Native OM slots are reusable: a deleted opening/roll number must not
 +     * remain in the lookup table and make a later special die wait on the
 +     * unrelated object now occupying that slot. Detach before deletion;
@@ -27,7 +40,12 @@
 +        }
 +    }
 +
-@@ -2507 +2527,8 @@
++
+@@ -1771,0 +1803,3 @@
++    }
++    if (work->max == 2 && mp7_board_active()) {
++        coin = 5; /* STARLIT: MP7's team bonus; 1-5 blocks match one roll in five */
+@@ -2507 +2541,8 @@
 -    DICE_NUM_VTX *vtxBuf;
 +    /* MP6_NATIVE_PORT: vtxBuf is assigned only inside the HSF_OBJ_MESH branch
 +     * of the object loop, so a model with no mesh returned an indeterminate

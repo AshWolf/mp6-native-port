@@ -134,6 +134,29 @@ int mp7_board_row(int no)
     return g_first >= 0 && no >= g_first && no < g_first + g_num;
 }
 
+static s8 g_orbs[4][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 }, { -1, -1 } };
+
+s8 *mp7_board_orb(int player, int slot)
+{
+    return &g_orbs[player][slot];
+}
+
+void mp7_board_orbs_clear(int player)
+{
+    g_orbs[player][0] = g_orbs[player][1] = -1;
+}
+
+int mp7_board_team_dice(int type)
+{
+    /* Not for the turn-order roll before the game starts. */
+    return type >= 0 && type <= 3 && mp7_board_active() && _CheckFlag(FLAG_BOARD_OPENING);
+}
+
+int mp7_board_drew8(void)
+{
+    return g_draw8;
+}
+
 int mp7_board_active(void)
 {
     /* The heap was sized at boot: turning the setting on takes a restart. */
@@ -297,23 +320,26 @@ static int AskWho(int i, int a, int b)
  * takes the pieces down with it. mp7_board_restore puts it back. */
 void mp7_board_played(int no)
 {
-    int i, first[4], second[4], chosen[4], art = 1;
+    int i, first[4], second[4], chosen[4], plays[4], art = 1;
 
     if (!mp7_board_wants_pick(no)) return;
     for (i = 0; i < 4; i++) {
         first[i] = GwPlayer[i].charNo;
         second[i] = mp7_board_partner(i);
+        /* A duel is between two teams; the others sit it out. */
+        plays[i] = MgDataTbl[no].type != MG_TYPE_KETTOU || GwPlayerConf[i].grpNo < 2;
         art = art && mp7_pick_has_art(first[i]) && mp7_pick_has_art(second[i]);
     }
     if (art) {
         /* The game's name stays up while they choose. */
         int name = mbWinCreateHelp(MgDataTbl[no].nameMes);
         mbWinPosSet((s16)name, 288 - 100, 40);
-        mp7_pick_run(first, second, chosen);
+        mp7_pick_run(first, second, plays, chosen);
         mbWinKill((s16)name);
     }
     for (i = 0; i < 4; i++) {
         int a = first[i], b = second[i];
+        if (!plays[i]) continue;
         /* MP7 has no portrait for Koopa Kid: a text window then. */
         int pick = art ? chosen[i] : GwPlayer[i].comF ? (mbRandMod(2) ? b : a) : AskWho(i, a, b);
         g_home[i] = a;
@@ -324,7 +350,7 @@ void mp7_board_played(int no)
 
 int mp7_board_wants_pick(int no)
 {
-    return mp7_board_active() && g_picked && !mp7_board_row(no) && MgDataTbl[no].type != MG_TYPE_KETTOU;
+    return mp7_board_active() && g_picked && !mp7_board_row(no);
 }
 
 void mp7_board_restore(void)

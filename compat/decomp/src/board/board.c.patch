@@ -22,3 +22,5 @@
 +    mp7_board_restore(); /* STARLIT: before the players load */
 @@ -611,0 +625 @@
 +    mp7_board_follow_create(); /* STARLIT: the partners */
+@@ -815,0 +830 @@
++        mp7_board_orbs_clear(playerNo); /* STARLIT */
