@@ -11,6 +11,7 @@ void StagesCreate(const MODBOARDINFO *info, const s16 *modelMdl, int modelNum);
 void StagesKill(void);
 BOOL StagesCameraUsed(void);                   /* a stage moves the camera */
 void StagesCamera(float *pitch, float *zoom);  /* added to the camera's tilt and distance */
+float StagesEye(void);                         /* how far the eye at place "eye" is open now, 0..1 */
 /* An event folds half the board over the other half (the page, mp6_world_bend.h); NULL ends it. */
 typedef struct {
     float flatten;      /* 0..1: how much of the stage's own bowl is let down */

@@ -44,6 +44,7 @@ typedef struct {
     float islands;
     float pitch;
     float zoom;
+    float eye;
     float sky[3];
 } LOOK;
 
@@ -128,6 +129,7 @@ static void LookGet(int line, int night, LOOK *out)
     out->islands = 0.0f;
     out->pitch = 0.0f;
     out->zoom = 1.0f;
+    out->eye = 0.0f;
     for (k = 0; k < 3; k++) {
         out->sky[k] = info->sky[night][k];
     }
@@ -147,6 +149,9 @@ static void LookGet(int line, int night, LOOK *out)
         }
         if (s->set & MOD_STAGE_SET_ISLANDS) {
             out->islands = s->islands;
+        }
+        if ((s->set & MOD_STAGE_SET_EYE) && night) {
+            out->eye = s->eye;
         }
         if (s->set & MOD_STAGE_SET_SKY) {
             for (k = 0; k < 3; k++) {
@@ -289,6 +294,7 @@ static void StagesExec(OMOBJ *obj)
         now.islands = Mix(from.islands, to.islands, t);
         now.pitch = Mix(from.pitch, to.pitch, t);
         now.zoom = Mix(from.zoom, to.zoom, t);
+        now.eye = Mix(from.eye, to.eye, t);
         for (k = 0; k < 3; k++) {
             now.sky[k] = Mix(from.sky[k], to.sky[k], t);
         }
@@ -390,6 +396,11 @@ void StagesCamera(float *pitch, float *zoom)
 
     *pitch += s.pitch;
     *zoom *= lookAroundF && s.zoom > 1.0f && !foldHeldF ? 1.0f + (s.zoom - 1.0f) * LOOK_AROUND_ZOOM : s.zoom;
+}
+
+float StagesEye(void)
+{
+    return now.eye;
 }
 
 void StagesFoldSet(const STAGEFOLD *fold)

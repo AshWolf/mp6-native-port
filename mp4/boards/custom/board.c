@@ -1470,6 +1470,9 @@ static void StarMasuActivate(void)
         return;
     }
     starMasuId = starList[work->starOrder[work->starIndex % work->starCount] % starListNum];
+    if (getenv("MP6_MOD_TEST_STAR") != NULL) { /* test lever: the Star's space */
+        starMasuId = (s16)atoi(getenv("MP6_MOD_TEST_STAR"));
+    }
     OSReport("[CUSTOM] star at space %d (candidate %d of %d)\n", starMasuId,
         work->starIndex % work->starCount + 1, work->starCount);
     mbMasuTypeSet(starMasuId, 7);

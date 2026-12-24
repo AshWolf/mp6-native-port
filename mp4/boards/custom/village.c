@@ -1,8 +1,9 @@
 /* Chrismouth's happenings (happenings.h names them).
  *
- *   blink  An eye opens in the chapel window, looks round, then at you. It blinks, and with it the screen.
+ *   blink  The eye in the chapel window looks round, then at you. It blinks, and with it the screen.
  *          When it opens again something is different: the players have changed places, the Star is
- *          somewhere else, or nothing you can find.
+ *          somewhere else, everyone wears a Shy Guy's mask until the end of the next turn, or nothing
+ *          you can find.
  *   pull   Something is on the line at the fishing hole. Every pull brings more coins; stop and keep them,
  *          or pull once too often and go under with the catch.
  *   extra  A Shy Guy comes up beside you. After the round's last turn he takes one of his own: he rolls,
@@ -12,7 +13,7 @@
  *
  * Places come from the settings file ("place = eye | x y z", also altar and hole).
  * Test lever: MP6_MOD_TEST_HAPPENING_ROLL=<0-99> is the roll that decides what blink, pull and guest do;
- * the Extra Player walks that many spaces and one. */
+ * the Extra Player walks that many spaces and one. MP6_MOD_TEST_MASKS=1: everyone wears a mask. */
 #include "dolphin.h"
 #include "game/board/audio.h"
 #include "game/board/camera.h"
@@ -23,6 +24,7 @@
 #include "game/board/player.h"
 #include "game/board/status.h"
 #include "game/board/window.h"
+#include "game/frand.h"
 #include "game/gamework.h"
 #include "game/hu3d.h"
 #include "game/process.h"
@@ -36,6 +38,7 @@
 
 #include "../../../src/mp4/mp4_board.h"
 #include "happenings.h"
+#include "stages.h"
 #include "village.h"
 
 #define VILLAGE_PI 3.14159265f
@@ -51,7 +54,7 @@ extern void mbWipeFadeOut(void);
 extern void mbWipeFadeIn(void);
 extern void mbWipeSpecialFadeOutCreate(int type, int time);
 extern void mbWipeSpecialFadeInCreate(int type, int time);
-extern void mbStarDispSetAll(BOOL dispF);
+extern void mbStarObjDispSetAll(BOOL dispF);
 extern int mbCapMasuNextGet(int playerNo);
 extern int mbDiceProcExec(int playerNo, int diceType, s8 *valueTbl, int *tutorialVal, BOOL padWinF, BOOL waitF,
     HuVecF *pos, int color);
@@ -160,13 +163,16 @@ static void ShyRise(const MBMODELID *id, const HuVecF *at, int num, BOOL upF)
     }
 }
 
-/* ---- Drawing: the eye in the window, and the eyelids over the screen ---- */
+/* ---- Drawing: the eye in the window, the eyelids over the screen, the masks ---- */
 
 #define EYE_STEPS 24
-#define EYE_W 105.0f
-#define EYE_H 66.0f
+#define EYE_W 88.0f
+#define EYE_H 60.0f
+#define EYE_GLASS 95.0f /* the window's radius */
 
 static s16 eyeMdl = -1, lidMdl = -1;
+static HuVecF eyePos;
+static BOOL eyeHeldF;       /* the Blink has it; otherwise it watches whose turn it is */
 static float eyeOpen;       /* 0 shut .. 1 */
 static float eyeX, eyeY;    /* where it looks, -1..1 */
 static float lidOpen = 1.0f;
@@ -213,21 +219,49 @@ static void EyeOval(float w, float lid, float cx, float cy, float rx, float ry, 
 
 static void EyeDraw(HU3D_MODEL *modelP, Mtx *mtx)
 {
-    float x = eyeX * 38.0f, y = eyeY * 20.0f, lid = EYE_H * eyeOpen;
+    static const u8 iris[5][3] = { { 70, 14, 112 }, { 122, 34, 176 }, { 168, 60, 214 }, { 214, 110, 236 }, { 250, 176, 240 } };
+    float x = eyeX * 40.0f, y = eyeY * 22.0f, lid = EYE_H * eyeOpen, show = eyeOpen * 8.0f;
+    int i;
 
-    if (shadowModelDrawF || eyeOpen <= 0.0f) {
+    if (shadowModelDrawF || eyeOpen <= 0.01f) {
         return;
     }
+    show = show > 1.0f ? 1.0f : show;
     GXLoadPosMtxImm(*mtx, GX_PNMTX0);
     GXSetCurrentMtx(GX_PNMTX0);
     DrawSetup();
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
-    EyeOval(EYE_W + 14.0f, EYE_H * eyeOpen + 13.0f, 0.0f, 0.0f, EYE_W + 13.0f, 1000.0f, 22, 14, 30);
-    if (lid > 0.5f) {
-        EyeOval(EYE_W, lid, 0.0f, 0.0f, EYE_W, 1000.0f, 226, 232, 198);
-        EyeOval(EYE_W, lid, x, y, 46.0f, 46.0f, 96, 24, 150);
-        EyeOval(EYE_W, lid, x, y, 36.0f, 36.0f, 168, 60, 214);
-        EyeOval(EYE_W, lid, x, y, 13.0f, 34.0f, 6, 0, 10);
+    /* The lids fill the window; a paler rim, then the wet dark line round the eye. */
+    EyeOval(EYE_GLASS, 1000.0f, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, (u8)(44 * show), (u8)(20 * show), (u8)(74 * show));
+    EyeOval(EYE_W + 5.0f, lid + 20.0f, 0.0f, 0.0f, EYE_W + 5.0f, 1000.0f, (u8)(78 * show), (u8)(38 * show), (u8)(112 * show));
+    EyeOval(EYE_W + 3.0f, lid + 8.0f, 0.0f, 0.0f, EYE_W + 3.0f, 1000.0f, 12, 5, 20);
+    EyeOval(EYE_W, lid, 0.0f, 0.0f, EYE_W, 1000.0f, 176, 172, 150);
+    EyeOval(EYE_W, lid, 0.0f, -7.0f, EYE_W * 0.93f, EYE_H * 0.9f, 232, 236, 204);
+    EyeOval(EYE_W, lid, x, y, 47.0f, 47.0f, 30, 4, 48);
+    for (i = 0; i < 5; i++) {
+        EyeOval(EYE_W, lid, x, y - (float)i * 1.2f, 43.0f - 6.0f * (float)i, 43.0f - 6.0f * (float)i, iris[i][0], iris[i][1], iris[i][2]);
+    }
+    EyeOval(EYE_W, lid, x, y, 8.0f + 6.0f * eyeOpen, 36.0f, 6, 0, 10);
+    EyeOval(EYE_W, lid, x * 0.8f - 16.0f, y * 0.8f + 18.0f, 8.0f, 8.0f, 255, 255, 255);
+    /* Its depth, once: it is sorted by distance among the town's pieces, and the glass comes later. */
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    GXSetColorUpdate(GX_FALSE);
+    EyeOval(EYE_GLASS, 1000.0f, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, 0, 0, 0);
+    GXSetColorUpdate(GX_TRUE);
+    /* Its light on the stones round it. */
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+    GXSetBlendMode(GX_BM_BLEND, GX_BL_ONE, GX_BL_ONE, GX_LO_NOOP);
+    for (i = 0; i < EYE_STEPS; i++) {
+        float a = 2.0f * VILLAGE_PI * (float)i / EYE_STEPS, b = 2.0f * VILLAGE_PI * (float)(i + 1) / EYE_STEPS;
+
+        GXBegin(GX_TRIANGLES, GX_VTXFMT0, 3);
+        GXPosition3f32(0.0f, 0.0f, 24.0f);
+        GXColor4u8((u8)(92 * eyeOpen), (u8)(26 * eyeOpen), (u8)(120 * eyeOpen), 255);
+        GXPosition3f32(300.0f * cosf(a), 300.0f * sinf(a), 24.0f);
+        GXColor4u8(0, 0, 0, 255);
+        GXPosition3f32(300.0f * cosf(b), 300.0f * sinf(b), 24.0f);
+        GXColor4u8(0, 0, 0, 255);
+        GXEnd();
     }
 }
 
@@ -258,6 +292,243 @@ static void LidDraw(HU3D_MODEL *modelP, Mtx *mtx)
             GXColor4u8(0, 0, 0, 255);
         }
         GXEnd();
+    }
+}
+
+/* The chapel's eye by night: it follows whoever's turn it is, in jumps as eyes do, and blinks. */
+static void EyeExec(OMOBJ *obj)
+{
+    static float wantX, wantY;
+    static int blink;
+    float open = StagesEye(), x, y, dist;
+    HuVecF pos;
+
+    (void)obj;
+    if (eyeHeldF) {
+        return;
+    }
+    if (open <= 0.0f) {
+        eyeOpen = 0.0f;
+        return;
+    }
+    mbPlayerPosGet(GwSystem.turnPlayerNo, &pos);
+    dist = sqrtf((pos.x - eyePos.x) * (pos.x - eyePos.x) + (pos.y - eyePos.y) * (pos.y - eyePos.y) +
+        (pos.z - eyePos.z) * (pos.z - eyePos.z)) + 1.0f;
+    x = (pos.x - eyePos.x) / dist;
+    y = (pos.y - eyePos.y) / dist;
+    if (fabsf(x - wantX) > 0.1f || fabsf(y - wantY) > 0.1f) {
+        wantX = x;
+        wantY = y;
+    }
+    eyeX += (wantX - eyeX) * 0.22f;
+    eyeY += (wantY - eyeY) * 0.22f;
+    if (--blink < -14) {
+        blink = 200 + (int)(frandf() * 320.0f);
+    }
+    eyeOpen = blink < 0 ? open * fabsf(1.0f + (float)blink / 7.0f) : open;
+}
+
+/* ---- Masks: for a while everyone wears a Shy Guy's face ---- */
+
+#define MASK_STEPS 14
+#define MASK_RINGS 4
+
+extern char *CharHeadObjNameTbl[];
+
+static s16 maskMdl = -1;
+static int maskTurn; /* worn up to the end of this turn, 0 = not */
+static Mtx maskMtx[GW_PLAYER_MAX];
+static BOOL maskOnF[GW_PLAYER_MAX];
+static struct {
+    int charNo;    /* one more than the character it was measured on, 0 = not measured */
+    int idle;      /* ticks it has stood still */
+    BOOL bodyF;    /* on the body: a costume with nothing at the head joint */
+    HuVecF at;     /* the mask's middle, standing still at the origin */
+    float size;
+    Mtx fromHead;  /* undoes the head joint's place at that moment */
+} maskFace[GW_PLAYER_MAX];
+
+/* From the head's joint to the face, by character: forward, up, and the mask's half width. */
+static const float maskFit[15][3] = {
+    { 30, 22, 27 },  /* Mario */
+    { 30, 24, 27 },  /* Luigi */
+    { 30, 4, 27 },   /* Peach */
+    { 30, 22, 27 },  /* Yoshi */
+    { 30, 22, 27 },  /* Wario */
+    { 30, -10, 27 }, /* Daisy */
+    { 30, -9, 27 },  /* Waluigi */
+    { 30, 22, 27 },  /* Toad */
+    { 34, 10, 38 },  /* Boo */
+    { 32, 24, 29 },  /* Koopa Kid */
+    { 30, 24, 27 },  /* Toadette */
+    { 32, 24, 29 }, { 32, 24, 29 }, { 32, 24, 29 }, { 30, 22, 27 },
+};
+
+/* A round patch of the mask's bowl; everything in half widths. */
+static void MaskPatch(float cx, float cy, float rx, float ry, float lift, int r, int g, int b)
+{
+    static const float dim[2] = { 1.0f, 0.62f };
+    int ring, i, k;
+
+    for (ring = 0; ring < MASK_RINGS; ring++) {
+        GXBegin(GX_TRIANGLESTRIP, GX_VTXFMT0, (MASK_STEPS + 1) * 2);
+        for (i = 0; i <= MASK_STEPS; i++) {
+            float a = 2.0f * VILLAGE_PI * (float)i / MASK_STEPS;
+
+            for (k = 0; k < 2; k++) {
+                float q = (float)(ring + k) / MASK_RINGS;
+                float x = cx + rx * q * cosf(a), y = cy + ry * q * sinf(a);
+                float deep = 1.0f - x * x - (y / 1.14f) * (y / 1.14f), z = 0.62f * sqrtf(deep > 0.0f ? deep : 0.0f);
+                float light = 0.92f + 0.14f * y - 0.10f * x - 0.16f * (1.0f - z / 0.62f);
+
+                light = (light > 1.0f ? 1.0f : light) * (GwSystem.curTime != FALSE ? dim[1] + 0.1f : dim[0]);
+                GXPosition3f32(x, y, z + lift);
+                GXColor4u8((u8)(r * light), (u8)(g * light), (u8)((float)b * (GwSystem.curTime != FALSE ? light * 1.2f : light)), 255);
+            }
+        }
+        GXEnd();
+    }
+}
+
+static void MaskDraw(HU3D_MODEL *modelP, Mtx *mtx)
+{
+    Mtx place;
+    int p;
+
+    if (shadowModelDrawF) {
+        return;
+    }
+    DrawSetup();
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        if (!maskOnF[p]) {
+            continue;
+        }
+        MTXConcat(*mtx, maskMtx[p], place);
+        GXLoadPosMtxImm(place, GX_PNMTX0);
+        GXSetCurrentMtx(GX_PNMTX0);
+        MaskPatch(0.0f, 0.0f, 1.0f, 1.14f, 0.0f, 250, 246, 236);
+        MaskPatch(-0.36f, 0.22f, 0.21f, 0.35f, 0.02f, 12, 8, 14);
+        MaskPatch(0.36f, 0.22f, 0.21f, 0.35f, 0.02f, 12, 8, 14);
+        MaskPatch(0.0f, -0.52f, 0.13f, 0.15f, 0.02f, 12, 8, 14);
+    }
+}
+
+static void PlayerMtx(int p, Mtx out)
+{
+    HuVecF pos, scale;
+    float a = mbPlayerRotYGet(p) * VILLAGE_PI / 180.0f;
+
+    mbPlayerPosGet(p, &pos);
+    mbPlayerScaleGet(p, &scale);
+    MTXIdentity(out);
+    out[0][0] = scale.x * cosf(a);
+    out[0][2] = scale.z * sinf(a);
+    out[1][1] = scale.y;
+    out[2][0] = -scale.x * sinf(a);
+    out[2][2] = scale.z * cosf(a);
+    out[0][3] = pos.x;
+    out[1][3] = pos.y;
+    out[2][3] = pos.z;
+}
+
+/* Finds the face of a player who stands still, head up and looking straight ahead. */
+static void MaskMeasure(int p)
+{
+    static Mtx stand, head, m;
+    HU3D_MODELID id = mbPlayerModelIDGet(p);
+    HSF_DATA *hsf = Hu3DData[id].hsf;
+    const float *fit = maskFit[GwPlayer[p].charNo];
+    HuVecF lo, hi, v;
+    int i, k;
+
+    PlayerMtx(p, m);
+    if (!MTXInverse(m, stand)) {
+        return;
+    }
+    Hu3DModelObjMtxGet(id, CharHeadObjNameTbl[GwPlayer[p].charNo], m);
+    MTXConcat(stand, m, head);
+    maskFace[p].at.x = head[0][3];
+    maskFace[p].at.y = head[1][3] + fit[1];
+    maskFace[p].at.z = head[2][3] + fit[0];
+    maskFace[p].size = fit[2];
+    maskFace[p].bodyF = !MTXInverse(head, maskFace[p].fromHead);
+
+    lo.x = lo.y = lo.z = 1.0e6f;
+    hi.x = hi.y = hi.z = -1.0e6f;
+    for (i = 0; i < hsf->objectNum; i++) {
+        HSF_OBJECT *o = &hsf->object[i];
+
+        if (o->type != HSF_OBJ_MESH || o->mesh.vertex == NULL) {
+            continue;
+        }
+        Hu3DModelObjMtxGet(id, o->name, m);
+        MTXConcat(stand, m, m);
+        for (k = 0; k < o->mesh.vertex->count; k++) {
+            MTXMultVec(m, &((HuVecF *)o->mesh.vertex->data)[k], &v);
+            lo.x = v.x < lo.x ? v.x : lo.x;
+            lo.y = v.y < lo.y ? v.y : lo.y;
+            hi.x = v.x > hi.x ? v.x : hi.x;
+            hi.y = v.y > hi.y ? v.y : hi.y;
+            hi.z = v.z > hi.z ? v.z : hi.z;
+        }
+    }
+    if (hi.y > lo.y && maskFace[p].at.y > hi.y - 5.0f) {
+        maskFace[p].bodyF = TRUE;
+    }
+    if (maskFace[p].bodyF) {
+        float w = hi.x - lo.x;
+
+        maskFace[p].size = 0.36f * w;
+        maskFace[p].at.x = (hi.x + lo.x) * 0.5f;
+        maskFace[p].at.y = lo.y + 0.7f * (hi.y - lo.y);
+        maskFace[p].at.z = hi.z - 0.14f * w;
+    }
+    maskFace[p].charNo = GwPlayer[p].charNo + 1;
+    OSReport("[HAPPENING] mask of player %d (character %d): %s, at %.0f %.0f %.0f, half width %.0f; model %.0f..%.0f high\n", p,
+        GwPlayer[p].charNo, maskFace[p].bodyF ? "body" : "head", maskFace[p].at.x, maskFace[p].at.y, maskFace[p].at.z,
+        maskFace[p].size, lo.y, hi.y);
+}
+
+static void MaskExec(OMOBJ *obj)
+{
+    static Mtx put, now;
+    int p;
+
+    (void)obj;
+    if (maskTurn != 0 && GwSystem.turnNo > maskTurn) {
+        maskTurn = 0;
+    }
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        int c = GwPlayer[p].charNo;
+
+        maskOnF[p] = FALSE;
+        if (c < 0 || c >= 15 || !mbPlayerDispGet(p)) {
+            continue;
+        }
+        if (maskFace[p].charNo != c + 1) {
+            maskFace[p].idle = mbPlayerMotionGet(p) == 1 ? maskFace[p].idle + 1 : 0;
+            if (maskFace[p].idle < 20) {
+                continue;
+            }
+            MaskMeasure(p);
+        }
+        maskOnF[p] = maskFace[p].charNo == c + 1 && (maskTurn != 0 || getenv("MP6_MOD_TEST_MASKS") != NULL);
+        if (!maskOnF[p]) {
+            continue;
+        }
+        MTXIdentity(put);
+        put[0][0] = put[1][1] = put[2][2] = maskFace[p].size;
+        put[0][3] = maskFace[p].at.x;
+        put[1][3] = maskFace[p].at.y;
+        put[2][3] = maskFace[p].at.z;
+        if (maskFace[p].bodyF) {
+            PlayerMtx(p, now);
+        } else {
+            MTXConcat(maskFace[p].fromHead, put, put);
+            Hu3DModelObjMtxGet(mbPlayerModelIDGet(p), CharHeadObjNameTbl[c], now);
+        }
+        MTXConcat(now, put, maskMtx[p]);
     }
 }
 
@@ -316,11 +587,12 @@ static BOOL PlacesSwap(void)
 
 void BlinkRun(int playerNo, s16 masuId)
 {
-    static HuVecF at, rot;
+    static HuVecF rot;
     int roll = Roll(), was = GwPlayer[playerNo].masuId;
     const char *what = "nothing";
+    BOOL masksF;
 
-    if (!HappeningPlace("eye", &at)) {
+    if (eyeMdl < 0) {
         OSReport("[HAPPENING] blink: no \"eye\" place\n");
         return;
     }
@@ -328,12 +600,9 @@ void BlinkRun(int playerNo, s16 masuId)
     mbPlayerMotIdleSet(playerNo);
     mbStatusDispBackup();
     mbStatusDispSetAll(FALSE);
-    eyeOpen = eyeX = eyeY = 0.0f;
+    eyeHeldF = TRUE;
     lidOpen = 1.0f;
-    eyeMdl = Hu3DHookFuncCreate(EyeDraw);
-    Hu3DModelCameraSet(eyeMdl, HU3D_CAM1);
-    Hu3DModelLayerSet(eyeMdl, 4);
-    Hu3DModelPosSet(eyeMdl, at.x, at.y, at.z);
+    mbStarObjDispSetAll(FALSE); /* it may stand at the chapel door, before the eye */
     lidMdl = Hu3DHookFuncCreate(LidDraw);
     Hu3DModelCameraSet(lidMdl, HU3D_CAM1);
     Hu3DModelLayerSet(lidMdl, 7);
@@ -341,7 +610,7 @@ void BlinkRun(int playerNo, s16 masuId)
     PlayerFace(playerNo, 180.0f);
     rot.x = -12.0f;
     rot.y = rot.z = 0.0f;
-    mbCameraMovePos(&at, &rot, NULL, 1100.0f, -1.0f, (s16)mp6_quick_play_scale_ticks(50));
+    mbCameraMovePos(&eyePos, &rot, NULL, 1100.0f, -1.0f, (s16)mp6_quick_play_scale_ticks(50));
     mbCameraMoveWait();
     mbAudFXPlay(SE_RUMBLE);
     EyeMove(1.0f, 0.0f, 0.0f, 40);
@@ -354,23 +623,32 @@ void BlinkRun(int playerNo, s16 masuId)
     LidMove(1.0f, 0.0f, 9);
 
     mbCameraPlayerViewSetFast(playerNo, MB_CAMERA_VIEW_WALK);
-    if (roll < 60 && PlacesSwap()) {
+    if (roll < 50 && PlacesSwap()) {
         what = "places";
-    } else if (roll >= 60 && roll < 85 && BoardStarMove() > 0) {
+    } else if (roll >= 50 && roll < 75 && BoardStarMove() > 0) {
         what = "star";
+    } else if (roll >= 75 && roll < 85) {
+        what = "masks";
+        maskTurn = GwSystem.turnNo + 1;
     }
-    mbCameraPlayerViewSetFast(playerNo, MB_CAMERA_VIEW_WALK);
+    mbStarObjDispSetAll(TRUE);
+    masksF = maskTurn == GwSystem.turnNo + 1; /* closer, to see them */
+    mbCameraPlayerViewSetFast(playerNo, masksF ? MB_CAMERA_VIEW_ZOOMIN : MB_CAMERA_VIEW_WALK);
     mbPlayerRotYSet(playerNo, 0.0f);
     OSReport("[HAPPENING] blink: %s (roll %d), player %d on space %d -> %d\n", what, roll, playerNo, was,
         GwPlayer[playerNo].masuId);
     mp6_event_post("board.blink", playerNo, what);
-    Hu3DModelKill(eyeMdl);
-    eyeMdl = -1;
+    eyeHeldF = FALSE;
     Wait(50);
     LidMove(0.0f, 1.0f, 14);
     Hu3DModelKill(lidMdl);
     lidMdl = -1;
     Wait(50);
+    if (masksF) {
+        Wait(40);
+        mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_WALK);
+        mbCameraMoveWait();
+    }
     mbStatusDispRestore();
     mp6_event_post("board.blink", playerNo, "done");
 }
@@ -513,8 +791,24 @@ static void ExtraStand(void)
 
 void VillageCreate(void)
 {
-    eyeMdl = lidMdl = -1;
+    eyeMdl = lidMdl = maskMdl = -1;
+    eyeHeldF = FALSE;
+    eyeOpen = 0.0f;
     extraMdl = -1;
+    if (mbSaveNewF) {
+        maskTurn = 0;
+        memset(maskFace, 0, sizeof(maskFace)); /* costumes may have changed */
+    }
+    if (HappeningPlace("eye", &eyePos)) {
+        eyeMdl = Hu3DHookFuncCreate(EyeDraw);
+        Hu3DModelCameraSet(eyeMdl, HU3D_CAM1);
+        Hu3DModelPosSet(eyeMdl, eyePos.x, eyePos.y, eyePos.z);
+        omAddObjEx(mbObjMan, 0x100, 0, 0, -1, EyeExec);
+        maskMdl = Hu3DHookFuncCreate(MaskDraw);
+        Hu3DModelCameraSet(maskMdl, HU3D_CAM1);
+        Hu3DModelLayerSet(maskMdl, 4);
+        omAddObjEx(mbObjMan, 0x100, 0, 0, -1, MaskExec);
+    }
     if (extraMasu != 0 && !mbSaveNewF && extraTurnNo == GwSystem.turnNo) {
         ExtraStand(); /* the board was away for a duel */
     } else {
@@ -850,7 +1144,7 @@ void GuestRun(int playerNo, s16 masuId)
     mbWipeFadeOut();
 
     /* Up to the altar, and there they wait. The Star would hide them. */
-    mbStarDispSetAll(FALSE);
+    mbStarObjDispSetAll(FALSE);
     start = altar;
     start.z += 420.0f;
     mbMasuPosGet(space, &to);
@@ -902,7 +1196,7 @@ void GuestRun(int playerNo, s16 masuId)
     for (k = 0; k < CHOIR; k++) {
         mbObjKill(choirMdl[k]);
     }
-    mbStarDispSetAll(TRUE);
+    mbStarObjDispSetAll(TRUE);
     PlayerPlace(guest, space);
     mbPlayerMotIdleSet(guest);
     mbPlayerColSnapPlayerSet(guest, TRUE);
