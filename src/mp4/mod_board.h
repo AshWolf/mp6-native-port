@@ -30,6 +30,7 @@ enum { MOD_STAGE_SPREAD, MOD_STAGE_DAY, MOD_STAGE_NIGHT, MOD_STAGE_LAST_NIGHT, M
 #define MOD_STAGE_SET_ISLANDS 4
 #define MOD_STAGE_SET_SKY 8
 #define MOD_STAGE_SET_EYE 16
+#define MOD_STAGE_SET_BEAM 32
 
 typedef struct {
     char name[24];
@@ -39,6 +40,7 @@ typedef struct {
     float pitch, zoom;                 /* camera: degrees added, distance multiplier */
     float islands;                     /* islands: 0 whole .. 1 adrift */
     float eye;                         /* how far the eye at place "eye" opens on this stage's nights, 0..1 */
+    float beam;                        /* the lamp at place "beam" is lit on this stage's nights; 0..1: how much it dwells on the player */
     unsigned char sky[3];
     unsigned long long show, hide;     /* models (bit n = model n) */
 } MODBOARDSTAGE;

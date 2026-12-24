@@ -295,6 +295,9 @@ static void StageRead(MODBOARDINFO *info, char *value)
         } else if (strcmp(key, "eye") == 0) {
             s->eye = (float)atof(arg);
             s->set |= MOD_STAGE_SET_EYE;
+        } else if (strcmp(key, "beam") == 0) {
+            s->beam = (float)atof(arg);
+            s->set |= MOD_STAGE_SET_BEAM;
         } else if (strcmp(key, "show") == 0) {
             s->show = ModelMaskRead(arg);
         } else if (strcmp(key, "hide") == 0) {
