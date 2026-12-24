@@ -32,4 +32,12 @@ uint32_t mp6_dvd_overlay_generation(void);
 int mp6_dvd_overlay_search_count(void);
 const char *mp6_dvd_overlay_search_path(int i);
 
+/* Guests: someone else plays as a character for a while (a custom board's event, costume_voice.c's
+ * mp6_costume_guest_set). `folder` is laid out like a skin folder but may hold every character's files;
+ * only charNo's are taken from it, over everything else. NULL: gone again.
+ * guest_get: the folder set for charNo, or NULL. */
+#define MP6_OVERLAY_GUESTS 11
+void mp6_dvd_overlay_guest_set(int charNo, const char *folder);
+const char *mp6_dvd_overlay_guest_get(int charNo);
+
 #endif /* MP6_DVD_OVERLAY_H */

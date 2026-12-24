@@ -360,7 +360,42 @@ void mp6_dvd_overlay_init(char *const *entryPaths, uint32_t entryCount)
     fflush(stdout);
 }
 
-/* The live skin list's file for entry, or NULL. */
+/* The guests' folders: fixed buffers, so a read on another thread never sees one freed. */
+static char g_guest[MP6_OVERLAY_GUESTS][OVERLAY_PATH_CAP];
+
+void mp6_dvd_overlay_guest_set(int charNo, const char *folder)
+{
+    if (charNo < 0 || charNo >= MP6_OVERLAY_GUESTS) return;
+    if (folder == NULL) folder = "";
+    if (strcmp(g_guest[charNo], folder) == 0) return;
+    if (mp6_path_copy_checked(g_guest[charNo], OVERLAY_PATH_CAP, folder) != 0) g_guest[charNo][0] = '\0';
+    g_dynGen++;
+    printf("[SKINS] guest for character %d: %s\n", charNo, folder[0] != '\0' ? folder : "none");
+    fflush(stdout);
+}
+
+const char *mp6_dvd_overlay_guest_get(int charNo)
+{
+    if (charNo < 0 || charNo >= MP6_OVERLAY_GUESTS || g_guest[charNo][0] == '\0') return NULL;
+    return g_guest[charNo];
+}
+
+/* The folder of the guest whose character a disc file belongs to, or NULL. */
+static const char *guest_for_file(const char *path)
+{
+    static const char *const prefix[MP6_OVERLAY_GUESTS] = { /* by CHARNO_* */
+        "mariomdl", "luigimdl", "peachmdl", "yoshimdl", "wariomdl", "daisymdl",
+        "waluigimdl", "kinopiomdl", "teresamdl", "minikoopa", "kinopikomdl",
+    };
+    const char *name = overlay_basename(path);
+    int c;
+    for (c = 0; c < MP6_OVERLAY_GUESTS; c++) {
+        if (g_guest[c][0] != '\0' && strncmp(name, prefix[c], strlen(prefix[c])) == 0) return g_guest[c];
+    }
+    return NULL;
+}
+
+/* The live skin list's file for entry, or NULL. A guest's comes first. */
 static const DynFile *dyn_get(uint32_t entry)
 {
     DynFile *d;
@@ -371,10 +406,11 @@ static const DynFile *dyn_get(uint32_t entry)
         free(d->hostPath);
         d->hostPath = NULL;
         d->gen = g_dynGen;
-        for (r = 0; r < g_dynRoots; r++) {
+        for (r = -1; r < g_dynRoots; r++) {
+            const char *root = r < 0 ? guest_for_file(g_entryPaths[entry]) : g_dynRoot[r];
             char hostPath[OVERLAY_PATH_CAP];
             int64_t size;
-            if (mp6_path_join_checked(hostPath, sizeof(hostPath), g_dynRoot[r], g_entryPaths[entry]) != 0) continue;
+            if (root == NULL || mp6_path_join_checked(hostPath, sizeof(hostPath), root, g_entryPaths[entry]) != 0) continue;
             size = overlay_probe(hostPath);
             if (size < 0 || size > 0x7FFFFFFF) continue;
             d->hostPath = (char *)malloc(strlen(hostPath) + 1);

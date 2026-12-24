@@ -397,6 +397,12 @@ int mod_file_read(const char *relPath, void *dst, int cap)
     return got < 0 ? -1 : (int)got;
 }
 
+int mod_file_path(const char *relPath, char *out, int cap)
+{
+    if (relPath == NULL || !mod_resolve_root()) return 0;
+    return mp6_path_join_checked(out, (size_t)cap, g_modFilesRoot, relPath) == 0;
+}
+
 int mod_file_exists(const char *relPath)
 {
     return mod_file_read(relPath, NULL, 0) > 0;
@@ -470,22 +476,47 @@ static int32_t mp4_file_index(int32_t entry)
     return (int32_t)i;
 }
 
+/* The guests' folders by MP4 character (see mp4_data.h). */
+static const char *g_mp4Guest[8];
+static uint32_t g_mp4GuestGen;
+
+void mp4_dvd_guest_set(int charNo, const char *folder)
+{
+    if (charNo < 0 || charNo >= 8 || g_mp4Guest[charNo] == folder) return;
+    g_mp4Guest[charNo] = folder;
+    g_mp4GuestGen++;
+}
+
+static const char *mp4_guest_for_file(const char *path)
+{
+    static const char *const prefix[8] = { "mariomdl", "luigimdl", "peachmdl", "yoshimdl",
+                                           "wariomdl", "donkeymdl", "daisymdl", "waluigimdl" };
+    const char *name = strrchr(path, '/');
+    int c;
+    name = name != NULL ? name + 1 : path;
+    for (c = 0; c < 8; c++) {
+        if (g_mp4Guest[c] != NULL && g_mp4Guest[c][0] != '\0' && strncmp(name, prefix[c], strlen(prefix[c])) == 0) return g_mp4Guest[c];
+    }
+    return NULL;
+}
+
 /* The mod file replacing MP4 file entry i, or NULL. */
 static const Mp4Replacement *mp4_replacement(uint32_t i)
 {
     Mp4Replacement *r = &g_mp4Repl[i];
-    uint32_t gen = mp6_dvd_overlay_generation();
+    uint32_t gen = mp6_dvd_overlay_generation() + g_mp4GuestGen; /* both only grow */
     int k;
     if (r->gen == gen) return r->hostPath != NULL ? r : NULL;
     free(r->hostPath);
     r->hostPath = NULL;
     r->gen = gen;
-    for (k = 0; k < mp6_dvd_overlay_search_count(); k++) {
+    for (k = -1; k < mp6_dvd_overlay_search_count(); k++) {
+        const char *root = k < 0 ? mp4_guest_for_file(g_mp4Paths[i]) : mp6_dvd_overlay_search_path(k);
         char sub[MP4_PATH_CAP];
         char host[MP4_PATH_CAP];
         Mp6HostFile *file;
         int64_t size;
-        if (mp6_path_join_checked(sub, sizeof(sub), mp6_dvd_overlay_search_path(k), "mp4") != 0 ||
+        if (root == NULL || mp6_path_join_checked(sub, sizeof(sub), root, "mp4") != 0 ||
             mp6_path_join_checked(host, sizeof(host), sub, g_mp4Paths[i]) != 0) {
             continue;
         }

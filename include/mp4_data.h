@@ -80,9 +80,11 @@
 
 /* Reads up to cap bytes of a mod-folder file ("data/w30.ini", relative to files/) into dst and
  * returns the count, or -1 when it is missing. With dst NULL, returns the file's size instead.
- * mod_file_exists: 1 when the file exists and is not empty. (src/mp4/mp4_dvd.c) */
+ * mod_file_exists: 1 when the file exists and is not empty.
+ * mod_file_path: 1 and its full path on this computer in out. (src/mp4/mp4_dvd.c) */
 int mod_file_read(const char *relPath, void *dst, int cap);
 int mod_file_exists(const char *relPath);
+int mod_file_path(const char *relPath, char *out, int cap);
 
 #ifdef __cplusplus
 extern "C" {
@@ -90,6 +92,10 @@ extern "C" {
 
 /* 1 when the MP4 disc's FST loads (attempts the lazy load on first call). */
 int mp4_dvd_available(void);
+
+/* Whose guest (mp6_dvd_overlay_guest_get) plays as MP4 character charNo, 0..7; NULL: nobody. The
+ * string is kept, not copied. */
+void mp4_dvd_guest_set(int charNo, const char *folder);
 
 /* MP6_TEST_MP4_PROBE="dir:file,dir:file[,@tick]" test hook
  * (src/mp4/mp4_probe.c), called once per tick from mp6_tick_advance(); a

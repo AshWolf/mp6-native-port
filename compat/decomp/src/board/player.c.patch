@@ -61,7 +61,38 @@
 +    return modelId;
 +}
 +
-@@ -707,0 +741,9 @@
+@@ -460,0 +494,6 @@
++
++/* [MP6] For custom boards. Again: asked as a turn ends, TRUE gives the player another one at once.
++ * Banner: TRUE when it showed one of its own in place of "Go, ...!". */
++BOOL (*mp6_turn_again_hook)(int playerNo);
++BOOL (*mp6_turn_banner_hook)(int playerNo);
++static BOOL turnAgainF;
+@@ -486,0 +526,3 @@
++        while (turnAgainF) { /* [MP6] mp6_turn_again_hook */
++            PlayerTurn(playerNo);
++        }
+@@ -505,0 +548 @@
++    BOOL againF = turnAgainF; /* [MP6] */
+@@ -513,0 +557 @@
++    turnAgainF = FALSE;
+@@ -533 +577 @@
+-        if (partyAtStartF && playerNo == 0) {
++        if (partyAtStartF && playerNo == 0 && !againF) {
+@@ -541 +585 @@
+-            if (playerNo == 0) {
++            if (playerNo == 0 && !againF) {
+@@ -561 +605,3 @@
+-            mbTelopPlayerCreate(playerNo);
++            if (mp6_turn_banner_hook == NULL || !mp6_turn_banner_hook(playerNo)) { /* [MP6] */
++                mbTelopPlayerCreate(playerNo);
++            }
+@@ -633,0 +680 @@
++    turnAgainF = mp6_turn_again_hook != NULL && mp6_turn_again_hook(playerNo); /* [MP6] */
+@@ -636 +683 @@
+-        if (playerNo != GW_PLAYER_MAX - 1) {
++        if (playerNo != GW_PLAYER_MAX - 1 || turnAgainF) {
+@@ -707,0 +755,9 @@
 +    { /* MP6_TEST_CAPSULE_SWEEP (src/os/test_capsule_sweep.c): hold the swept capsule. */
 +        const int mp6SweepCapsule = mp6_test_capsule_sweep_pick(playerNo, GwSystem.turnNo);
 +        if (mp6SweepCapsule >= 0 && GwPlayer[playerNo].comF && GwPlayer[playerNo].capsuleUse == -1) {
@@ -71,24 +102,24 @@
 +            mbPlayerCapsuleAdd(playerNo, mp6SweepCapsule);
 +        }
 +    }
-@@ -1114,0 +1157,6 @@
+@@ -1114,0 +1171,6 @@
 +    /* [MP6] Quick Party: walking, jumping and climbing between spaces take
 +     * 1/scale as many frames, and the run animation keeps pace with them. */
 +    if (mp6_quick_play_scale_ticks(maxTime) != maxTime && maxTime > 0) {
 +        motSpeed *= (float)maxTime / (float)mp6_quick_play_scale_ticks(maxTime);
 +        maxTime = (s16)mp6_quick_play_scale_ticks(maxTime);
 +    }
-@@ -1262,0 +1311,2 @@
+@@ -1262,0 +1325,2 @@
 +    /* [MP6] Quick Party: board turns-on-the-spot run at the board time scale. */
 +    maxTime = (s16)mp6_quick_play_scale_ticks(maxTime);
-@@ -4023 +4073 @@
+@@ -4023 +4087 @@
 -    return (GWTeamFGet() == FALSE) ? 3 : 5;
 +    return (GWTeamFGet() == FALSE && !mp7_board_active()) ? 3 : 5;
-@@ -4030,0 +4081,3 @@
+@@ -4030,0 +4095,3 @@
 +        if (index >= 3 && mp7_board_active()) {
 +            return mp7_board_orb(playerNo, index - 3); /* STARLIT */
 +        }
-@@ -4135,0 +4189,5 @@
+@@ -4135,0 +4203,5 @@
 +
 +    if (mp7_board_active() && !GWTeamFGet() && capsuleCount == 3) { /* STARLIT */
 +        capsuleCount += *mp7_board_orb(playerNo, 0) != -1;

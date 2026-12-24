@@ -1922,6 +1922,7 @@ static void CustomCreate(void)
 
 static void CustomKill(void)
 {
+    ExtraKill();
     mp6_vtx_light_clear();
     if (scriptF) {
         SpaceScriptKill();
@@ -1974,6 +1975,7 @@ static void ObjectSetup(void)
 {
     GWPartySet(TRUE);
     BoardSelect();
+    ExtraSetup();
     mbObjectSetup(boardInfo->base, CustomCreate, CustomKill);
 }
 

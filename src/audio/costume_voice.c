@@ -15,6 +15,7 @@
 #include <msm_se.h>
 
 #include "datadir_enum.h"
+#include "../dvd/dvd_overlay.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -170,27 +171,34 @@ void mp6_costume_voice_mix(int16_t *out, uint32_t frames, int masterVol)
 
 /* The name, in the message files' own coding: character names are messages 0..10, which
  * game/window.c asks here for first. */
-static char g_name[CV_CHARS][32];
+static char g_name[CV_CHARS][32], g_guestName[CV_CHARS][32];
 
-void mp6_costume_name_set(int charNo, const char *name)
+static void cv_name_encode(char *out, const char *name)
 {
     int n = 0;
-    if (charNo < 0 || charNo >= CV_CHARS) return;
     for (; name && *name && n < (int)sizeof(g_name[0]) - 1; name++) {
         unsigned char c = (unsigned char)*name;
         if (c == ' ') c = 0x10;
         else if (c == '-') c = '=';
         else if (c == '.') c = 0x85;
         else if (c == '\'') c = '\\';
+        else if (c == '?') c = 0xC3;
         else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) continue;
-        g_name[charNo][n++] = (char)c;
+        out[n++] = (char)c;
     }
-    g_name[charNo][n] = '\0';
+    out[n] = '\0';
+}
+
+void mp6_costume_name_set(int charNo, const char *name)
+{
+    if (charNo >= 0 && charNo < CV_CHARS) cv_name_encode(g_name[charNo], name);
 }
 
 const char *mp6_costume_name(int charNo)
 {
-    return charNo >= 0 && charNo < CV_CHARS && g_name[charNo][0] ? g_name[charNo] : NULL;
+    if (charNo < 0 || charNo >= CV_CHARS) return NULL;
+    if (g_guestName[charNo][0]) return g_guestName[charNo];
+    return g_name[charNo][0] ? g_name[charNo] : NULL;
 }
 
 /* The same name for the minigames' "... Won!" banner: plain capitals. */
@@ -202,7 +210,7 @@ char *mp6_costume_banner_name(int charNo)
     if (!name) return NULL;
     for (n = 0; name[n]; n++) {
         unsigned char c = (unsigned char)name[n];
-        upper[charNo][n] = c == 0x10 ? ' ' : c == '=' ? '-' : c == 0x85 ? '.' : c == '\\' ? '\''
+        upper[charNo][n] = c == 0x10 ? ' ' : c == '=' ? '-' : c == 0x85 ? '.' : c == '\\' ? '\'' : c == 0xC3 ? '?'
                            : c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
     }
     upper[charNo][n] = '\0';
@@ -259,14 +267,13 @@ static const struct { int dir, other, first, count, art; } kIconSet[] = {
     { DATA_mgmbattle, DATA_mgmbattle, 37, 11, ART_STRIP },
 };
 #define CV_ICON_SETS ((int)(sizeof(kIconSet) / sizeof(kIconSet[0])))
-static unsigned char *g_icons[CV_CHARS];
-static long g_iconBytes[CV_CHARS];
+static unsigned char *g_icons[2 * CV_CHARS]; /* each character's, then the guests' */
+static long g_iconBytes[2 * CV_CHARS];
 
-void mp6_costume_icons_set(int charNo, const char *path)
+static void cv_icons_load(int charNo, const char *path)
 {
     FILE *f;
     long size;
-    if (charNo < 0 || charNo >= CV_CHARS) return;
     free(g_icons[charNo]);
     g_icons[charNo] = NULL;
     if (!path || !path[0] || !(f = fopen(path, "rb"))) return;
@@ -281,6 +288,24 @@ void mp6_costume_icons_set(int charNo, const char *path)
         g_iconBytes[charNo] = size;
     }
     fclose(f);
+}
+
+void mp6_costume_icons_set(int charNo, const char *path)
+{
+    if (charNo >= 0 && charNo < CV_CHARS) cv_icons_load(charNo, path);
+}
+
+/* Someone else plays as this character for a while (a custom board's event), over whatever costume the
+ * character has. `folder`: data/ and mp4/data/ as in a build of the character library, for as many
+ * characters as wanted, and a faces.bin. NULL: gone again. Shows on what is loaded from then on. */
+void mp6_costume_guest_set(int charNo, const char *name, const char *folder)
+{
+    char path[1300];
+    if (charNo < 0 || charNo >= CV_CHARS) return;
+    cv_name_encode(g_guestName[charNo], folder ? name : NULL);
+    snprintf(path, sizeof(path), "%s/faces.bin", folder ? folder : "");
+    cv_icons_load(CV_CHARS + charNo, folder ? path : NULL);
+    mp6_dvd_overlay_guest_set(charNo, folder);
 }
 
 static uint32_t cv_be32(const unsigned char *p)
@@ -311,6 +336,7 @@ void mp6_costume_icons_patch(int dataNum, void *data)
             charNo = 9;
         }
         if (mp6_costume_sync_hook) mp6_costume_sync_hook();
+        if (g_icons[CV_CHARS + charNo]) charNo += CV_CHARS;
         if (!g_icons[charNo]) return;
         bmp = cv_be32(anim + 16);
         if (bmp > 0x1000) return;

@@ -4,7 +4,11 @@
 
 #include "dolphin.h"
 
-void VillageCreate(void); /* once the spaces are read: also puts back an Extra Player still to come */
+void VillageCreate(void); /* once the spaces are read */
+/* The Extra Player outlasts the board, which goes away for minigames. Setup: before any player is
+ * loaded. Kill: as the board goes. */
+void ExtraSetup(void);
+void ExtraKill(void);
 void BlinkRun(int playerNo, s16 masuId);
 void PullRun(int playerNo, s16 masuId);
 void ExtraRun(int playerNo, s16 masuId);

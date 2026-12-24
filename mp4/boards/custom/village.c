@@ -6,8 +6,8 @@
  *          you can find.
  *   pull   Something is on the line at the fishing hole. Every pull brings more coins up onto the ice, and
  *          the shape under it nearer; stop and keep them, or pull once too often and go under with the catch.
- *   extra  A Shy Guy in a paper crown pops up beside you. After the round's last turn he takes one of his
- *          own: he rolls, walks, takes 3 coins from everyone he passes, and is gone.
+ *   extra  A Shy Guy in a paper crown is you until the round ends: he takes another turn as you at
+ *          once, then plays the minigame. A computer, 80 in 100 the worst there is, else the best.
  *   guest  You name another player. The villagers carry them to the altar, and what they get there is a
  *          surprise: mostly good.
  *
@@ -30,6 +30,7 @@
 #include "game/hu3d.h"
 #include "game/process.h"
 #include "game/sprite.h"
+#include "game/wipe.h"
 #include "mp4_data.h"
 #include "mp6_events.h"
 #include "msm_se.h"
@@ -58,20 +59,12 @@ extern int mbCoinAddExec(int playerNo, int coinNum);
 extern void mbComChoiceListDownSet(s32 num);
 extern void mbWipeFadeOut(void);
 extern void mbWipeFadeIn(void);
-extern void mbWipeSpecialFadeOutCreate(int type, int time);
-extern void mbWipeSpecialFadeInCreate(int type, int time);
 extern void mbStarObjDispSetAll(BOOL dispF);
 extern int mbCapMasuNextGet(int playerNo);
-extern int mbDiceProcExec(int playerNo, int diceType, s8 *valueTbl, int *tutorialVal, BOOL padWinF, BOOL waitF,
-    HuVecF *pos, int color);
-extern void mbDiceObjHit(int playerNo);
-extern void mbDicePadBtnHookSet(int playerNo, u16 (*hook)(int playerNo));
-extern void mbDiceMotHookSet(int playerNo, void (*hook)(int playerNo));
-extern BOOL mbDiceKillCheck(int playerNo);
-extern OMOBJ *mbDiceSNpcNumCreate(int playerNo, HuVecF *pos);
-extern void mbDiceSNpcNumPosSet(OMOBJ *obj, HuVecF *pos);
-extern void mbDiceSNpcNumSet(OMOBJ *obj, u8 value);
-extern void mbDiceSNpcNumKill(OMOBJ *obj);
+extern BOOL mbReturnMgCheck(void);
+extern BOOL (*mp6_turn_again_hook)(int playerNo);
+extern BOOL (*mp6_turn_banner_hook)(int playerNo);
+extern void mp6_costume_guest_set(int charNo, const char *name, const char *folder);
 extern BOOL shadowModelDrawF;
 extern BOOL mbSaveNewF;
 
@@ -497,6 +490,8 @@ static void MaskMeasure(int p)
         maskFace[p].size, lo.y, hi.y);
 }
 
+static BOOL ExtraIs(int p);
+
 static void MaskExec(OMOBJ *obj)
 {
     static Mtx put, now;
@@ -510,7 +505,7 @@ static void MaskExec(OMOBJ *obj)
         int c = GwPlayer[p].charNo;
 
         maskOnF[p] = FALSE;
-        if (c < 0 || c >= 15 || !mbPlayerDispGet(p)) {
+        if (c < 0 || c >= 15 || !mbPlayerDispGet(p) || ExtraIs(p)) {
             continue;
         }
         if (maskFace[p].charNo != c + 1) {
@@ -1116,23 +1111,36 @@ void PullRun(int playerNo, s16 masuId)
 
 /* ---- The Extra Player ---- */
 
-#define EXTRA_COINS 3
-#define EXTRA_DICE 16 /* the plain ten-sided one MP6's Donkey Kong throws */
+/* The game knows nothing of him: he is the player, played by the computer. On the board the player's own
+ * model is not drawn and a Shy Guy does all it does; for the minigame the player's character files are
+ * swapped for his (mp6_costume_guest_set; porting/village/extra_player.py builds them). */
+#define EXTRA_MASTER 20 /* in 100 */
+#define EXTRA_SINK 260.0f
+#define BACK_WAIT 20
 
-static MBMODELID extraMdl = -1;
-static s16 extraMasu;   /* where he stands, 0 = nobody is waiting */
-static int extraTurnNo; /* the round he belongs to */
+static struct {
+    BOOL onF;
+    s16 comF, comDif; /* the player's own */
+    s16 charNo;
+    /* On the board only: */
+    MBMODELID mdl;
+    BOOL hiddenF;     /* the player's model is */
+    HuVecF was;
+    int still;        /* ticks since he last moved */
+    int motion, hold; /* what he is doing; ticks to leave him at it */
+} extra[GW_PLAYER_MAX];
+static int extraTurnNo;     /* the round they belong to */
+static int extraAgain = -1; /* this player's turn is not over: he takes another */
+static int extraNow = -1;   /* and that is the turn being played */
+static s16 extraBack[GW_PLAYER_MAX]; /* > 0: this player is on their way up again, so many ticks; 1 waits */
 
-static BOOL ExtraTurn(void);
-
-/* What tells him from the villagers: a paper crown round his hat and, while he waits, a question mark
- * over it. Snow flies where he comes up or goes down. */
+/* What tells him from the villagers: a paper crown round his hat and, when it is not his turn, a question
+ * mark over it. Snow flies where he comes up or goes down. */
 #define CROWN_SPIKES 7
 #define CROWN_FOOT 111.0f /* over his feet: just above the brim */
 #define PUFF_NUM 18
 
 static s16 propMdl = -1;
-static BOOL markF;
 static Mtx crownRest; /* the neck's place, undone: taken while he stands straight */
 static BOOL crownRestF;
 static float propTime;
@@ -1141,12 +1149,13 @@ static struct {
     float size;
 } puff[PUFF_NUM];
 
+/* Where a board object is drawn this frame. */
 static void ObjMtx(MBMODELID id, Mtx out)
 {
-    HuVecF pos;
-    float a = mbObjRotYGet(id) * VILLAGE_PI / 180.0f;
+    const HU3D_MODEL *m = &Hu3DData[mbObjModelIDGet(id)];
+    HuVecF pos = m->pos;
+    float a = m->rot.y * VILLAGE_PI / 180.0f;
 
-    mbObjPosGet(id, &pos);
     MTXIdentity(out);
     out[0][0] = out[2][2] = cosf(a);
     out[0][2] = sinf(a);
@@ -1228,20 +1237,14 @@ static void MarkDraw(void)
     }
 }
 
-static void PropDraw(HU3D_MODEL *modelP, Mtx *mtx)
+static void ExtraDraw(MBMODELID id, BOOL markF, Mtx *mtx)
 {
     Mtx place, neck;
     HuVecF pos;
-    int i;
 
-    if (shadowModelDrawF || extraMdl < 0) {
-        return;
-    }
-    DrawSetup();
-    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
-    Hu3DModelObjMtxGet(mbObjModelIDGet(extraMdl), "neck", neck);
+    Hu3DModelObjMtxGet(mbObjModelIDGet(id), "neck", neck);
     if (!crownRestF) {
-        ObjMtx(extraMdl, place);
+        ObjMtx(id, place);
         place[1][3] += CROWN_FOOT;
         crownRestF = MTXInverse(neck, crownRest);
         MTXConcat(crownRest, place, crownRest);
@@ -1249,12 +1252,11 @@ static void PropDraw(HU3D_MODEL *modelP, Mtx *mtx)
     MTXConcat(neck, crownRest, place);
     MTXConcat(*mtx, place, place);
     GXLoadPosMtxImm(place, GX_PNMTX0);
-    GXSetCurrentMtx(GX_PNMTX0);
     CrownDraw();
-    mbObjPosGet(extraMdl, &pos);
     if (markF) {
         float a = 0.45f * sinf(propTime * 0.05f);
 
+        mbObjPosGet(id, &pos);
         MTXIdentity(place);
         place[0][0] = place[2][2] = 1.3f * cosf(a);
         place[0][2] = 1.3f * sinf(a);
@@ -1269,6 +1271,23 @@ static void PropDraw(HU3D_MODEL *modelP, Mtx *mtx)
         MarkDraw();
         GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
     }
+}
+
+static void PropDraw(HU3D_MODEL *modelP, Mtx *mtx)
+{
+    int i;
+
+    if (shadowModelDrawF) {
+        return;
+    }
+    DrawSetup();
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    GXSetCurrentMtx(GX_PNMTX0);
+    for (i = 0; i < GW_PLAYER_MAX; i++) {
+        if (extra[i].hiddenF && mbObjDispGet(extra[i].mdl)) {
+            ExtraDraw(extra[i].mdl, i != GwSystem.turnPlayerNo && extra[i].hold == 0, mtx);
+        }
+    }
     GXLoadPosMtxImm(*mtx, GX_PNMTX0);
     for (i = 0; i < PUFF_NUM; i++) {
         float c[1][2];
@@ -1281,23 +1300,36 @@ static void PropDraw(HU3D_MODEL *modelP, Mtx *mtx)
     }
 }
 
-static void PropExec(OMOBJ *obj)
+/* He does as the player's own model does, unseen. */
+static void ExtraFollow(int p)
 {
-    int i;
+    HuVecF pos, v;
+    int want;
 
-    if (propMdl < 0) {
-        omDelObjEx(HuPrcCurrentGet(), obj);
+    mbObjOffsetGet(mbPlayerObjIDGet(p), &v);
+    mbObjOffsetSetV(extra[p].mdl, &v);
+    if (!extra[p].hiddenF) {
+        mbObjCameraSet(mbPlayerObjIDGet(p), 0); /* no camera sees it, whatever switches it on */
+        extra[p].hiddenF = TRUE;
+    }
+    mbPlayerPosGet(p, &pos);
+    mbObjPosSetV(extra[p].mdl, &pos);
+    mbPlayerRotGet(p, &v);
+    mbObjRotSetV(extra[p].mdl, &v);
+    mbPlayerScaleGet(p, &v);
+    mbObjScaleSetV(extra[p].mdl, &v);
+    mbObjDispSet(extra[p].mdl, mbPlayerDispGet(p));
+
+    extra[p].still = hypotf(pos.x - extra[p].was.x, pos.z - extra[p].was.z) > 0.4f ? 0 : extra[p].still + 1;
+    extra[p].was = pos;
+    if (extra[p].hold > 0) {
+        extra[p].hold--;
         return;
     }
-    propTime += 1.0f;
-    for (i = 0; i < PUFF_NUM; i++) {
-        if (puff[i].size > 0.5f) {
-            puff[i].pos.x += puff[i].vel.x;
-            puff[i].pos.y += puff[i].vel.y;
-            puff[i].pos.z += puff[i].vel.z;
-            puff[i].vel.y -= 0.45f;
-            puff[i].size *= 0.955f;
-        }
+    want = extra[p].still < 3 ? SHY_WALK : SHY_IDLE;
+    if (want != extra[p].motion) {
+        extra[p].motion = want;
+        mbObjMotionShiftSet(extra[p].mdl, want, 0.0f, 6.0f, HU3D_MOTATTR_LOOP);
     }
 }
 
@@ -1318,8 +1350,74 @@ static void SnowPuff(const HuVecF *at)
     }
 }
 
-/* Up out of the snow with a spin and a hop, or down into it the same way. */
-static void ExtraPop(const HuVecF *at, BOOL upF)
+/* How high over the snow someone is who comes out of it (u 0..1), hop and all. */
+static float PopHeight(float u)
+{
+    return u < 0.55f ? -EXTRA_SINK + (EXTRA_SINK + 70.0f) * sinf(u / 0.55f * VILLAGE_PI * 0.5f)
+                     : 70.0f * (1.0f - ((u - 0.55f) / 0.45f) * ((u - 0.55f) / 0.45f));
+}
+
+static void ExtraEnd(BOOL boardF);
+
+/* Once the board can be seen the player comes up where the Shy Guy was. */
+static void ExtraReturn(int p)
+{
+    MBMODELID id = mbPlayerObjIDGet(p);
+    HuVecF at;
+
+    if (extraBack[p] == BACK_WAIT && WipeCheck()) {
+        extraBack[p]--;
+    }
+    if (extraBack[p] == BACK_WAIT) {
+        mbPlayerPosGet(p, &at);
+        SnowPuff(&at);
+        mbAudFXPlay(SE_HOP);
+    }
+    extraBack[p]++;
+    if (extraBack[p] <= BACK_WAIT) {
+        mbObjOffsetSet(id, 0.0f, -EXTRA_SINK, 0.0f);
+    } else if (extraBack[p] < BACK_WAIT + 44) {
+        mbObjOffsetSet(id, 0.0f, PopHeight((float)(extraBack[p] - BACK_WAIT) / 44.0f), 0.0f);
+    } else {
+        mbObjOffsetSet(id, 0.0f, 0.0f, 0.0f);
+        extraBack[p] = 0;
+    }
+}
+
+static void PropExec(OMOBJ *obj)
+{
+    int i;
+
+    if (propMdl < 0) {
+        omDelObjEx(HuPrcCurrentGet(), obj);
+        return;
+    }
+    propTime += 1.0f;
+    for (i = 0; i < GW_PLAYER_MAX; i++) {
+        if (extra[i].onF && extra[i].mdl >= 0) {
+            ExtraFollow(i);
+        }
+        if (extraBack[i] > 0) {
+            ExtraReturn(i);
+        }
+    }
+    if (GwSystem.turnNo > extraTurnNo && GwSystem.turnPlayerNo >= 0) { /* a round without a minigame */
+        ExtraEnd(TRUE);
+    }
+    for (i = 0; i < PUFF_NUM; i++) {
+        if (puff[i].size > 0.5f) {
+            puff[i].pos.x += puff[i].vel.x;
+            puff[i].pos.y += puff[i].vel.y;
+            puff[i].pos.z += puff[i].vel.z;
+            puff[i].vel.y -= 0.45f;
+            puff[i].size *= 0.955f;
+        }
+    }
+}
+
+/* The player, whoever that looks like: up out of the snow with a spin and a hop, or down into it. Only
+ * the model goes, so the camera stays. */
+static void ExtraPop(int p, const HuVecF *at, BOOL upF)
 {
     int ticks = mp6_quick_play_scale_ticks(44), i;
 
@@ -1328,18 +1426,16 @@ static void ExtraPop(const HuVecF *at, BOOL upF)
         SnowPuff(at);
     }
     for (i = 1; i <= ticks; i++) {
-        float t = (float)i / (float)ticks, u = upF ? t : 1.0f - t;
-        float y = u < 0.55f ? -SHY_SINK + (SHY_SINK + 70.0f) * sinf(u / 0.55f * VILLAGE_PI * 0.5f)
-                            : 70.0f * (1.0f - ((u - 0.55f) / 0.45f) * ((u - 0.55f) / 0.45f));
+        float t = (float)i / (float)ticks;
 
-        mbObjPosSet(extraMdl, at->x, at->y + y, at->z);
-        mbObjRotYSet(extraMdl, 720.0f * HappeningEase(i, ticks));
+        mbObjOffsetSet(mbPlayerObjIDGet(p), 0.0f, PopHeight(upF ? t : 1.0f - t), 0.0f);
+        mbPlayerRotYSet(p, 720.0f * HappeningEase(i, ticks));
         if (!upF && i == ticks * 6 / 10) {
             SnowPuff(at);
         }
         HuPrcVSleep();
     }
-    mbObjRotYSet(extraMdl, 0.0f);
+    mbPlayerRotYSet(p, 0.0f);
 }
 
 /* "Go, ???!", as the players' own banners come and go. */
@@ -1391,28 +1487,117 @@ static void ExtraBanner(void)
     HuSprGrpKill(grp);
 }
 
-static void ExtraPosGet(HuVecF *pos)
+/* The computer has the player, in the board's own records and in those the minigames read. */
+static void ExtraComSet(int p, BOOL comF, int comDif)
 {
-    mbMasuPosGet(extraMasu, pos); /* in front of the space, where nothing hides him */
-    pos->x -= 74.0f;
-    pos->z += 104.0f;
+    GwPlayer[p].comF = comF;
+    GwPlayer[p].comDif = comDif;
 }
 
-static void ExtraStand(void)
+/* The round is over, or the party is: everyone is themselves again. boardF: a board is there to see it. */
+static void ExtraEnd(BOOL boardF)
 {
-    HuVecF pos;
+    int p;
 
-    extraMdl = ShyCreate(FALSE);
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        if (!extra[p].onF) {
+            continue;
+        }
+        OSReport("[HAPPENING] extra: player %d is themselves again (computer %d, level %d)\n", p, extra[p].comF,
+            extra[p].comDif);
+        mp6_costume_guest_set(extra[p].charNo, NULL, NULL);
+        if (boardF) {
+            ExtraComSet(p, extra[p].comF, extra[p].comDif);
+            GwPlayerConf[p].type = extra[p].comF;
+            GwPlayerConf[p].comDif = extra[p].comDif;
+            mbObjCameraSet(mbPlayerObjIDGet(p), HU3D_CAM0);
+            mbObjKill(extra[p].mdl);
+        }
+        extra[p].onF = extra[p].hiddenF = FALSE;
+        extra[p].mdl = -1;
+        extraBack[p] = 1;
+    }
+    extraAgain = extraNow = -1;
+}
+
+void ExtraSetup(void)
+{
+    memset(extraBack, 0, sizeof(extraBack));
+    if (!_CheckFlag(FLAG_BOARD_SAVEINIT) || GwSystem.turnNo != extraTurnNo) {
+        ExtraEnd(FALSE); /* ExtraKill gave the players back already */
+    }
+}
+
+void ExtraKill(void)
+{
+    BOOL roundF = mbReturnMgCheck() && GwSystem.turnNo == extraTurnNo; /* only a duel or the like */
+    int p;
+
+    mp6_turn_again_hook = mp6_turn_banner_hook = NULL;
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        extra[p].mdl = -1;
+        extra[p].hiddenF = FALSE;
+        if (extra[p].onF && !roundF) {
+            /* What gets saved after the minigame: the player as they were. The minigame itself reads
+             * GwPlayerConf, which still says computer. */
+            ExtraComSet(p, extra[p].comF, extra[p].comDif);
+        }
+    }
+    if (!mbReturnMgCheck()) {
+        ExtraEnd(FALSE); /* the party was left */
+    }
+}
+
+static BOOL ExtraAgain(int playerNo)
+{
+    BOOL againF = extraAgain == playerNo;
+
+    extraNow = againF ? playerNo : -1;
+    extraAgain = -1;
+    return againF;
+}
+
+static BOOL ExtraGo(int playerNo)
+{
+    if (extraNow != playerNo) {
+        return FALSE;
+    }
+    mp6_event_post("board.extra", playerNo, "turn");
+    ExtraBanner();
+    return TRUE;
+}
+
+static BOOL ExtraIs(int p)
+{
+    return extra[p].onF;
+}
+
+static void ExtraStand(int p)
+{
+    extra[p].mdl = ShyCreate(FALSE);
+    extra[p].hiddenF = FALSE;
+    extra[p].motion = SHY_IDLE;
+    extra[p].still = 100;
+    extra[p].hold = 0;
+}
+
+static void ExtraCreate(void)
+{
+    int p;
+
     crownRestF = FALSE;
-    markF = TRUE;
     memset(puff, 0, sizeof(puff));
+    for (p = 0; p < GW_PLAYER_MAX; p++) {
+        if (extra[p].onF) {
+            ExtraStand(p); /* the board was away for a duel */
+        }
+    }
+    mp6_turn_again_hook = ExtraAgain;
+    mp6_turn_banner_hook = ExtraGo;
     propMdl = Hu3DHookFuncCreate(PropDraw);
     Hu3DModelCameraSet(propMdl, HU3D_CAM0);
     Hu3DModelLayerSet(propMdl, 4);
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, PropExec);
-    ExtraPosGet(&pos);
-    mbObjPosSetV(extraMdl, &pos);
-    mbPlayerEndTurnHookSet(GW_PLAYER_MAX - 1, ExtraTurn);
 }
 
 void VillageCreate(void)
@@ -1420,7 +1605,6 @@ void VillageCreate(void)
     eyeMdl = lidMdl = maskMdl = pullMdl = propMdl = -1;
     eyeHeldF = FALSE;
     eyeOpen = 0.0f;
-    extraMdl = -1;
     if (mbSaveNewF) {
         maskTurn = 0;
         memset(maskFace, 0, sizeof(maskFace)); /* costumes may have changed */
@@ -1435,205 +1619,58 @@ void VillageCreate(void)
         Hu3DModelLayerSet(maskMdl, 4);
         omAddObjEx(mbObjMan, 0x100, 0, 0, -1, MaskExec);
     }
-    if (extraMasu != 0 && !mbSaveNewF && extraTurnNo == GwSystem.turnNo) {
-        ExtraStand(); /* the board was away for a duel */
-    } else {
-        extraMasu = 0;
-    }
+    ExtraCreate();
 }
 
 void ExtraRun(int playerNo, s16 masuId)
 {
-    HuVecF pos, at;
-    BOOL newF = extraMasu == 0;
+    static char folder[1200];
+    HuVecF at;
+    int dif;
 
+    if (extra[playerNo].onF) {
+        return; /* he is out already */
+    }
+    dif = Roll() >= 100 - EXTRA_MASTER ? GW_PLAYER_COM_DIF_VERYHARD : GW_PLAYER_COM_DIF_EASY;
+    OSReport("[HAPPENING] extra: a Shy Guy is player %d (character %d) this round, level %d\n", playerNo,
+        GwPlayer[playerNo].charNo, dif);
     mp6_event_post("board.extra", playerNo, "start");
     mbPlayerMotIdleSet(playerNo);
-    if (newF) {
-        extraMasu = masuId;
-        extraTurnNo = GwSystem.turnNo;
-        ExtraStand();
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    mbPlayerPosGet(playerNo, &at);
+    mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_ZOOMIN);
+    mbCameraMoveWait();
+    Wait(10);
+    ExtraPop(playerNo, &at, FALSE);
+    Wait(30);
+
+    extra[playerNo].comF = GwPlayer[playerNo].comF;
+    extra[playerNo].comDif = GwPlayer[playerNo].comDif;
+    extra[playerNo].charNo = GwPlayer[playerNo].charNo;
+    ExtraStand(playerNo);
+    extra[playerNo].hold = 1;
+    extra[playerNo].onF = TRUE;
+    extraTurnNo = GwSystem.turnNo;
+    extraAgain = playerNo;
+    ExtraComSet(playerNo, TRUE, dif);
+    GwPlayerConf[playerNo].type = TRUE;
+    GwPlayerConf[playerNo].comDif = dif;
+    if (mod_file_path("extra", folder, sizeof(folder))) {
+        mp6_costume_guest_set(extra[playerNo].charNo, "???", folder);
     }
-    ExtraPosGet(&pos);
-    mbMasuPosGet(masuId, &at);
-    if (newF) {
-        mbObjPosSet(extraMdl, pos.x, pos.y - SHY_SINK, pos.z);
-        markF = FALSE;
-        mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_ZOOMIN);
-        mbCameraMoveWait();
-        ExtraPop(&pos, TRUE);
-        markF = TRUE;
-    }
-    PlayerFace(playerNo, Facing(&at, &pos));
-    Wait(15);
-    mbObjMotionShiftSet(extraMdl, SHY_MOT3, 0.0f, 6.0f, HU3D_MOTATTR_NONE); /* here! */
-    Wait(60);
-    mbObjMotionShiftSet(extraMdl, SHY_IDLE, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-    PlayerFace(playerNo, 0.0f);
+
+    ExtraPop(playerNo, &at, TRUE);
+    extra[playerNo].hold = 75;
+    mbObjMotionShiftSet(extra[playerNo].mdl, SHY_MOT3, 0.0f, 6.0f, HU3D_MOTATTR_NONE); /* here! */
+    extra[playerNo].motion = SHY_MOT3;
+    Wait(75);
+    mbPlayerColSnapPlayerSet(playerNo, TRUE);
     mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_WALK);
     mbCameraMoveWait();
-    mp6_event_post("board.extra", playerNo, "waiting");
-}
-
-static u16 ExtraDiceBtn(int playerNo)
-{
-    return PAD_BUTTON_A;
-}
-
-static void ExtraDiceHit(int playerNo)
-{
-    HuVecF pos;
-    int i;
-
-    mbObjPosGet(extraMdl, &pos);
-    for (i = 1; i <= 24; i++) {
-        mbObjPosSet(extraMdl, pos.x, pos.y + 80.0f * sinf((float)i / 24.0f * VILLAGE_PI), pos.z);
-        if (i == 11) {
-            mbDiceObjHit(-1);
-        }
-        HuPrcVSleep();
+    if (getenv("MP6_MOD_TEST_EXTRA_SPACE") != NULL) { /* test: what he will land on, a space type (4 Miracle, 5 Duel, 6 DK or Bowser) */
+        mbMasuTypeChange(3, (u16)atoi(getenv("MP6_MOD_TEST_EXTRA_SPACE")));
     }
-    mbObjPosSetV(extraMdl, &pos);
-}
-
-/* Any road on, but not straight back. */
-static s16 ExtraNext(s16 id, s16 from)
-{
-    s16 link[MASU_LINK_MAX], pick[MASU_LINK_MAX];
-    int num = mbMasuLinkTblGet(id, link), n = 0, i;
-
-    for (i = 0; i < num; i++) {
-        if (link[i] > 0 && link[i] != from && !(mbMasuAttrGet(link[i]) & MASU_FLAG_SHOP_STAND)) {
-            pick[n++] = link[i];
-        }
-    }
-    return n > 0 ? pick[mbRandMod(n)] : num > 0 ? link[0] : 0;
-}
-
-static void ExtraWalkTo(const HuVecF *to, OMOBJ *num)
-{
-    HuVecF from, pos;
-    float rot = mbObjRotYGet(extraMdl), want, turn;
-    int ticks, i;
-
-    mbObjPosGet(extraMdl, &from);
-    want = Facing(&from, to);
-    turn = fmodf(want - rot + 540.0f, 360.0f) - 180.0f;
-    ticks = mp6_quick_play_scale_ticks((int)(sqrtf((to->x - from.x) * (to->x - from.x) +
-        (to->z - from.z) * (to->z - from.z)) / 10.0f) + 1);
-    for (i = 1; i <= ticks; i++) {
-        float t = (float)i / (float)ticks, u = t * 3.0f > 1.0f ? 1.0f : t * 3.0f;
-
-        pos.x = from.x + (to->x - from.x) * t;
-        pos.y = from.y + (to->y - from.y) * t;
-        pos.z = from.z + (to->z - from.z) * t;
-        mbObjPosSetV(extraMdl, &pos);
-        mbObjRotYSet(extraMdl, rot + turn * u);
-        if (num != NULL) {
-            mbDiceSNpcNumPosSet(num, &pos);
-        }
-        HuPrcVSleep();
-    }
-}
-
-static void ExtraTake(void)
-{
-    int p;
-
-    for (p = 0; p < GW_PLAYER_MAX; p++) {
-        int coins = mbPlayerCoinGet(p);
-
-        if (GwPlayer[p].masuId == extraMasu && coins > 0) {
-            coins = coins < EXTRA_COINS ? coins : EXTRA_COINS;
-            OSReport("[HAPPENING] extra: takes %d coins from player %d on space %d\n", coins, p, extraMasu);
-            mp6_event_post("board.extra", p, "takes");
-            mbObjMotionShiftSet(extraMdl, SHY_IDLE, 0.0f, 4.0f, HU3D_MOTATTR_LOOP);
-            mbCoinAddExec(p, -coins);
-            mbObjMotionShiftSet(extraMdl, SHY_WALK, 0.0f, 4.0f, HU3D_MOTATTR_LOOP);
-        }
-    }
-}
-
-/* mbPlayerEndTurnHookSet, after the round's last player: his turn, as MP6 plays Donkey Kong's. */
-static BOOL ExtraTurn(void)
-{
-    static HuVecF pos, dice;
-    int value[3] = { 0, -1, -1 };
-    s16 from = 0;
-    OMOBJ *num;
-    int left;
-
-    if (extraMasu == 0 || extraMdl < 0) {
-        return TRUE;
-    }
-    mp6_event_post("board.extra", extraMasu, "turn");
-    mbWipeSpecialFadeInCreate(5, 1);
-    mbCameraFocusObjSet(extraMdl);
-    mbCameraOffsetSet(0.0f, 100.0f, 0.0f);
-    mbCameraZoomSet(mbCameraPlayerViewZoomGet(MB_CAMERA_VIEW_ZOOMIN));
-    mbCameraMoveOnSet(FALSE);
-    mbWipeSpecialFadeOutCreate(5, 42);
-    mbCameraMoveOnSet(TRUE);
-    ExtraBanner();
-
-    left = 1 + (getenv(ROLL_TEST) != NULL ? Roll() : (int)mbRandMod(10));
-    value[0] = (left - 1) % 10;
-    mbObjPosGet(extraMdl, &pos);
-    dice = pos;
-    dice.y += 40.0f;
-    markF = FALSE; /* the dice goes there */
-    mbDiceProcExec(-1, EXTRA_DICE, NULL, value, FALSE, FALSE, &dice, 1);
-    mbDicePadBtnHookSet(-1, ExtraDiceBtn);
-    mbDiceMotHookSet(-1, ExtraDiceHit);
-    while (!mbDiceKillCheck(-1)) {
-        HuPrcVSleep();
-    }
-    num = mbDiceSNpcNumCreate(-1, &pos);
-    OSReport("[HAPPENING] extra: rolls %d on space %d\n", left, extraMasu);
-    mp6_event_post("board.extra", left, "rolled");
-    mbCameraZoomSet(mbCameraPlayerViewZoomGet(MB_CAMERA_VIEW_WALK));
-    mbObjMotionShiftSet(extraMdl, SHY_WALK, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-    while (left > 0) {
-        s16 next = ExtraNext(extraMasu, from);
-
-        if (next <= 0) {
-            break;
-        }
-        mbev_PlayerColCircleAdd(-1, next, FALSE, 175.0f); /* they step aside */
-        mbMasuPosGet(next, &pos);
-        ExtraWalkTo(&pos, num);
-        from = extraMasu;
-        extraMasu = next;
-        if (mbMasuDispCheck(next) && mbMasuTypeGet(next) != 7) {
-            left--;
-            if (num != NULL && left > 0) {
-                mbDiceSNpcNumSet(num, (u8)left);
-            } else if (num != NULL) {
-                mbDiceSNpcNumKill(num);
-                num = NULL;
-            }
-        }
-        ExtraTake();
-    }
-    if (num != NULL) {
-        mbDiceSNpcNumKill(num);
-    }
-    OSReport("[HAPPENING] extra: stops on space %d\n", extraMasu);
-    mbObjMotionShiftSet(extraMdl, SHY_IDLE, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-    Wait(50);
-    mbObjPosGet(extraMdl, &pos);
-    ExtraPop(&pos, FALSE);
-    Wait(20); /* the snow settles */
-    Hu3DModelKill(propMdl);
-    propMdl = -1;
-    mbObjKill(extraMdl);
-    extraMdl = -1;
-    extraMasu = 0;
-    mbPlayerPosResetAll();
-    Wait(30);
-    mbCameraFocusPlayerSet(GwSystem.turnPlayerNo);
-    mp6_event_post("board.extra", 0, "done");
-    return TRUE;
+    mp6_event_post("board.extra", playerNo, "done");
 }
 
 /* ---- Guest of Honor ---- */

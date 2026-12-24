@@ -121,6 +121,16 @@ void Mp4PlayerConfSync(void)
         mp4_GWPlayerCfg[i].character = want;
         mp4_GWPlayerCfg[i].pad_half = 1;
     }
+    /* A guest who plays as one of them (mp6_costume_guest_set) does so in whatever body they got. */
+    for (j = 0; j < CHARNO_MAX; j++) {
+        const char *folder = NULL;
+        for (i = 0; i < 4; i++) {
+            if (mp4_GWPlayerCfg[i].character == j) {
+                folder = mp6_dvd_overlay_guest_get(GwPlayerConf[i].charNo);
+            }
+        }
+        mp4_dvd_guest_set(j, folder);
+    }
 }
 
 static void Mp4SystemSync(s32 mp4Ovl)
