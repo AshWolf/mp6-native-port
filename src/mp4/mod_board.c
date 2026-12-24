@@ -11,7 +11,8 @@
  *                                       ; 0x1C Boo's Haunted Bash, 0x21 Koopa's Seaside Soiree,
  *                                       ; 0x25 Bowser's Gnarly Party)
  *   night_music = faire                 ; night music (default: the night version of music)
- *   shop        = faire                 ; shop model: treetop, faire, castaway or clockwork
+ *   shop        = faire                 ; shop model: treetop, faire, castaway or clockwork, or none:
+ *                                       ; the board's own models are the shop, only its keeper appears
  *   shop_scale  = 0.4                   ; shop size: model, shopkeeper and spacing (default 1)
  *   sky         = 110 170 235           ; day background colour (r g b)
  *   night_sky   = 20 26 60
@@ -68,6 +69,7 @@
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   level_models = 3                    ; never folded (skies, things beyond the board)
+ *   fold_sinks = 10                     ; sink out of sight while an event folds the board (mountains)
  *   vertex_light = 1                    ; the sun lights vertex-coloured materials (MP6 draws them unlit)
  *   road_model = 3                      ; for the script: the night-only road model
  *   station_model = 4                   ; for the script: the station model that turns
@@ -402,6 +404,7 @@ static void IniRead(MODBOARDINFO *info)
         } else if (strcmp(key, "shop") == 0) {
             int board = BoardNameParse(value);
             if (board >= 0) info->shop = board;
+            else if (strcmp(value, "none") == 0) info->shop = MOD_SHOP_NONE;
         } else if (strcmp(key, "sky") == 0) {
             ColorParse(value, info->sky[0]);
         } else if (strcmp(key, "night_sky") == 0) {
@@ -500,6 +503,8 @@ static void IniRead(MODBOARDINFO *info)
             PlaceRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
+        } else if (strcmp(key, "fold_sinks") == 0) {
+            info->foldSinks = ModelMaskRead(value);
         } else if (strcmp(key, "vertex_light") == 0) {
             info->vertexLight = atoi(value) != 0;
         } else if (strcmp(key, "island_gap") == 0) {
@@ -572,7 +577,7 @@ static void IniRead(MODBOARDINFO *info)
     if (info->music[0] < 0) info->music[0] = mp6BoardMusic[info->base][0];
     if (info->music[1] < 0) info->music[1] = mp6BoardMusic[info->base][1];
     OSReport("[CUSTOM] %s.ini: \"%s\", base %s, music %d/%d, shop %s\n", info->id, info->name,
-        mp6BoardNames[info->base], info->music[0], info->music[1], mp6BoardNames[info->shop]);
+        mp6BoardNames[info->base], info->music[0], info->music[1], info->shop == MOD_SHOP_NONE ? "none" : mp6BoardNames[info->shop]);
     if (info->cameraOrbit || info->cameraZoom != 1.0f || info->cameraPitch != 0.0f) {
         OSReport("[CUSTOM] %s.ini: camera %s, zoom x%.2f, pitch %+.0f\n", info->id,
             info->cameraOrbit ? "orbit" : "fixed", info->cameraZoom, info->cameraPitch);

@@ -48,6 +48,7 @@ typedef struct {
     int num;
 } MODBOARDHAPPENING;
 /* A "place" line: a named point of the board its events use. */
+#define MOD_SHOP_NONE (-1) /* shop: no model, the board draws its own */
 #define MOD_BOARD_PLACE_MAX 8
 typedef struct {
     char name[16];
@@ -114,6 +115,7 @@ typedef struct {
     MODBOARDPLACE place[MOD_BOARD_PLACE_MAX]; /* place lines */
     int placeNum;
     unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
+    unsigned long long foldSinks;      /* fold_sinks: go below the ground while an event folds the board */
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */
     float island[MOD_BOARD_ISLAND_MAX][6]; /* islands: Blender centre x y, drift x y z, tilt in degrees */
     int islandNum;

@@ -1603,6 +1603,8 @@ static void CustomLightReset(void)
 static int ShopDataNumGet(int board)
 {
     switch (board) {
+    case MOD_SHOP_NONE:
+        return 0; /* mbev_ShopCreate: no model */
     case MOD_MP6_TREETOP:
         return DATANUM(DATA_w01, 22);
     case MOD_MP6_CASTAWAY:
@@ -1714,10 +1716,11 @@ static void CustomCameraLookAt(MBCAMERA *cameraP)
     cameraP->zoom = zoom;
 }
 
-/* Test aid on wrapping boards: console "wrapcam <x> <z> [zoom]" holds the view on a point (game
+/* Test aid: console "wrapcam <x> <z> [zoom] [height]" holds the view on a point (game
  * x, z), "wrapcam off" lets go. The board's own camera keeps running underneath. */
 static BOOL camHoldF;
-static float camHold[3];
+static float camHold[4]; /* x, z, zoom (0 = the board's), height */
+static BOOL camHeightF;
 static MBCAMERALOOKATFUNC wrapLookAtNext;
 
 static void WrapCameraLookAt(MBCAMERA *cameraP)
@@ -1730,6 +1733,9 @@ static void WrapCameraLookAt(MBCAMERA *cameraP)
         if (camHold[2] > 0.0f) {
             cameraP->zoom = camHold[2];
         }
+        if (camHeightF) {
+            cameraP->center.y = camHold[3];
+        }
     }
     wrapLookAtNext(cameraP);
 }
@@ -1740,6 +1746,8 @@ static void WrapCamCmd(int argc, const char *const *argv)
         camHold[0] = (float)atof(argv[1]);
         camHold[1] = (float)atof(argv[2]);
         camHold[2] = argc >= 4 ? (float)atof(argv[3]) : 0.0f;
+        camHeightF = argc >= 5;
+        camHold[3] = camHeightF ? (float)atof(argv[4]) : 0.0f;
         camHoldF = TRUE;
     } else {
         camHoldF = FALSE;
@@ -1752,7 +1760,7 @@ static void WrapCameraSetup(void)
     camHoldF = FALSE;
     wrapLookAtNext = mbCameraGet()->lookAtFunc;
     mbCameraLookAtFuncSet(WrapCameraLookAt);
-    mp6_console_register("wrapcam", "wrapcam <x> <z> [zoom] | off -- hold the board view on a point", WrapCamCmd);
+    mp6_console_register("wrapcam", "wrapcam <x> <z> [zoom] [height] | off -- hold the board view on a point", WrapCamCmd);
 }
 
 static void CameraSetup(float size)
@@ -1901,9 +1909,7 @@ static void CustomCreate(void)
     MapCameraFit();
     CameraSetup(size);
     mbScrollHookSet(StagesLookAround); /* FreeLookSetup replaces it */
-    if (wrapX > 0.0f || wrapZ > 0.0f) {
-        WrapCameraSetup();
-    }
+    WrapCameraSetup();
     if (wrapX > 0.0f || wrapZ > 0.0f) {
         FreeLookSetup();
     }

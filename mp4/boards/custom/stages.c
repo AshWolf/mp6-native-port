@@ -34,6 +34,7 @@
 #define EASE_TICKS 300.0f   /* one stage to the next: 5 seconds */
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
 #define FOLD_ANGLE 1.65f    /* a wall just past upright: the far side of the board towers over the players */
+#define SINK_DEPTH 4500.0f /* fold_sinks */
 #define STAGE_HELD_NONE -1
 #define LOOK_AROUND_ZOOM 3.5f /* a stage 10% further away: look-around 35% further away */
 
@@ -393,9 +394,16 @@ void StagesCamera(float *pitch, float *zoom)
 
 void StagesFoldSet(const STAGEFOLD *fold)
 {
+    int i;
+
     pageF = fold != NULL;
     if (pageF) {
         page = *fold;
+    }
+    for (i = 0; i < mdlNum && i < 64; i++) {
+        if (info->foldSinks & (1ULL << i)) { /* they would hang before the half overhead */
+            mbObjPosSet(mdl[i], 0.0f, pageF ? -SINK_DEPTH * page.camera : 0.0f, 0.0f);
+        }
     }
 }
 
