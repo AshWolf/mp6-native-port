@@ -93,9 +93,10 @@ extern "C" {
 /* 1 when the MP4 disc's FST loads (attempts the lazy load on first call). */
 int mp4_dvd_available(void);
 
-/* Whose guest (mp6_dvd_overlay_guest_get) plays as MP4 character charNo, 0..7; NULL: nobody. The
- * string is kept, not copied. */
-void mp4_dvd_guest_set(int charNo, const char *folder);
+/* Whose files MP4 character charNo (0..7) wears, over any skin of its own, because the player in that
+ * body is MP6 character mp6CharNo: a guest's (mp6_dvd_overlay_guest_get), else a costume over a
+ * character MP4 doesn't have (mp6_dvd_overlay_standin). -1: nobody has the body. */
+void mp4_dvd_body_set(int charNo, int mp6CharNo);
 
 /* MP6_TEST_MP4_PROBE="dir:file,dir:file[,@tick]" test hook
  * (src/mp4/mp4_probe.c), called once per tick from mp6_tick_advance(); a

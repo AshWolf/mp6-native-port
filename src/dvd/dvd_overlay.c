@@ -380,6 +380,24 @@ const char *mp6_dvd_overlay_guest_get(int charNo)
     return g_guest[charNo];
 }
 
+int mp6_dvd_overlay_standin(int charNo, char *out, size_t cap)
+{
+    static const char *const name[] = { "teresa", "minikoopa", "kinopiko" }; /* CHARNO_* 8..10 */
+    int r;
+    if (charNo < 8 || charNo > 10) return 0;
+    dyn_poll();
+    for (r = 0; r < g_dynRoots; r++) {
+        char rel[64];
+        char probe[OVERLAY_PATH_CAP];
+        snprintf(rel, sizeof(rel), "standin/%s", name[charNo - 8]);
+        if (mp6_path_join_checked(out, cap, g_dynRoot[r], rel) == 0 &&
+            mp6_path_join_checked(probe, sizeof(probe), out, "mp4/data/mariomdl0.bin") == 0 && overlay_probe(probe) > 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The folder of the guest whose character a disc file belongs to, or NULL. */
 static const char *guest_for_file(const char *path)
 {

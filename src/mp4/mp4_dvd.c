@@ -476,14 +476,19 @@ static int32_t mp4_file_index(int32_t entry)
     return (int32_t)i;
 }
 
-/* The guests' folders by MP4 character (see mp4_data.h). */
-static const char *g_mp4Guest[8];
+/* The borrowed folders by MP4 character (see mp4_data.h). */
+static char g_mp4Guest[8][MP4_PATH_CAP];
 static uint32_t g_mp4GuestGen;
 
-void mp4_dvd_guest_set(int charNo, const char *folder)
+void mp4_dvd_body_set(int charNo, int mp6CharNo)
 {
-    if (charNo < 0 || charNo >= 8 || g_mp4Guest[charNo] == folder) return;
-    g_mp4Guest[charNo] = folder;
+    char standin[MP4_PATH_CAP];
+    const char *folder;
+    if (charNo < 0 || charNo >= 8) return;
+    folder = mp6_dvd_overlay_guest_get(mp6CharNo);
+    if (folder == NULL) folder = mp6_dvd_overlay_standin(mp6CharNo, standin, sizeof(standin)) ? standin : "";
+    if (strcmp(g_mp4Guest[charNo], folder) == 0) return;
+    if (mp6_path_copy_checked(g_mp4Guest[charNo], MP4_PATH_CAP, folder) != 0) g_mp4Guest[charNo][0] = '\0';
     g_mp4GuestGen++;
 }
 
@@ -495,7 +500,7 @@ static const char *mp4_guest_for_file(const char *path)
     int c;
     name = name != NULL ? name + 1 : path;
     for (c = 0; c < 8; c++) {
-        if (g_mp4Guest[c] != NULL && g_mp4Guest[c][0] != '\0' && strncmp(name, prefix[c], strlen(prefix[c])) == 0) return g_mp4Guest[c];
+        if (g_mp4Guest[c][0] != '\0' && strncmp(name, prefix[c], strlen(prefix[c])) == 0) return g_mp4Guest[c];
     }
     return NULL;
 }

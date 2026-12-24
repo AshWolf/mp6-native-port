@@ -6,6 +6,7 @@
 #ifndef MP6_DVD_OVERLAY_H
 #define MP6_DVD_OVERLAY_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* Builds the overlay for a freshly loaded FST. entryPaths[i] is the
@@ -39,5 +40,10 @@ const char *mp6_dvd_overlay_search_path(int i);
 #define MP6_OVERLAY_GUESTS 11
 void mp6_dvd_overlay_guest_set(int charNo, const char *folder);
 const char *mp6_dvd_overlay_guest_get(int charNo);
+
+/* Boo, Koopa Kid and Toadette have no body in MP4 and borrow a free one, so a skin folder over one of
+ * them carries every MP4 body in standin/<character>/mp4/. Puts that standin folder of the first live
+ * skin that has one for charNo in out; 0 when there is none. */
+int mp6_dvd_overlay_standin(int charNo, char *out, size_t cap);
 
 #endif /* MP6_DVD_OVERLAY_H */

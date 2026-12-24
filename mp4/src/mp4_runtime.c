@@ -87,12 +87,13 @@ void Mp4PlayerConfSync(void)
         mp4_GWPlayerCfg[i].character = CHARNO_NONE;
         mp4_GWPlayerCfg[i].pad_half = 0;
     }
-    /* pass 0: characters both games have; pass 1: MP6-only characters (substitutes) */
-    for (pass = 0; pass < 2; pass++) {
+    /* pass 0: characters both games have; pass 1: Toad, whose costumes are made for Donkey Kong's
+     * body; pass 2: the other MP6-only characters (substitutes) */
+    for (pass = 0; pass < 3; pass++) {
         for (i = 0; i < 4; i++) {
             s16 mp6 = GwPlayerConf[i].charNo;
             s16 want;
-            if (Mp4CharIsNative(mp6) != (pass == 0)) {
+            if (pass != (Mp4CharIsNative(mp6) ? 0 : mp6 == 7 ? 1 : 2)) {
                 continue;
             }
             want = Mp4CharFromMp6(mp6);
@@ -121,15 +122,15 @@ void Mp4PlayerConfSync(void)
         mp4_GWPlayerCfg[i].character = want;
         mp4_GWPlayerCfg[i].pad_half = 1;
     }
-    /* A guest who plays as one of them (mp6_costume_guest_set) does so in whatever body they got. */
+    /* A guest (mp6_costume_guest_set) or a costume follows its player into whatever body they got. */
     for (j = 0; j < CHARNO_MAX; j++) {
-        const char *folder = NULL;
+        s16 mp6 = -1;
         for (i = 0; i < 4; i++) {
             if (mp4_GWPlayerCfg[i].character == j) {
-                folder = mp6_dvd_overlay_guest_get(GwPlayerConf[i].charNo);
+                mp6 = GwPlayerConf[i].charNo;
             }
         }
-        mp4_dvd_guest_set(j, folder);
+        mp4_dvd_body_set(j, mp6);
     }
 }
 
