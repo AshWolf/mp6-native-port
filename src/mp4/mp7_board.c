@@ -32,9 +32,13 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
     X(m780, "Gimme\020a\020Brake") \
     X(m782, "Spin\020Off") \
     X(m784, "Duct\020&\020Cover") \
-    X(m789, "Bob-ombic\020Plague") \
+    X(m789, "Bob\075ombic\020Plague") \
     X(m790, "Unhappy\020Trails") \
-    X(m791, "Shock\020Absorbers")
+    X(m791, "Shock\020Absorbers") \
+    X(m777, "Synch\075row\075nicity") \
+    X(m779, "Hammer\020Spammer") \
+    X(m781, "Bumper\020to\020Bumper") \
+    X(m783, "Rope\020a\020Dope")
 
 static int g_first = -1, g_num;
 static int g_partner[4] = { -1, -1, -1, -1 };

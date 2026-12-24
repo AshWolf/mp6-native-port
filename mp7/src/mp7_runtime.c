@@ -80,3 +80,14 @@ void __construct_array(void *block, void (*ctor)(void *), void *dtor, u32 size, 
     u32 i;
     for (i = 0; i < num; i++) ctor((u8 *)block + i * size);
 }
+
+/* And its array destructor: last element first. */
+void __destroy_arr(void *block, void *dtor, u32 size, u32 num)
+{
+    u32 i;
+    for (i = num; i > 0; i--) ((void (*)(void *, s16))dtor)((u8 *)block + (i - 1) * size, -1);
+}
+
+/* Engine and runtime symbols the later games refer to directly. */
+void fn_800A7FB0(Quaternion *src, Quaternion *dst) { PSQUATNormalize(src, dst); }
+int __float_nan[1] = { 0x7FFFFFFF };
