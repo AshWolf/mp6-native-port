@@ -73,14 +73,19 @@ void mp7CoResume(void *co);
 void mp7CoYield(void);
 void mp7CoDestroy(void *co);
 
-/* MP7's sound effect and music IDs do not exist in MP6's banks: silent. */
-#define HuAudFXPlay(...) (-1)
-#define HuAudFXPlayPan(...) (-1)
-#define HuAudFXPlayVolPan(...) (-1)
-#define HuAudFXPlayDelayPan(...) (-1)
-#define HuAudFXPlayDelayVolPan(...) (-1)
-#define HuAudBGMPlay(...) (-1)
-#define HuAudJinglePlay(...) (-1)
-#define HuAudSStreamFadeOut(...) ((void)0)
+/* MP7's own sound effects and music: its bank and stream file are loaded beside MP6's
+ * (src/audio), at these id offsets. The engine's sounds keep MP6's ids. */
+#include "mp7_data.h"
+static inline int mp7SeId(int id) { return id < 0 ? id : id + MP7_SE_BASE; }
+#define HuAudFXPlay(id) HuAudFXPlay(mp7SeId(id))
+#define HuAudFXPlayPan(id, ...) HuAudFXPlayPan(mp7SeId(id), __VA_ARGS__)
+#define HuAudFXPlayVolPan(id, ...) HuAudFXPlayVolPan(mp7SeId(id), __VA_ARGS__)
+#define HuAudFXPlayDelayPan(id, ...) HuAudFXPlayDelayPan(mp7SeId(id), __VA_ARGS__)
+#define HuAudFXPlayDelayVolPan(id, ...) HuAudFXPlayDelayVolPan(mp7SeId(id), __VA_ARGS__)
+#define HuAudBGMPlay(id) HuAudBGMPlay((id) + MP7_STREAM_BASE)
+#define HuAudJinglePlay(id) HuAudJinglePlay((id) + MP7_STREAM_BASE)
+/* The game's sound group, on entry and exit (mp7_runtime.c). */
+void mp7SoundBegin(int game);
+void mp7SoundEnd(void);
 
 #endif

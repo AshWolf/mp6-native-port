@@ -46,10 +46,12 @@ int mp7m779_prolog(void)
     fn_1_23408();
     fn_1_29F58();
     mp7PlayerConfSetup();
+    mp7SoundBegin(779);
     ObjectSetup();
     return 0;
 }
 
 void mp7m779_epilog(void)
 {
+    mp7SoundEnd();
 }

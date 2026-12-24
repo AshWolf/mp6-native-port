@@ -19,26 +19,28 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
 #include "mp6_eight_player.h"
 #include "mp7_board.h"
 
+#include "mp7_data.h"
 #include <math.h>
 #include <stdio.h>
 
 #include <stdlib.h>
 #include <string.h>
 
-/* module, name on the roulette (\020 is the message encoding's word space) */
+/* module, its row in MP7's minigame table (the name is message 3/row), instruction picture (file of
+ * MP7's instpic) and first of its four instruction pages (message directory 0x2c) */
 #define MP7_BOARD_GAMES(X) \
-    X(m707, "Real\020Smoothie") \
-    X(m778, "Grin\020and\020Bar\020It") \
-    X(m780, "Gimme\020a\020Brake") \
-    X(m782, "Spin\020Off") \
-    X(m784, "Duct\020&\020Cover") \
-    X(m789, "Bob\075ombic\020Plague") \
-    X(m790, "Unhappy\020Trails") \
-    X(m791, "Shock\020Absorbers") \
-    X(m777, "Synch\075row\075nicity") \
-    X(m779, "Hammer\020Spammer") \
-    X(m781, "Bumper\020to\020Bumper") \
-    X(m783, "Rope\020a\020Dope")
+    X(m707, 6, 0x06, 0x17c) \
+    X(m778, 77, 0x4c, 0x186) \
+    X(m780, 79, 0x4e, 0x190) \
+    X(m782, 81, 0x50, 0x19a) \
+    X(m784, 83, 0x52, 0x1a4) \
+    X(m789, 88, 0x55, 0x1a9) \
+    X(m790, 89, 0x56, 0x1ae) \
+    X(m791, 90, 0x57, 0x1b3) \
+    X(m777, 76, 0x4b, 0x181) \
+    X(m779, 78, 0x4d, 0x18b) \
+    X(m781, 80, 0x4f, 0x195) \
+    X(m783, 82, 0x51, 0x19f)
 
 static int g_first = -1, g_num;
 static int g_partner[4] = { -1, -1, -1, -1 };
@@ -52,13 +54,32 @@ MBMODELID mbPlayerCharModelCreate(int charNo);
 
 static int g_picked;
 
+/* MP7's English text. Kept in the image: a window takes a message as a 32-bit address. */
+static u8 g_mess[0x30000];
+void *HuWinMesDataPtrGet(void *data, u32 messNum); /* game/window.c */
+
+static int LoadMess(void)
+{
+    DVDFileInfo fi;
+    int ok = 0;
+
+    if (!DVDOpen("mp7:/mess/messdata_eng.bin", &fi)) return 0;
+    if (fi.length <= sizeof(g_mess)) ok = DVDReadPrio(&fi, g_mess, (s32)fi.length, 0, 2) > 0;
+    DVDClose(&fi);
+    return ok;
+}
+
+static u32 Mess(int dir, int no)
+{
+    return (u32)(uintptr_t)HuWinMesDataPtrGet(g_mess, (u32)((dir << 16) | no));
+}
+
 void mp7_board_init(void)
 {
     static const struct {
-        s16 ovl;
-        const char *name;
+        s16 ovl, row, pic, inst;
     } games[] = {
-#define MP7_ROW(m, name) { DLL_mp7##m##dll, name },
+#define MP7_ROW(m, row, pic, inst) { DLL_mp7##m##dll, row, pic, inst },
         MP7_BOARD_GAMES(MP7_ROW)
 #undef MP7_ROW
     };
@@ -73,6 +94,10 @@ void mp7_board_init(void)
         OSReport("[MP7] eight-player: no Mario Party 7 disc files (mp7-disc), playing as usual\n");
         return;
     }
+    if (!LoadMess()) {
+        OSReport("[MP7] eight-player: no MP7 text, playing as usual\n");
+        return;
+    }
     for (count = 0; count < MG_TBL_CAPACITY && MgDataTbl[count].ovl != (u16)DLL_NONE; count++) {}
     g_first = count;
     for (i = 0; i < (int)(sizeof(games) / sizeof(games[0])) && count < MG_TBL_CAPACITY - 1; i++) {
@@ -82,9 +107,21 @@ void mp7_board_init(void)
         row->type = MG_TYPE_4P; /* four teams: the results screen pays each team's slot */
         row->flag = MG_FLAG_PORTED | MG_FLAG_4P | MG_FLAG_PACK_ALL;
         row->recordNo = MG_RECORD_NONE;
-        row->nameMes = (u32)(uintptr_t)games[i].name;
+        row->nameMes = Mess(3, games[i].row);
+        if (games[i].ovl == DLL_mp7m784dll) { /* MP7's "&" is an apostrophe in MP6's font */
+            static char ductName[] = "Duct\020and\020Cover";
+            row->nameMes = (u32)(uintptr_t)ductName;
+        }
         row->dataDir = DATA_inst; /* the games open their own; this is only closed afterwards */
-        for (j = 0; j < MG_TIME_MAX; j++) row->instPic[j][0] = DATANUM(DATA_instpic, 0);
+        {
+            static char noMovie[] = ""; /* the screen then shows the still picture */
+            for (j = 0; j < MG_TIME_MAX * MG_SUBGAME_MAX; j++) row->movie[j / MG_SUBGAME_MAX][j % MG_SUBGAME_MAX] = noMovie;
+        }
+        for (j = 0; j < MG_TIME_MAX; j++) row->instPic[j][0] = MP7_DATANUM(0x320000 | games[i].pic);
+        for (j = 0; j < MG_INST_TYPE_MAX; j++) {
+            int page; /* rules, controls, the partners' controls, advice */
+            for (page = 0; page < 4; page++) row->instMes[j][page] = Mess(0x2c, games[i].inst + page);
+        }
         g_num++;
     }
     memset(&MgDataTbl[count], 0, sizeof(MgDataTbl[count]));

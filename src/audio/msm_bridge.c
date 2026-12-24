@@ -138,6 +138,7 @@
  */
 
 #include "msm_internal.h"
+#include "mp7_data.h"
 #include "mp6_dvd_files.h" /* mp6_dvd_prefetch_range: a track start reads both channels */
 
 /* SAVESTATE CARVE-OUT. Placing this AFTER this TU's own includes is
@@ -512,14 +513,82 @@ BOOL msm_audio_file_size(const char *path, uint32_t *sizeOut)
     return TRUE;
 }
 
+/* mods: MP7's stream file, ids MP7_STREAM_BASE + n. Its coefficient tables follow MP6's in
+ * g_coef. */
+#define MP7_PDT_PATH MP7_DVD_PATH_PREFIX "/sound/MP7_Str.pdt"
+static struct {
+    uint32_t fileSize, sampOfs, packBase, packSize;
+    int streams, coefFirst, coefNum;
+    uint32_t *list;
+    uint8_t *pack;
+} g_pdt7;
+
+static BOOL pdt_read_path(const char *path, uint32_t offset, uint32_t length, void *dst);
+
 static BOOL pdt_read_range(uint32_t offset, uint32_t length, void *dst)
+{
+    return pdt_read_path(g_pdtPath, offset, length, dst);
+}
+
+static void mp7_pdt_init(void)
+{
+    uint8_t hdr[32], *list = NULL, *coef = NULL;
+    uint32_t listOfs, coefOfs, packOfs, sampOfs;
+    MP6AdpcmCoefTable *all;
+    DVDFileInfo fi;
+    int i, p, streams, coefNum;
+
+    memset(&g_pdt7, 0, sizeof(g_pdt7));
+    if (!DVDOpen(MP7_PDT_PATH, &fi)) return;
+    g_pdt7.fileSize = fi.length;
+    DVDClose(&fi);
+    if (!pdt_read_path(MP7_PDT_PATH, 0, sizeof(hdr), hdr) || be16(hdr) != MSM_PDT_FILE_VERSION_LOCAL) return;
+    streams = (int)be16(hdr + 2);
+    listOfs = be32(hdr + 16);
+    coefOfs = be32(hdr + 20);
+    packOfs = be32(hdr + 24);
+    sampOfs = be32(hdr + 28);
+    if (streams <= 0 || streams > 0x800 || coefOfs < listOfs + (uint32_t)streams * 4 || packOfs <= coefOfs ||
+        sampOfs <= packOfs || sampOfs > g_pdt7.fileSize || sampOfs - packOfs > 0x1000000u) return;
+    coefNum = (int)((packOfs - coefOfs) / 32);
+    list = (uint8_t *)malloc((size_t)streams * 4);
+    coef = (uint8_t *)malloc((size_t)coefNum * 32);
+    g_pdt7.list = (uint32_t *)malloc((size_t)streams * 4);
+    g_pdt7.pack = (uint8_t *)malloc(sampOfs - packOfs);
+    all = (MP6AdpcmCoefTable *)realloc(g_coef, (size_t)(g_numCoef + coefNum) * sizeof(*all));
+    if (all != NULL) g_coef = all;
+    if (list && coef && all && g_pdt7.list && g_pdt7.pack &&
+        pdt_read_path(MP7_PDT_PATH, listOfs, (uint32_t)streams * 4, list) &&
+        pdt_read_path(MP7_PDT_PATH, coefOfs, (uint32_t)coefNum * 32, coef) &&
+        pdt_read_path(MP7_PDT_PATH, packOfs, sampOfs - packOfs, g_pdt7.pack)) {
+        for (i = 0; i < streams; i++) g_pdt7.list[i] = be32(list + (size_t)i * 4);
+        for (i = 0; i < coefNum; i++) {
+            for (p = 0; p < 8; p++) {
+                g_coef[g_numCoef + i].coef[p][0] = (int16_t)be16(coef + (size_t)i * 32 + (size_t)p * 4);
+                g_coef[g_numCoef + i].coef[p][1] = (int16_t)be16(coef + (size_t)i * 32 + (size_t)p * 4 + 2);
+            }
+        }
+        g_pdt7.coefFirst = g_numCoef;
+        g_pdt7.coefNum = coefNum;
+        g_numCoef += coefNum;
+        g_pdt7.sampOfs = sampOfs;
+        g_pdt7.packBase = packOfs;
+        g_pdt7.packSize = sampOfs - packOfs;
+        g_pdt7.streams = streams;
+        printf("[AUDIO] MP7 streams: %d\n", streams);
+    }
+    free(list);
+    free(coef);
+}
+
+static BOOL pdt_read_path(const char *path, uint32_t offset, uint32_t length, void *dst)
 {
     DVDFileInfo fi;
     BOOL ok;
 
     if (length == 0) return TRUE;
-    if (!DVDOpen(g_pdtPath, &fi)) {
-        fprintf(stderr, "[AUDIO] msm_bridge: DVDOpen(\"%s\") failed\n", g_pdtPath);
+    if (!DVDOpen(path, &fi)) {
+        fprintf(stderr, "[AUDIO] msm_bridge: DVDOpen(\"%s\") failed\n", path);
         return FALSE;
     }
     if (dst == NULL || length > (uint32_t)INT_MAX ||
@@ -544,14 +613,23 @@ BOOL msm_pdt_get_pack(int streamId, PdtPack *out)
     uint32_t absOfs, rel;
     const uint8_t *p;
 
+    out->bank = 0;
     if (!g_pdtReady) return FALSE;
-    if (streamId < 0 || streamId >= g_streamMax) return FALSE;
-    absOfs = g_packListOfs[streamId];
-    if (absOfs == 0) return FALSE; /* MSM_ERR_REMOVEDID -- no pack defined for this id */
-    if (absOfs < g_packBlobBase) return FALSE;
-    rel = absOfs - g_packBlobBase;
-    if ((uint64_t)rel + 32 > g_packBlobSize) return FALSE; /* defensive: corrupt/out-of-range offset */
-    p = g_packBlob + rel;
+    if (streamId >= MP7_STREAM_BASE && streamId < MP7_STREAM_BASE + g_pdt7.streams) {
+        absOfs = g_pdt7.list[streamId - MP7_STREAM_BASE];
+        if (absOfs < g_pdt7.packBase || (uint64_t)(absOfs - g_pdt7.packBase) + 32 > g_pdt7.packSize)
+            return FALSE;
+        p = g_pdt7.pack + (absOfs - g_pdt7.packBase);
+        out->bank = 1;
+    } else {
+        if (streamId < 0 || streamId >= g_streamMax) return FALSE;
+        absOfs = g_packListOfs[streamId];
+        if (absOfs == 0) return FALSE; /* MSM_ERR_REMOVEDID -- no pack defined for this id */
+        if (absOfs < g_packBlobBase) return FALSE;
+        rel = absOfs - g_packBlobBase;
+        if ((uint64_t)rel + 32 > g_packBlobSize) return FALSE; /* defensive: corrupt/out-of-range offset */
+        p = g_packBlob + rel;
+    }
 
     out->flag = p[0];
     out->vol  = (int8_t)p[1];
@@ -570,6 +648,10 @@ BOOL msm_pdt_get_pack(int streamId, PdtPack *out)
     out->subCoefIdx[0]   = (int16_t)be16(p + 20);
     out->subSampleOfs[1] = be32(p + 24);
     out->subCoefIdx[1]   = (int16_t)be16(p + 28);
+    if (out->bank) {
+        out->subCoefIdx[0] = (int16_t)(out->subCoefIdx[0] + g_pdt7.coefFirst);
+        out->subCoefIdx[1] = (int16_t)(out->subCoefIdx[1] + g_pdt7.coefFirst);
+    }
     return TRUE;
 }
 
@@ -615,6 +697,7 @@ typedef struct {
     uint32_t sampleOfs[2];
     int16_t coefIdx[2];
     int stereo;
+    int bank; /* mods: 1 = MP7_Str.pdt */
     MP6AdpcmState state[2];
 } MsmStreamJob;
 
@@ -637,12 +720,12 @@ static int mp6_stream_sync_decode(void)
 }
 
 /* Validates one sub-stream's whole ADPCM span before any of it is decoded. */
-static s32 msm_substream_check(uint32_t sampleOfs, int16_t coefIdx, uint32_t numFrames)
+static s32 msm_substream_check(int bank, uint32_t sampleOfs, int16_t coefIdx, uint32_t numFrames)
 {
     if (numFrames == 0 ||
         numFrames > UINT32_MAX / 8 ||
         !mp6_msm_decode_budget_valid((uint64_t)numFrames * 14u, 4u) ||
-        !mp6_msm_span_valid_u32(g_pdtFileSize, sampleOfs, numFrames * 8)) {
+        !mp6_msm_span_valid_u32(bank ? g_pdt7.fileSize : g_pdtFileSize, sampleOfs, numFrames * 8)) {
         fprintf(stderr, "[AUDIO] msm_bridge: invalid ADPCM sample span "
                 "(offset=%u frames=%u file=%u)\n",
                 (unsigned)sampleOfs, (unsigned)numFrames, (unsigned)g_pdtFileSize);
@@ -679,7 +762,8 @@ static s32 msm_stream_job_decode(MsmStreamJob *job, int16_t *pcm, uint32_t count
         goto done;
     }
     for (s = 0; s <= job->stereo; s++) {
-        if (!pdt_read_range(job->sampleOfs[s] + job->nextFrame * 8, n * 8, raw)) {
+        if (!pdt_read_path(job->bank ? MP7_PDT_PATH : g_pdtPath,
+                           job->sampleOfs[s] + job->nextFrame * 8, n * 8, raw)) {
             result = MSM_ERR_READFAIL;
             goto done;
         }
@@ -740,7 +824,8 @@ static void msm_stream_job_read_ahead(MsmStreamJob *job)
     if (want > job->adpcmFrames) want = job->adpcmFrames;
     if (from >= want || want - from < job->framesPerSecond) return; /* a second at a time */
     for (s = 0; s <= job->stereo; s++) {
-        mp6_dvd_prefetch_range(g_pdtPath, job->sampleOfs[s] + from * 8, (want - from) * 8);
+        mp6_dvd_prefetch_range(job->bank ? MP7_PDT_PATH : g_pdtPath, job->sampleOfs[s] + from * 8,
+                               (want - from) * 8);
     }
     job->prefetchedFrame = want;
 }
@@ -1122,6 +1207,7 @@ s32 msmSysInit(MSM_INIT *init, MSM_ARAM *aram)
     /* Parse the SEPARATE MP6_SND.msm SFX bank (see this file's own big
      * SFX header comment above msm_se_bank_init). Never blocks boot --
      * see that function's own header comment. */
+    if (g_pdtReady) mp7_pdt_init();
     msm_se_bank_init(init->msmPath);
 
     /* Test-only diagnostic aid, opt-in via MP6_AUDIO_SELFTEST_SE (a comma-
@@ -1611,7 +1697,9 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
         printf("[AUDIO] msmStreamPlay: no .pdt loaded on this checkout -- returning MSM_ERR_OPENFAIL\n");
         return MSM_ERR_OPENFAIL;
     }
-    if (streamId < 0 || streamId >= g_streamMax) return MSM_ERR_INVALIDID;
+    if (streamId < 0 || (streamId >= g_streamMax &&
+                         (streamId < MP7_STREAM_BASE || streamId >= MP7_STREAM_BASE + g_pdt7.streams)))
+        return MSM_ERR_INVALIDID;
     if (!msm_pdt_get_pack(streamId, &pack)) return MSM_ERR_REMOVEDID;
 
     if (streamParam && (streamParam->flag & MSM_STREAMPARAM_CHAN)) {
@@ -1657,13 +1745,14 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
         job.adpcmFrames = adpcmFrames;
         job.framesPerSecond = ((pack.frq ? pack.frq : MP6_MSM_OUT_RATE) + 13u) / 14u;
         job.stereo = stereo;
+        job.bank = pack.bank;
         job.sampleOfs[0] = pack.subSampleOfs[0];
         job.coefIdx[0] = pack.subCoefIdx[0];
         job.sampleOfs[1] = pack.subSampleOfs[1];
         job.coefIdx[1] = pack.subCoefIdx[1];
-        decodeResult = msm_substream_check(job.sampleOfs[0], job.coefIdx[0], adpcmFrames);
+        decodeResult = msm_substream_check(job.bank, job.sampleOfs[0], job.coefIdx[0], adpcmFrames);
         if (decodeResult == 0 && stereo) {
-            decodeResult = msm_substream_check(job.sampleOfs[1], job.coefIdx[1], adpcmFrames);
+            decodeResult = msm_substream_check(job.bank, job.sampleOfs[1], job.coefIdx[1], adpcmFrames);
         }
         if (decodeResult == 0) {
             /* Only the head now; mp6_msm_stream_decode_ahead fills the rest. */
@@ -1673,8 +1762,8 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam)
             /* Both channels' heads are read one after the other below; on
              * the web each is a round trip to the page, so start both now. */
             if (stereo) {
-                mp6_dvd_prefetch_range(g_pdtPath, job.sampleOfs[0], head * 8);
-                mp6_dvd_prefetch_range(g_pdtPath, job.sampleOfs[1], head * 8);
+                mp6_dvd_prefetch_range(job.bank ? MP7_PDT_PATH : g_pdtPath, job.sampleOfs[0], head * 8);
+                mp6_dvd_prefetch_range(job.bank ? MP7_PDT_PATH : g_pdtPath, job.sampleOfs[1], head * 8);
             }
             traceStart = mp6_load_trace_begin();
             decodeResult = msm_stream_job_decode(&job, interleaved, head);
@@ -2162,6 +2251,7 @@ int msmSePlay(int seId, MSM_SEPARAM *param)
         printf("[AUDIO] msmSePlay: no .msm bank loaded on this checkout -- returning MSM_ERR_OPENFAIL\n");
         return MSM_ERR_OPENFAIL;
     }
+    seId = msm_bank7_se_index(seId);
     if (seId < 0 || seId >= g_seDefCount) return MSM_ERR_INVALIDID;
     def = &g_seDefs[seId];
     if (def->gid == 0xFFFF) return MSM_ERR_REMOVEDID; /* the real msmSePlay's own removed-id
@@ -2309,7 +2399,7 @@ int msmSePlay(int seId, MSM_SEPARAM *param)
     byteLen = adpcmFrames * 8;
     if (!mp6_msm_span_valid_u32(sampPoolSize, info.offset, byteLen) ||
         (uint64_t)sampPoolFileOfs + info.offset > UINT32_MAX ||
-        !mp6_msm_span_valid_u32(g_msmFileSize,
+        !mp6_msm_span_valid_u32(msm_bank_file_size(def->gid),
                                 (uint32_t)((uint64_t)sampPoolFileOfs + info.offset), byteLen)) {
         fprintf(stderr, "[AUDIO] msmSePlay: seId=%d sample span escapes its group pool "
                 "(offset=%u bytes=%u pool=%u)\n", seId, (unsigned)info.offset,

@@ -24,10 +24,12 @@ int mp7m781_prolog(void)
     fn_1_1E918();
     fn_1_230F8();
     mp7PlayerConfSetup();
+    mp7SoundBegin(781);
     ObjectSetup();
     return 0;
 }
 
 void mp7m781_epilog(void)
 {
+    mp7SoundEnd();
 }

@@ -8,10 +8,12 @@ int mp7m778_prolog(void)
 {
     mp7_m778_main_reset();
     mp7PlayerConfSetup();
+    mp7SoundBegin(778);
     ObjectSetup();
     return 0;
 }
 
 void mp7m778_epilog(void)
 {
+    mp7SoundEnd();
 }

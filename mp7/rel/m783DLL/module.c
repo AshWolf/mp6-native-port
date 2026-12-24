@@ -32,10 +32,12 @@ int mp7m783_prolog(void)
     fn_1_DDE8();
     fn_1_E438();
     mp7PlayerConfSetup();
+    mp7SoundBegin(783);
     ObjectSetup();
     return 0;
 }
 
 void mp7m783_epilog(void)
 {
+    mp7SoundEnd();
 }

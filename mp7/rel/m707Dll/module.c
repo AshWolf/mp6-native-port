@@ -18,10 +18,12 @@ int mp7m707_prolog(void)
     mp7_m707_player_reset();
     mp7_m707_stage_reset();
     mp7PlayerConfSetup();
+    mp7SoundBegin(707);
     ObjectSetup();
     return 0;
 }
 
 void mp7m707_epilog(void)
 {
+    mp7SoundEnd();
 }

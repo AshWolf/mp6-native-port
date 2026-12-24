@@ -20,10 +20,12 @@ int mp7m791_prolog(void)
     mp7_m791_map_reset();
     mp7_m791_player_reset();
     mp7PlayerConfSetup();
+    mp7SoundBegin(791);
     ObjectSetup();
     return 0;
 }
 
 void mp7m791_epilog(void)
 {
+    mp7SoundEnd();
 }

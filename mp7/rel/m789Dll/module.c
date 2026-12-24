@@ -20,10 +20,12 @@ int mp7m789_prolog(void)
     mp7_m789_prop_reset();
     mp7_m789_stage_reset();
     mp7PlayerConfSetup();
+    mp7SoundBegin(789);
     ObjectSetup();
     return 0;
 }
 
 void mp7m789_epilog(void)
 {
+    mp7SoundEnd();
 }

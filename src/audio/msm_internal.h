@@ -101,6 +101,7 @@ typedef struct {
     uint32_t loopStartByte;
     uint32_t subSampleOfs[2];
     int16_t subCoefIdx[2];
+    uint8_t bank; /* mods: 1 = MP7_Str.pdt */
 } PdtPack;
 
 /* Fade-envelope action, shared by both MsmChan (BGM) and MsmSeVoice (SFX)
@@ -297,7 +298,7 @@ extern MsmChan g_chan[MP6_MSM_MAX_CHAN];
  * real engine's own dynamic-stack caps (MSM_INFO.stackDepthA/B = 0/8 on
  * this disc, logged at init) + msmSysLoadGroupBase's own extra-base-group
  * headroom (real cap: baseGrpNo < 0xF, msmsys.c) still fit with margin. */
-#define MP6_MSM_MAX_SE_GROUPS 24
+#define MP6_MSM_MAX_SE_GROUPS 32
 
 extern int g_msmReady;
 extern uint32_t g_msmFileSize;
@@ -454,7 +455,8 @@ typedef struct {
 typedef struct {
     uint16_t gid;
     int8_t stackNo;    /* which real-engine stack (A=0/B=1) -- informational here */
-    int8_t subGrpId;   /* ANOTHER grpInfo INDEX to co-load first (0 = none) --
+    uint8_t bank;      /* mods: 0 = MP6's bank, 1 = MP7's (appended entries) */
+    int16_t subGrpId;  /* ANOTHER grpInfo INDEX to co-load first (0 = none) --
                           real msmSysLoadGroupSub loads it alongside, msmsys.c */
     uint32_t dataOfs, dataSize;   /* metadata blob, relative to header.grpDataOfs */
     uint32_t sampOfs, sampSize;   /* sample pool, relative to header.sampOfs */
@@ -680,6 +682,9 @@ MsmSeVoice *find_sfx_voice_by_no(int seNo);
 
 /* ---- defined in msm_bank.c */
 BOOL msm_read_range(uint32_t offset, uint32_t length, void *dst);
+/* mods: MP7's bank, appended to the MP6 tables. */
+int msm_bank7_se_index(int seId);
+uint32_t msm_bank_file_size(uint16_t gid);
 /* Game thread, once per tick (msmSysRegularProc): read the next piece of
  * the loaded groups' sample pools, then decode the next slice of their long
  * samples into MsmSeGroup.decoded. */

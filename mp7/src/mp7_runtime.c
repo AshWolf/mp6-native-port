@@ -91,3 +91,21 @@ void __destroy_arr(void *block, void *dtor, u32 size, u32 num)
 /* Engine and runtime symbols the later games refer to directly. */
 void fn_800A7FB0(Quaternion *src, Quaternion *dst) { PSQUATNormalize(src, dst); }
 int __float_nan[1] = { 0x7FFFFFFF };
+
+/* MP7's own table (main.dol sndGrpTable): the group of its bank each eight-player game uses. */
+void mp7_snd_load(int grp); /* src/audio/msm_bank.c */
+void mp7_snd_unload(void);
+
+void mp7SoundBegin(int game)
+{
+    static const struct { s16 game, grp; } kGroup[] = {
+        { 707, 36 },  { 777, 106 }, { 778, 107 }, { 779, 108 }, { 780, 109 }, { 781, 110 },
+        { 782, 111 }, { 783, 112 }, { 784, 113 }, { 789, 118 }, { 790, 119 }, { 791, 120 },
+    };
+    int i;
+    for (i = 0; i < (int)(sizeof(kGroup) / sizeof(kGroup[0])); i++) {
+        if (kGroup[i].game == game) mp7_snd_load(kGroup[i].grp);
+    }
+}
+
+void mp7SoundEnd(void) { mp7_snd_unload(); }

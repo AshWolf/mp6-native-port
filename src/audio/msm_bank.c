@@ -12,6 +12,7 @@
 #include "msm_internal.h"
 #include "mp6_dvd_files.h" /* mp6_dvd_prefetch_range: a group's sample pool is fetched ahead */
 #include "mp6_host_section.h" /* savestate carve-out -- see msm_bridge.c */
+#include "mp7_data.h"
 
 static char g_msmPath[512];
 int g_msmReady;
@@ -43,14 +44,46 @@ void mp6_grp_unlock(void) { mp6_host_mutex_unlock(&g_grpLock); }
  * MP6_SND.msm bank access + fx->sample resolution. See the
  * MsmSeGroup/MsmFxEntry declarations above for the full format writeup.
  * ======================================================================= */
+/* mods: MP7's bank. Its SE definitions and groups are appended to the MP6 tables; its group ids
+ * are offset by MP7_GID_BASE, which also says which file a loaded group reads from. */
+#define MP7_BANK_PATH MP7_DVD_PATH_PREFIX "/sound/MP7_SND.msm"
+static struct {
+    uint32_t fileSize, grpDataOfs, sampOfs;
+    int seFirst, seCount, grpFirst, grpCount;
+    uint8_t base[32];
+    int baseNum;
+} g_bank7;
+
+static BOOL msm_read_path(const char *path, uint32_t offset, uint32_t length, void *dst);
+
 BOOL msm_read_range(uint32_t offset, uint32_t length, void *dst)
+{
+    return msm_read_path(g_msmPath, offset, length, dst);
+}
+
+static const char *msm_bank_path(int bank7) { return bank7 ? MP7_BANK_PATH : g_msmPath; }
+
+static BOOL msm_read_bank(int bank7, uint32_t offset, uint32_t length, void *dst)
+{
+    return msm_read_path(msm_bank_path(bank7), offset, length, dst);
+}
+
+uint32_t msm_bank_file_size(uint16_t gid) { return gid >= MP7_GID_BASE ? g_bank7.fileSize : g_msmFileSize; }
+
+int msm_bank7_se_index(int seId)
+{
+    if (seId < MP7_SE_BASE) return seId;
+    return seId - MP7_SE_BASE < g_bank7.seCount ? g_bank7.seFirst + seId - MP7_SE_BASE : -1;
+}
+
+static BOOL msm_read_path(const char *path, uint32_t offset, uint32_t length, void *dst)
 {
     DVDFileInfo fi;
     BOOL ok;
 
     if (length == 0) return TRUE;
-    if (!DVDOpen(g_msmPath, &fi)) {
-        fprintf(stderr, "[AUDIO] msm_bridge: DVDOpen(\"%s\") failed\n", g_msmPath);
+    if (!DVDOpen(path, &fi)) {
+        fprintf(stderr, "[AUDIO] msm_bridge: DVDOpen(\"%s\") failed\n", path);
         return FALSE;
     }
     if (dst == NULL || length > (uint32_t)INT_MAX ||
@@ -83,7 +116,7 @@ BOOL msm_read_sample(uint16_t gid, int grpIdx, uint32_t poolFileOfs, uint32_t of
         return TRUE;
     }
     mp6_grp_unlock();
-    return msm_read_range(poolFileOfs + offset, length, dst);
+    return msm_read_bank(gid >= MP7_GID_BASE, poolFileOfs + offset, length, dst);
 }
 
 /* =======================================================================
@@ -145,7 +178,8 @@ void msm_se_pool_fill(void)
         if (!G->inUse || G->samplePool == NULL || G->poolFilled >= G->sampPoolSize) continue;
         n = G->sampPoolSize - G->poolFilled;
         if (n > budget) n = budget;
-        if (!msm_read_range(G->sampPoolFileOfs + G->poolFilled, n, G->samplePool + G->poolFilled)) {
+        if (!msm_read_bank(G->gid >= MP7_GID_BASE, G->sampPoolFileOfs + G->poolFilled, n,
+                           G->samplePool + G->poolFilled)) {
             free(G->samplePool); /* sounds of this group read the disc instead */
             G->samplePool = NULL;
             G->poolFilled = 0;
@@ -1090,9 +1124,9 @@ s32 msm_se_group_materialize(MsmSeGroup *G, int grpIdx, int baseGrpF,
     if (G == NULL || grpIdx <= 0 || grpIdx >= g_grpInfoCount) return MP6_MSM_ERR_64;
     gi = &g_grpInfo[grpIdx];
     if (gi->dataSize < 12 ||
-        (uint64_t)g_msmGrpDataOfs + gi->dataOfs > UINT32_MAX ||
-        !mp6_msm_span_valid_u32(g_msmFileSize,
-                                (uint32_t)((uint64_t)g_msmGrpDataOfs + gi->dataOfs),
+        (uint64_t)(gi->bank ? g_bank7.grpDataOfs : g_msmGrpDataOfs) + gi->dataOfs > UINT32_MAX ||
+        !mp6_msm_span_valid_u32(gi->bank ? g_bank7.fileSize : g_msmFileSize,
+                                (uint32_t)((uint64_t)(gi->bank ? g_bank7.grpDataOfs : g_msmGrpDataOfs) + gi->dataOfs),
                                 gi->dataSize)) {
         fprintf(stderr, "[AUDIO] se_group_materialize(%s): grpIdx=%d gid=%u has an invalid data blob\n",
                 why, grpIdx, (unsigned)gi->gid);
@@ -1102,8 +1136,8 @@ s32 msm_se_group_materialize(MsmSeGroup *G, int grpIdx, int baseGrpF,
     memset(G, 0, sizeof(*G));
     G->blob = (uint8_t *)malloc(gi->dataSize);
     if (!G->blob) return MSM_ERR_OUTOFMEM;
-    if (!msm_read_range((uint32_t)((uint64_t)g_msmGrpDataOfs + gi->dataOfs),
-                        gi->dataSize, G->blob)) {
+    if (!msm_read_bank(gi->bank, (uint32_t)((uint64_t)(gi->bank ? g_bank7.grpDataOfs : g_msmGrpDataOfs) + gi->dataOfs),
+                       gi->dataSize, G->blob)) {
         msm_se_group_unload(G);
         return MSM_ERR_READFAIL;
     }
@@ -1113,7 +1147,7 @@ s32 msm_se_group_materialize(MsmSeGroup *G, int grpIdx, int baseGrpF,
     G->poolOfs = be32(G->blob + 0);
     G->projOfs = be32(G->blob + 4);
     G->sdirOfs = be32(G->blob + 8);
-    G->sampPoolFileOfs = g_msmSampOfsHdr + gi->sampOfs;
+    G->sampPoolFileOfs = (gi->bank ? g_bank7.sampOfs : g_msmSampOfsHdr) + gi->sampOfs;
     G->sampPoolSize = gi->sampSize;
     G->baseGrpF = baseGrpF;
     G->dynBaseF = dynBaseF;
@@ -1126,7 +1160,8 @@ s32 msm_se_group_materialize(MsmSeGroup *G, int grpIdx, int baseGrpF,
         msm_se_group_unload(G);
         return MSM_ERR_INVALIDFILE;
     }
-    if (msm_find_group_data(G, gi->gid, &groupDataOff)) {
+    /* The blob knows its group by the bank's own id. */
+    if (msm_find_group_data(G, (uint16_t)(gi->gid - (gi->bank ? MP7_GID_BASE : 0)), &groupDataOff)) {
         resolve_fx_table(G, groupDataOff);
     }
     if (G->parseError) {
@@ -1187,7 +1222,8 @@ static s32 se_group_load(int grpIdx, int baseGrpF, int dynBaseF, const char *why
         uint64_t traceStart = mp6_load_trace_begin();
         materializeResult = msm_se_group_materialize(G, grpIdx, baseGrpF, dynBaseF, why);
         if (materializeResult == 0 && G->sampPoolSize != 0 &&
-            mp6_msm_span_valid_u32(g_msmFileSize, G->sampPoolFileOfs, G->sampPoolSize)) {
+            mp6_msm_span_valid_u32(msm_bank_file_size(G->gid), G->sampPoolFileOfs,
+                                   G->sampPoolSize)) {
             /* The sample pool comes in with the group, as the real engine
              * loads it into ARAM, but over the next ticks (msm_se_pool_fill)
              * rather than inside this load; where reads are round trips (the
@@ -1196,7 +1232,8 @@ static s32 se_group_load(int grpIdx, int baseGrpF, int dynBaseF, const char *why
             G->samplePool = (uint8_t *)malloc(G->sampPoolSize);
             G->poolFilled = 0;
             if (G->samplePool != NULL) {
-                mp6_dvd_prefetch_range(g_msmPath, G->sampPoolFileOfs, G->sampPoolSize);
+                mp6_dvd_prefetch_range(msm_bank_path(G->gid >= MP7_GID_BASE), G->sampPoolFileOfs,
+                                       G->sampPoolSize);
             }
         }
         if (G->samplePool != NULL) {
@@ -1217,6 +1254,8 @@ static s32 se_group_load(int grpIdx, int baseGrpF, int dynBaseF, const char *why
     return 0;
 }
 
+
+static void msm_bank7_init(void);
 
 /* Parses MP6_SND.msm (header -> MSM_INFO's baseGrp[] -> SE table -> each
  * base group's own data blob -> its FX_DATA -> per-group fx index). Called
@@ -1368,6 +1407,7 @@ void msm_se_bank_init(const char *msmPath)
             const uint8_t *gi = giRaw + (size_t)i * 32;
             g_grpInfo[i].gid = (uint16_t)be16(gi + 0);
             g_grpInfo[i].stackNo = (int8_t)gi[2];
+            g_grpInfo[i].bank = 0;
             g_grpInfo[i].subGrpId = (int8_t)gi[3];
             g_grpInfo[i].dataOfs = be32(gi + 4);
             g_grpInfo[i].dataSize = be32(gi + 8);
@@ -1457,6 +1497,112 @@ void msm_se_bank_init(const char *msmPath)
     mp6_se_loop_census();
     mp6_se_env_census();
     mp6_se_macro_dump();
+    msm_bank7_init();
+}
+
+/* mods: appends MP7's SE table and group directory, when the MP7 disc files are there. Nothing is
+ * loaded until an MP7 minigame asks (mp7_snd_load). */
+static void msm_bank7_init(void)
+{
+    uint8_t hdr[0x60], info[64];
+    DVDFileInfo fi;
+    uint8_t *seRaw = NULL, *giRaw = NULL;
+    MsmSeDef *defs;
+    MsmGrpInfo *grps;
+    uint32_t seOfs, seSize, giOfs, giSize;
+    int i, nSe, nGrp;
+
+    memset(&g_bank7, 0, sizeof(g_bank7));
+    if (!DVDOpen(MP7_BANK_PATH, &fi)) return;
+    g_bank7.fileSize = fi.length;
+    DVDClose(&fi);
+    if (!msm_read_bank(1, 0, sizeof(hdr), hdr) || be32(hdr) != 0x47534E44u || be32(hdr + 4) != 2u ||
+        !msm_read_bank(1, be32(hdr + 16), sizeof(info), info)) {
+        fprintf(stderr, "[AUDIO] MP7 bank: unreadable header -- MP7 sounds stay silent\n");
+        return;
+    }
+    giOfs = be32(hdr + 32);
+    giSize = be32(hdr + 36);
+    seOfs = be32(hdr + 48);
+    seSize = be32(hdr + 52);
+    g_bank7.grpDataOfs = be32(hdr + 56);
+    g_bank7.sampOfs = be32(hdr + 64);
+    nSe = (int)(seSize / 16);
+    nGrp = (int)(giSize / 32);
+    if (nSe <= 0 || nSe > 0x4000 || nGrp <= 0 || nGrp > 0x1000 || info[40] > sizeof(g_bank7.base) - 9) return;
+    seRaw = (uint8_t *)malloc(seSize);
+    giRaw = (uint8_t *)malloc(giSize);
+    defs = (MsmSeDef *)realloc(g_seDefs, (size_t)(g_seDefCount + nSe) * sizeof(*defs));
+    if (defs != NULL) g_seDefs = defs;
+    grps = (MsmGrpInfo *)realloc(g_grpInfo, (size_t)(g_grpInfoCount + nGrp) * sizeof(*grps));
+    if (grps != NULL) g_grpInfo = grps;
+    if (!seRaw || !giRaw || !defs || !grps || !msm_read_bank(1, seOfs, seSize, seRaw) ||
+        !msm_read_bank(1, giOfs, giSize, giRaw)) {
+        fprintf(stderr, "[AUDIO] MP7 bank: tables unreadable -- MP7 sounds stay silent\n");
+        free(seRaw);
+        free(giRaw);
+        return;
+    }
+    g_bank7.seFirst = g_seDefCount;
+    g_bank7.grpFirst = g_grpInfoCount;
+    for (i = 0; i < nSe; i++) {
+        const uint8_t *e = seRaw + (size_t)i * 16;
+        MsmSeDef *d = &g_seDefs[g_bank7.seFirst + i];
+        d->gid = (uint16_t)be16(e + 0);
+        if (d->gid != 0xFFFF) d->gid = (uint16_t)(d->gid + MP7_GID_BASE);
+        d->fxId = (uint16_t)be16(e + 2);
+        d->vol = (int8_t)e[4];
+        d->pan = (int8_t)e[5];
+    }
+    for (i = 0; i < nGrp; i++) {
+        const uint8_t *e = giRaw + (size_t)i * 32;
+        MsmGrpInfo *g = &g_grpInfo[g_bank7.grpFirst + i];
+        g->gid = (uint16_t)(be16(e + 0) + MP7_GID_BASE);
+        g->stackNo = (int8_t)e[2];
+        g->bank = 1;
+        g->subGrpId = (int8_t)e[3] > 0 ? (int16_t)(g_bank7.grpFirst + (int8_t)e[3]) : 0;
+        g->dataOfs = be32(e + 4);
+        g->dataSize = be32(e + 8);
+        g->sampOfs = be32(e + 12);
+        g->sampSize = be32(e + 16);
+        if (g->dataSize > (uint32_t)INT_MAX || g->sampSize > (uint32_t)INT_MAX) g->dataSize = 0;
+    }
+    g_bank7.baseNum = info[40];
+    memcpy(g_bank7.base, info + 41, (size_t)g_bank7.baseNum);
+    g_bank7.seCount = nSe;
+    g_bank7.grpCount = nGrp;
+    g_seDefCount += nSe;
+    g_grpInfoCount += nGrp;
+    free(seRaw);
+    free(giRaw);
+    printf("[AUDIO] MP7 bank: %d SE defs, %d groups, %d base\n", nSe, nGrp, g_bank7.baseNum);
+}
+
+/* Game thread. Loads MP7 group `grp` (and what it shares) plus MP7's base groups. */
+void mp7_snd_load(int grp)
+{
+    int i;
+    if (!g_msmReady || grp <= 0 || grp >= g_bank7.grpCount) return;
+    mp6_grp_lock();
+    for (i = 0; i < g_bank7.baseNum; i++) {
+        if (g_bank7.base[i] > 0 && g_bank7.base[i] < g_bank7.grpCount)
+            se_group_load(g_bank7.grpFirst + g_bank7.base[i], 0, 0, "mp7-base");
+    }
+    grp += g_bank7.grpFirst;
+    if (g_grpInfo[grp].subGrpId > 0) se_group_load(g_grpInfo[grp].subGrpId, 0, 0, "mp7-sub");
+    se_group_load(grp, 0, 0, "mp7-game");
+    mp6_grp_unlock();
+}
+
+/* Game thread. Drops every MP7 group (their voices hold their own copy of the sample). */
+void mp7_snd_unload(void)
+{
+    int i;
+    mp6_grp_lock();
+    for (i = 0; i < MP6_MSM_MAX_SE_GROUPS; i++) {
+        if (g_seGroups[i].inUse && g_seGroups[i].gid >= MP7_GID_BASE) msm_se_group_unload(&g_seGroups[i]);
+    }
+    mp6_grp_unlock();
 }
 
 /* =======================================================================
