@@ -16,6 +16,9 @@
 #include "game/mg/colman.h"
 #include <stdio.h>
 #include "game/mg/seqman.h"
+#include "game/mg/timer.h"
+#include "game/mg/actman.h"
+#include "game/hsfex.h"
 
 #include "mp7_data.h"
 
@@ -67,6 +70,32 @@ static inline void MgScoreBoxCharColorSet(HUSPR_GROUPID box, int team)
 #define GMesCreate GameMesCreate
 #define GMesStatGet GameMesStatGet
 #define Hu3DModelShadowMapReset(id) ((void)0)
+#define winGrpId boxId /* MgTimer's fields */
+#define winDispF boxDispF
+#define MgActorColMapAttrParamSet MgActorColAttrParamSet
+#define MgActorColMapAttrParamGet MgActorColAttrParamGet
+#define MgActorColCodeSet MgActorColCodeGet /* despite the decomp's name, it reads the code */
+#define MgActorModeSet MgActorColMeshGet
+/* The decomp's names; these two take an actor. */
+#define MgPlayerDespawnSet MgPlayerColDisable
+#define MgPlayerSpawnSet MgPlayerColEnable
+/* MP7's chase takes the player, MP6's its actor. */
+#ifndef __cplusplus
+#define MgActorVecChase(who, pos, speed, radius) \
+    (MgActorVecChase)(_Generic((who), MGPLAYER *: ((MGPLAYER *)(who))->actor, default: (who)), pos, speed, radius)
+#endif
+/* MP6 has no bloom. */
+#define Hu3DBloomSet(on) ((void)0)
+#define Hu3DBloomFadeSet(...) ((void)0)
+#define Hu3DBloomPowerSet(...) ((void)0)
+/* MP7's records, kept until the game closes (MP6's save has its own numbering). */
+void mp7RecordSet(int no, u32 value);
+u32 mp7RecordGet(int no);
+#define GWMgRecordSet mp7RecordSet
+#define GWMgRecordGet mp7RecordGet
+double __frsqrte(double);
+/* Four-player games: the engine's players as they are, sides included. */
+void mp7PlayerConfSetup4(void);
 /* Coroutines, for games that used their own OS threads (mp7_runtime.c). */
 void *mp7CoCreate(void (*fn)(void *), void *arg);
 void mp7CoResume(void *co);

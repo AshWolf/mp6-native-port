@@ -1,6 +1,6 @@
 --- a/include/ovl_table.h
 +++ b/include/ovl_table.h
-@@ -131 +131,75 @@
+@@ -131 +131,80 @@
 -DLL(w11dll)
 \ No newline at end of file
 +DLL(w11dll)
@@ -65,7 +65,12 @@
 +DLL(mp4m425dll)
 +DLL(mp4m427dll)
 +DLL(mp4m428dll)
++DLL(mp7m703dll)
++DLL(mp7m706dll)
 +DLL(mp7m707dll)
++DLL(mp7m714dll)
++DLL(mp7m757dll)
++DLL(mp7m762dll)
 +DLL(mp7m777dll)
 +DLL(mp7m778dll)
 +DLL(mp7m779dll)

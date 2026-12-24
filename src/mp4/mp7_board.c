@@ -20,6 +20,7 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
 #include "mp7_board.h"
 
 #include "mp7_data.h"
+#include "mp7_mglist.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -72,6 +73,74 @@ static int LoadMess(void)
 static u32 Mess(int dir, int no)
 {
     return (u32)(uintptr_t)HuWinMesDataPtrGet(g_mess, (u32)((dir << 16) | no));
+}
+
+/* MP7's "&" (0x7E) is an apostrophe in MP6's font: spell it out. */
+static u32 PartyName(u32 mess)
+{
+    static char names[64][48];
+    static int used;
+    const char *in = (const char *)(uintptr_t)mess;
+    char *out;
+    int n = 0;
+
+    if (strchr(in, 0x7E) == NULL || used >= 64) return mess;
+    out = names[used++];
+    for (; *in != 0 && n < 44; in++) {
+        if (*in == 0x7E) {
+            memcpy(out + n, "and", 3);
+            n += 3;
+        } else {
+            out[n++] = *in;
+        }
+    }
+    out[n] = 0;
+    return (u32)(uintptr_t)out;
+}
+
+/* The four-player MP7 games (and Battle and duel ones): ordinary rows, in every board's draws and in
+ * Free Play whether or not the eight-player setting is on. Called at boot, after MP4's rows. */
+void Mp7MgTableExtend(void)
+{
+    static const struct {
+        s16 ovl;
+        u8 type;
+        u32 name;
+        s16 pic;
+        u32 inst[4];
+    } games[] = {
+#define MP7_PARTY_ROW(m, type, name, pic, a, b, c, d) { DLL_mp7##m##dll, type, name, pic, { a, b, c, d } },
+        MP7_PARTY_GAMES(MP7_PARTY_ROW)
+#undef MP7_PARTY_ROW
+    };
+    static char noMovie[] = "";
+    static BOOL done;
+    int count, i, j, added = 0;
+
+    if (done || getenv("MP4_NO_MGTABLE") != NULL) return;
+    done = TRUE;
+    if (mp7_dvd_path_to_entrynum("dll/m780dll.rel") < 0 || !LoadMess()) return;
+    for (count = 0; count < MG_TBL_CAPACITY && MgDataTbl[count].ovl != (u16)DLL_NONE; count++) {}
+    for (i = 0; i < (int)(sizeof(games) / sizeof(games[0])) && count < MG_TBL_CAPACITY - 1; i++) {
+        MGDATA *row = &MgDataTbl[count++];
+        memset(row, 0, sizeof(*row));
+        row->ovl = (u16)games[i].ovl;
+        row->type = games[i].type;
+        row->flag = MG_FLAG_PORTED | MG_FLAG_4P | MG_FLAG_PACK_ALL;
+        row->recordNo = MG_RECORD_NONE;
+        row->nameMes = PartyName(Mess(games[i].name >> 16, games[i].name & 0xFFFF));
+        row->dataDir = DATA_inst;
+        for (j = 0; j < MG_TIME_MAX * MG_SUBGAME_MAX; j++) row->movie[j / MG_SUBGAME_MAX][j % MG_SUBGAME_MAX] = noMovie;
+        for (j = 0; j < MG_TIME_MAX; j++) row->instPic[j][0] = MP7_DATANUM(0x320000 | games[i].pic);
+        for (j = 0; j < MG_INST_TYPE_MAX * 4; j++) {
+            u32 mess = games[i].inst[j % 4];
+            row->instMes[j / 4][j % 4] = mess != 0 ? Mess(mess >> 16, mess & 0xFFFF) : 0;
+        }
+        added++;
+    }
+    memset(&MgDataTbl[count], 0, sizeof(MgDataTbl[count]));
+    MgDataTbl[count].ovl = (u16)DLL_NONE;
+    OSReport("[MP7] %d four-player games added to the minigame table\n", added);
 }
 
 void mp7_board_init(void)

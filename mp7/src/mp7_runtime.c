@@ -31,6 +31,20 @@ void mp7PlayerConfSetup(void)
     fflush(stdout);
 }
 
+void mp7PlayerConfSetup4(void)
+{
+    int i;
+    for (i = 0; i < 8; i++) {
+        mp7PlayerConf[i] = GwPlayerConf[i & 3];
+        if (mp7PlayerConf[i].padNo < 0 || mp7PlayerConf[i].padNo > 3) mp7PlayerConf[i].padNo = i & 3;
+        if (getenv("MP6_TEST_ALL_COM") != NULL) mp7PlayerConf[i].type = 1;
+    }
+}
+
+static u32 g_records[256];
+void mp7RecordSet(int no, u32 value) { g_records[no & 255] = value; }
+u32 mp7RecordGet(int no) { return g_records[no & 255]; }
+
 /* MP6's winner banner takes four characters; with two-player teams only two ever win. */
 u16 MgSeq8PWinSet(s16 c1, s16 c2, s16 c3, s16 c4, s16 c5, s16 c6, s16 c7, s16 c8)
 {
@@ -92,14 +106,15 @@ void __destroy_arr(void *block, void *dtor, u32 size, u32 num)
 void fn_800A7FB0(Quaternion *src, Quaternion *dst) { PSQUATNormalize(src, dst); }
 int __float_nan[1] = { 0x7FFFFFFF };
 
-/* MP7's own table (main.dol sndGrpTable): the group of its bank each eight-player game uses. */
+/* MP7's own table (main.dol sndGrpTable): the group of its bank each ported game uses. */
 void mp7_snd_load(int grp); /* src/audio/msm_bank.c */
 void mp7_snd_unload(void);
 
 void mp7SoundBegin(int game)
 {
     static const struct { s16 game, grp; } kGroup[] = {
-        { 707, 36 },  { 777, 106 }, { 778, 107 }, { 779, 108 }, { 780, 109 }, { 781, 110 },
+        { 703, 32 },  { 704, 33 },  { 706, 35 },  { 713, 42 },  { 714, 43 },  { 757, 86 },
+        { 762, 91 },  { 707, 36 },  { 777, 106 }, { 778, 107 }, { 779, 108 }, { 780, 109 }, { 781, 110 },
         { 782, 111 }, { 783, 112 }, { 784, 113 }, { 789, 118 }, { 790, 119 }, { 791, 120 },
     };
     int i;
