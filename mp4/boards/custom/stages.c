@@ -47,6 +47,7 @@ typedef struct {
     float eye;
     float lamp, beam;
     float arms;   /* below 0: none */
+    float wake;
     float sky[3];
 } LOOK;
 
@@ -134,6 +135,7 @@ static void LookGet(int line, int night, LOOK *out)
     out->eye = 0.0f;
     out->lamp = out->beam = 0.0f;
     out->arms = -1.0f;
+    out->wake = 0.0f;
     for (k = 0; k < 3; k++) {
         out->sky[k] = info->sky[night][k];
     }
@@ -163,6 +165,9 @@ static void LookGet(int line, int night, LOOK *out)
         }
         if ((s->set & MOD_STAGE_SET_ARMS) && night) {
             out->arms = s->arms;
+        }
+        if ((s->set & MOD_STAGE_SET_WAKE) && night) {
+            out->wake = s->wake;
         }
         if (s->set & MOD_STAGE_SET_SKY) {
             for (k = 0; k < 3; k++) {
@@ -308,6 +313,7 @@ static void StagesExec(OMOBJ *obj)
         now.eye = Mix(from.eye, to.eye, t);
         now.lamp = Mix(from.lamp, to.lamp, t);
         now.beam = Mix(from.beam, to.beam, t);
+        now.wake = Mix(from.wake, to.wake, t);
         now.arms = from.arms < 0.0f || to.arms < 0.0f ? to.arms : Mix(from.arms, to.arms, t); /* ropes by day: the models change at once too */
         for (k = 0; k < 3; k++) {
             now.sky[k] = Mix(from.sky[k], to.sky[k], t);
@@ -421,6 +427,11 @@ float StagesBeam(float *knows)
 {
     *knows = now.beam;
     return now.lamp;
+}
+
+float StagesWake(void)
+{
+    return now.wake;
 }
 
 float StagesArms(float *adrift)

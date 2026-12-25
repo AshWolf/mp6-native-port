@@ -14,6 +14,7 @@ void StagesCamera(float *pitch, float *zoom);  /* added to the camera's tilt and
 float StagesEye(void);                         /* how far the eye at place "eye" is open now, 0..1 */
 float StagesBeam(float *knows);                 /* how bright the lamp at place "beam" is, 0..1; how much it dwells on the player */
 float StagesArms(float *adrift);                /* how far the board's arms have come, 0..1, below 0 not there; how far the islands are apart */
+float StagesWake(void);                        /* how far the board's loose things drift, 0..1 */
 /* An event folds half the board over the other half (the page, mp6_world_bend.h); NULL ends it. */
 typedef struct {
     float flatten;      /* 0..1: how much of the stage's own bowl is let down */

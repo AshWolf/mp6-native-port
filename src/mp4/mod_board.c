@@ -69,6 +69,9 @@
  *   arm = 2300 20 -90 | 2230 100 88 | 13 19 0
  *                                       ; an arm out of the water by night: root, what it holds, post radius
  *                                       ; (0 free, below 0 over it), thickness, the stages' arms= it starts at
+ *   loose = 11 | 170 1372 536 | 0 9 140 | 5 -12 3 | 0 1 225
+ *                                       ; a model that comes loose by night: its number, place, drift, turn in
+ *                                       ; degrees, then the stages' wake= it starts at, orbit and lift
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   level_models = 3                    ; never folded (skies, things beyond the board)
@@ -90,7 +93,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MOD_BOARD_INI_MAX 8192
+#define MOD_BOARD_INI_MAX 16384
 
 static const char *const mp6BoardNames[MOD_MP6_BOARD_NUM] = {
     "treetop", "garage", "faire", "snowflake", "castaway", "clockwork"
@@ -304,6 +307,9 @@ static void StageRead(MODBOARDINFO *info, char *value)
         } else if (strcmp(key, "arms") == 0) {
             s->arms = (float)atof(arg);
             s->set |= MOD_STAGE_SET_ARMS;
+        } else if (strcmp(key, "wake") == 0) {
+            s->wake = (float)atof(arg);
+            s->set |= MOD_STAGE_SET_WAKE;
         } else if (strcmp(key, "show") == 0) {
             s->show = ModelMaskRead(arg);
         } else if (strcmp(key, "hide") == 0) {
@@ -369,6 +375,19 @@ static void ArmRead(MODBOARDINFO *info, const char *value)
         return;
     }
     info->armNum++;
+}
+
+static void LooseRead(MODBOARDINFO *info, const char *value)
+{
+    MODBOARDLOOSE *l = &info->loose[info->looseNum];
+
+    if (info->looseNum >= MOD_BOARD_LOOSE_MAX ||
+        sscanf(value, "%d | %f %f %f | %f %f %f | %f %f %f | %f %f %f", &l->model, &l->at[0], &l->at[1], &l->at[2], &l->to[0], &l->to[1],
+            &l->to[2], &l->turn[0], &l->turn[1], &l->turn[2], &l->from, &l->orbit, &l->lift) != 13 || l->from >= 1.0f) {
+        OSReport("[CUSTOM] %s.ini: cannot use loose \"%s\"\n", info->id, value);
+        return;
+    }
+    info->looseNum++;
 }
 
 static void IniRead(MODBOARDINFO *info)
@@ -528,6 +547,8 @@ static void IniRead(MODBOARDINFO *info)
             PlaceRead(info, value);
         } else if (strcmp(key, "arm") == 0) {
             ArmRead(info, value);
+        } else if (strcmp(key, "loose") == 0) {
+            LooseRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "fold_sinks") == 0) {

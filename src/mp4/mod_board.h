@@ -32,6 +32,7 @@ enum { MOD_STAGE_SPREAD, MOD_STAGE_DAY, MOD_STAGE_NIGHT, MOD_STAGE_LAST_NIGHT, M
 #define MOD_STAGE_SET_EYE 16
 #define MOD_STAGE_SET_BEAM 32
 #define MOD_STAGE_SET_ARMS 64
+#define MOD_STAGE_SET_WAKE 128
 
 typedef struct {
     char name[24];
@@ -43,6 +44,7 @@ typedef struct {
     float eye;                         /* how far the eye at place "eye" opens on this stage's nights, 0..1 */
     float beam;                        /* the lamp at place "beam" is lit on this stage's nights; 0..1: how much it dwells on the player */
     float arms;                        /* how far the "arm" lines' arms have come on this stage's nights, 0..1 */
+    float wake;                        /* how far the "loose" lines' things drift on this stage's nights, 0..1 */
     unsigned char sky[3];
     unsigned long long show, hide;     /* models (bit n = model n) */
 } MODBOARDSTAGE;
@@ -68,6 +70,15 @@ typedef struct {
     float size;            /* its radius at the root when full-grown */
     float from;            /* the arms= at which it first shows */
 } MODBOARDARM;
+/* A "loose" line: a model that comes loose by night (mp4/boards/custom/loose.c). */
+#define MOD_BOARD_LOOSE_MAX 40
+typedef struct {
+    int model;
+    float at[3], to[3]; /* its place, and how far it drifts (Blender x y z) */
+    float turn[3];      /* degrees about the game's x, y and z by then */
+    float from;         /* the wake= at which it first stirs */
+    float orbit, lift;  /* orbit 1 or -1: turns round the place "heart", which rises by lift */
+} MODBOARDLOOSE;
 #define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
@@ -130,6 +141,8 @@ typedef struct {
     int placeNum;
     MODBOARDARM arm[MOD_BOARD_ARM_MAX]; /* arm lines */
     int armNum;
+    MODBOARDLOOSE loose[MOD_BOARD_LOOSE_MAX]; /* loose lines */
+    int looseNum;
     unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
     unsigned long long foldSinks;      /* fold_sinks: go below the ground while an event folds the board */
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */

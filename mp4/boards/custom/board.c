@@ -48,6 +48,7 @@
 #include "../../../src/mp4/mod_board.h"
 #include "board_script.h"
 #include "arms.h"
+#include "loose.h"
 #include "beam.h"
 #include "stages.h"
 #include "happenings.h"
@@ -1858,6 +1859,7 @@ static void CustomCreate(void)
     HappeningsCreate(boardInfo);
     BeamCreate();
     ArmsCreate(boardInfo);
+    LooseCreate(boardInfo, modelMdl, modelNum);
     scriptF = FALSE;
     if (strcmp(boardInfo->script, "space") == 0) {
         BOARDSCRIPTCTX ctx;
