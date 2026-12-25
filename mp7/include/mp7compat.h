@@ -100,6 +100,9 @@ static inline void MgScoreBoxCharColorSet(HUSPR_GROUPID box, int team)
     MgActorPosSet(_Generic((who), MGPLAYER *: ((MGPLAYER *)(who))->actor, default: (who)), pos)
 #endif
 /* MP7's chase also jitters an actor already on its target; MP6's plain chase stands in. */
+/* MP7's name for the getter; it copies the ground normal out. */
+#define MgActorColNormalSet MgActorColNormalGet
+#define PSMTXScaleApply C_MTXScaleApply
 #define MgActorVecChaseAlways MgActorVecChase
 #include <string.h>
 /* MP7's records, kept until the game closes (MP6's save has its own numbering). */
