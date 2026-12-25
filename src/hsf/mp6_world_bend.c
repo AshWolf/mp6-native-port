@@ -9,7 +9,7 @@
 #include "mp6_world_bend.h"
 
 /* third_party/aurora/include/dolphin/gx/GXAurora.h (game code sees the decomp's GX headers). */
-#define GX_WORLD_BEND_HEADER 44
+#define GX_WORLD_BEND_HEADER 64
 extern void GXSetWorldBend(const float *values, unsigned int count);
 
 static MP6_WORLD_BEND bend;
@@ -19,12 +19,110 @@ static unsigned char levelF[HU3D_MODEL_MAX];
 static float block[GX_WORLD_BEND_HEADER + 8 * MP6_BEND_ISLAND_MAX]; /* as last sent */
 static int blockNum;
 static float focus[3]; /* the board camera's target when it was last set */
+static float level[3]; /* the creases' own turn (radians) and shift, x and y */
+
+#define CREASE_EARLY 220.0f
+#define CREASE_GLIDE 0.07f /* a tick */
+
+static float Creases(float *p)
+{
+    float s = p[0], phi = 0.0f, end, x, y;
+    int i;
+
+    if (bend.creaseNum <= 0) {
+        return 0.0f;
+    }
+    end = x = bend.crease[0].x - 0.5f * bend.crease[0].width;
+    y = 0.0f;
+    if (s > end) {
+        for (i = 0; i < bend.creaseNum; i++) {
+            const MP6_BEND_CREASE *c = &bend.crease[i];
+            float from = c->x - 0.5f * c->width;
+            float run = (s < from ? s : from) - end;
+            float u, r;
+
+            if (c->angle < 0.005f) {
+                continue;
+            }
+            x += run * cosf(phi);
+            y += run * sinf(phi);
+            end += run;
+            if (s <= from) {
+                break;
+            }
+            u = (s - from) / c->width;
+            u = (u > 1.0f ? 1.0f : u) * c->angle;
+            r = c->width / c->angle + c->ground;
+            x += r * (sinf(phi + u) - sinf(phi));
+            y += r * (cosf(phi) - cosf(phi + u));
+            phi += u;
+            end = from + c->width;
+            if (s < end) {
+                end = s;
+                break;
+            }
+        }
+    }
+    x += (s - end) * cosf(phi);
+    y += (s - end) * sinf(phi);
+    p[0] = x - p[1] * sinf(phi);
+    p[1] = y + p[1] * cosf(phi);
+    return phi;
+}
+
+/* How far the board has turned for whoever is at the target: it begins well short of a crease and ends
+ * well past it, so that crossing one is a slow roll. */
+static float TurnWanted(void)
+{
+    float turn = 0.0f;
+    int i;
+
+    for (i = 0; i < bend.creaseNum; i++) {
+        float t = (focus[0] - bend.crease[i].x) / (bend.crease[i].width + 2.0f * CREASE_EARLY) + 0.5f;
+
+        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        turn -= bend.crease[i].angle * t * t * (3.0f - 2.0f * t);
+    }
+    return turn;
+}
+
+/* The target stays where it is. */
+static void LevelGet(void)
+{
+    float p[3] = { focus[0], focus[1], focus[2] };
+
+    Creases(p);
+    level[1] = focus[0] - (p[0] * cosf(level[0]) - p[1] * sinf(level[0]));
+    level[2] = focus[1] - (p[0] * sinf(level[0]) + p[1] * cosf(level[0]));
+}
+
+static void Crease(float *p)
+{
+    float x, y;
+
+    if (bend.creaseNum <= 0) {
+        return;
+    }
+    Creases(p);
+    x = p[0];
+    y = p[1];
+    p[0] = x * cosf(level[0]) - y * sinf(level[0]) + level[1];
+    p[1] = x * sinf(level[0]) + y * cosf(level[0]) + level[2];
+}
 
 void mp6_world_bend_set(const MP6_WORLD_BEND *b)
 {
-    bendOn = b != NULL && (b->radius > 0.0f || b->amount > 0.0f || b->pageAngle != 0.0f || b->turn != 0.0f || b->shift[0] != 0.0f);
+    int wasOn = bendOn;
+
+    bendOn = b != NULL && (b->radius > 0.0f || b->amount > 0.0f || b->creaseNum > 0 || b->pageAngle != 0.0f || b->turn != 0.0f || b->shift[0] != 0.0f);
     if (bendOn) {
+        static float last;
+        int glide = wasOn && bend.creaseNum > 0 && b->creaseNum > 0 && fabsf(focus[0] - last) < 200.0f; /* not over a cut */
+
         bend = *b;
+        last = focus[0];
+        level[0] += (TurnWanted() - level[0]) * (glide ? CREASE_GLIDE : 1.0f);
+        LevelGet();
     }
     if (b == NULL) {
         memset(levelF, 0, sizeof(levelF));
@@ -168,6 +266,7 @@ int mp6_world_bend_point(float *x, float *y, float *z)
             p[2] -= az / r * (reach - r);
         }
     }
+    Crease(p);
     Page(p);
     *x = p[0];
     *y = p[1];
@@ -190,6 +289,7 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
     if (bend.anchorOn) {
         memcpy(focus, bend.anchor, sizeof(focus));
     }
+    LevelGet();
     memset(block, 0, sizeof(block));
     PSMTXInverse(view, inv);
     memcpy(&v[0], inv, sizeof(Mtx));
@@ -208,6 +308,11 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
     v[39] = bend.pageGround;
     v[40] = bend.turn;
     memcpy(&v[41], bend.shift, sizeof(bend.shift));
+    for (i = 0; i < bend.creaseNum && i < MP6_BEND_CREASE_MAX; i++) {
+        memcpy(&v[44 + 4 * i], &bend.crease[i], 4 * sizeof(float));
+    }
+    memcpy(&v[60], level, sizeof(level));
+    v[63] = (float)bend.creaseNum;
     n = v[29] > 0.0f ? bend.islandNum : 0;
     for (i = 0; i < n; i++) {
         const MP6_BEND_ISLAND *s = &bend.island[i];

@@ -306,6 +306,9 @@ static int ArchiveScan(void)
     }
     OSReport("[CUSTOM] data/%s.bin: %d files\n", CUSTOM_BOARD_ID, fileNum);
     for (i = 0; i < fileNum; i++) {
+        if (boardInfo != NULL && i == boardInfo->shyGuyFile) {
+            continue; /* village.c loads it when an event needs it */
+        }
         int num = CUSTOM_FILE(i);
         s32 size = HuDataGetSize(num);
         u8 *data = HuDataSelHeapReadNum(num, HU_MEMNUM_OVL, HEAP_MODEL);

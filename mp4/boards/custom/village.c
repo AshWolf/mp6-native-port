@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../../src/mp4/mod_board.h"
 #include "../../../src/mp4/mp4_board.h"
 #include "banner.h"
 #include "happenings.h"
@@ -141,7 +142,9 @@ static const int shyMotTbl[] = { MP4_DATANUM(DIR_W03, 28), MP4_DATANUM(DIR_W03, 
 
 static MBMODELID ShyCreate(BOOL linkF)
 {
-    MBMODELID id = mbObjCreate(MP4_DATANUM(DIR_W03, 27), shyMotTbl, linkF);
+    const MODBOARDINFO *info = ModBoardInfoGet(ModBoardActiveGet());
+    BOOL ownF = info != NULL && info->shyGuyFile >= 0; /* the board's own, in a Santa hat (porting/village/shy_guy.py) */
+    MBMODELID id = mbObjCreate(ownF ? MOD_DATANUM(ModBoardActiveGet(), info->shyGuyFile) : MP4_DATANUM(DIR_W03, 27), shyMotTbl, linkF);
 
     mbObjMotionSet(id, SHY_IDLE, HU3D_MOTATTR_LOOP);
     return id;

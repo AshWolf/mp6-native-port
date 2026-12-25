@@ -122,6 +122,24 @@ static float Crown(float x, float y, float cx, float cy, float half, float high)
     return side > v ? side : v;
 }
 
+/* A Santa hat's cloth: round a bent line, thinner towards the tip. */
+static float Cloth(float x, float y)
+{
+    static const float at[7][3] = { { 184, 112, 55 }, { 188, 78, 47 }, { 203, 51, 34 }, { 224, 41, 23 }, { 243, 48, 14 }, { 254, 65, 9 }, { 258, 80, 6 } };
+    float best = 1.0e9f;
+    int i;
+
+    for (i = 0; i < 6; i++) {
+        float dx = at[i + 1][0] - at[i][0], dy = at[i + 1][1] - at[i][1], px = x - at[i][0], py = y - at[i][1], d;
+        float t = (px * dx + py * dy) / (dx * dx + dy * dy);
+
+        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        d = hypotf(px - dx * t, py - dy * t) - (at[i][2] + (at[i + 1][2] - at[i][2]) * t);
+        best = d < best ? d : best;
+    }
+    return best;
+}
+
 typedef struct {
     float r, g, b, a;
 } INK;
@@ -146,7 +164,7 @@ static void Over(INK *p, float dist, float soft, float r, float g, float b)
 
 void BannerDraw(unsigned char *out, int w)
 {
-    static const float stars[3][3] = { { 292, 66, 30 }, { 326, 104, 13 }, { 330, 196, 17 } };
+    static const float stars[3][3] = { { 309, 62, 25 }, { 326, 104, 13 }, { 330, 196, 17 } };
     float soft = 1.3f * UNIT / (float)w;
     int ix, iy, i;
 
@@ -176,19 +194,20 @@ void BannerDraw(unsigned char *out, int w)
                 Over(&p, d, soft, 255, 196, 32);
             }
 
-            /* him: hood, hat, crown, mask */
+            /* him: hood, Santa hat, crown, mask */
             d = Oval(x, y, 184.0f, 178.0f, 78.0f, 84.0f);
             Over(&p, d - 7.0f, soft, 255, 255, 255);
             Over(&p, d, soft, 176, 26, 34);
             Over(&p, Oval(x, y, 172.0f, 160.0f, 60.0f, 62.0f), 30.0f, 214, 44, 46);
-            d = Oval(x, y, 184.0f, 84.0f, 50.0f, 52.0f);
-            Over(&p, d - 7.0f, soft, 255, 255, 255);
-            Over(&p, Oval(x, y, 184.0f, 118.0f, 116.0f, 27.0f) - 7.0f, soft, 255, 255, 255);
+            Over(&p, Cloth(x, y) - 7.0f, soft, 255, 255, 255);
+            Over(&p, Oval(x, y, 259.0f, 92.0f, 14.0f, 14.0f) - 7.0f, soft, 255, 255, 255);
+            Over(&p, Oval(x, y, 184.0f, 122.0f, 74.0f, 17.0f) - 7.0f, soft, 255, 255, 255);
             d = Crown(x, y, 184.0f, 104.0f, 57.0f, 58.0f);
             Over(&p, d - 7.0f, soft, 255, 255, 255);
-            Over(&p, Oval(x, y, 184.0f, 84.0f, 50.0f, 52.0f), soft, 96, 56, 34);
-            Over(&p, Oval(x, y, 184.0f, 118.0f, 116.0f, 27.0f), soft, 70, 38, 24);
-            Over(&p, Oval(x, y, 178.0f, 111.0f, 100.0f, 15.0f), 14.0f, 116, 70, 42);
+            Over(&p, Cloth(x, y), soft, 150, 14, 24);
+            Over(&p, Cloth(x + 3.0f, y + 2.0f) + 5.0f, 12.0f, 226, 34, 38);
+            Over(&p, Oval(x, y, 259.0f, 92.0f, 14.0f, 14.0f), soft, 196, 200, 220);
+            Over(&p, Oval(x, y, 257.0f, 89.0f, 10.0f, 10.0f), 7.0f, 255, 255, 255);
             Over(&p, d, soft, 178, 112, 8);
             shade = (x - 184.0f) / 57.0f;
             Over(&p, d + 3.5f, soft, 255.0f - 34.0f * shade * shade, 206.0f - 44.0f * fabsf(shade), 44);
@@ -203,6 +222,9 @@ void BannerDraw(unsigned char *out, int w)
             Over(&p, Oval(x, y, 161.0f, 172.0f, 13.0f, 23.0f), soft, 16, 10, 18);
             Over(&p, Oval(x, y, 207.0f, 172.0f, 13.0f, 23.0f), soft, 16, 10, 18);
             Over(&p, Oval(x, y, 184.0f, 222.0f, 9.0f, 10.0f), soft, 16, 10, 18);
+            shade = 1.6f * sinf(x * 0.32f); /* the fur, over his forehead and the crown's foot */
+            Over(&p, Oval(x, y, 184.0f, 123.0f, 74.0f, 17.0f) - shade, soft, 186, 190, 212);
+            Over(&p, Oval(x, y, 183.0f, 120.0f, 70.0f, 12.0f) - shade, 7.0f, 255, 255, 255);
 
             d = LetterDist(x, y);
             Over(&p, d - 17.0f, soft, 255, 255, 255);

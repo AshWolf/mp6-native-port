@@ -76,6 +76,8 @@
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   level_models = 3                    ; never folded (skies, things beyond the board)
  *   fold_sinks = 10                     ; sink out of sight while an event folds the board (mountains)
+ *   shy_guy = 36                        ; the events' Shy Guys use this file of the .bin (not drawn as
+ *                                       ; part of the board) instead of MP4's own
  *   vertex_light = 1                    ; the sun lights vertex-coloured materials (MP6 draws them unlit)
  *   road_model = 3                      ; for the script: the night-only road model
  *   station_model = 4                   ; for the script: the station model that turns
@@ -220,7 +222,7 @@ static void InfoDefaults(MODBOARDINFO *info, int n)
     info->freelookModel[0] = info->freelookModel[1] = -1;
     info->roomTemplateFirst = -1;
     info->freelookPadVariants = info->freelookPadTile = 1;
-    info->roadModel = info->stationModel = -1;
+    info->roadModel = info->stationModel = info->shyGuyFile = -1;
     info->islandGap = 210.0f;
 }
 
@@ -553,6 +555,8 @@ static void IniRead(MODBOARDINFO *info)
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "fold_sinks") == 0) {
             info->foldSinks = ModelMaskRead(value);
+        } else if (strcmp(key, "shy_guy") == 0) {
+            info->shyGuyFile = atoi(value);
         } else if (strcmp(key, "vertex_light") == 0) {
             info->vertexLight = atoi(value) != 0;
         } else if (strcmp(key, "island_gap") == 0) {

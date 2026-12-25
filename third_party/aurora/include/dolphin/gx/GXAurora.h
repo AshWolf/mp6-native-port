@@ -109,10 +109,12 @@ extern "C" {
  *   28 level zone radius, 29 island amount 0..1, 30 gap blend width, 31 island count,
  *   32 what the islands add to the focus xyz, 35 largest bowl angle (radians),
  *   36 the page: crease x, signed angle, half its closed height, ground height, 40 turn: angle about z, then shift xyz,
- *   44 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
+ *   44 creases, west to east, 4 each (up to 4): x, width, angle (0 = open), ground height,
+ *   60 the turn that levels the focus after them: angle about z, shift x y, 63 crease count,
+ *   64 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
  */
 #define GX_AURORA_LOAD_WORLD_BEND 0x003E
-#define GX_WORLD_BEND_HEADER 44
+#define GX_WORLD_BEND_HEADER 64
 #define GX_WORLD_BEND_ISLANDS 32
 
 /**

@@ -150,6 +150,7 @@ typedef struct {
     int islandNum;
     float islandGap;                   /* island_gap: how wide the blend between two islands is */
     int roadModel;                     /* road_model: the script's night road model; -1 none */
+    int shyGuyFile;                    /* shy_guy: file of the .bin with the events' Shy Guy; -1 MP4's own */
     int stationModel;                  /* station_model: the script's turning station model; -1 none */
 } MODBOARDINFO;
 
