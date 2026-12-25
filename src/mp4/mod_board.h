@@ -33,6 +33,7 @@ enum { MOD_STAGE_SPREAD, MOD_STAGE_DAY, MOD_STAGE_NIGHT, MOD_STAGE_LAST_NIGHT, M
 #define MOD_STAGE_SET_BEAM 32
 #define MOD_STAGE_SET_ARMS 64
 #define MOD_STAGE_SET_WAKE 128
+#define MOD_STAGE_SET_WOBBLE 256
 
 typedef struct {
     char name[24];
@@ -44,6 +45,7 @@ typedef struct {
     float eye;                         /* how far the eye at place "eye" opens on this stage's nights, 0..1 */
     float beam;                        /* the lamp at place "beam" is lit on this stage's nights; 0..1: how much it dwells on the player */
     float arms;                        /* how far the "arm" lines' arms have come on this stage's nights, 0..1 */
+    float wobble;                      /* how much a bowl that stays put sways on this stage's nights, 0..1 */
     float wake;                        /* how far the "loose" lines' things drift on this stage's nights, 0..1 */
     unsigned char sky[3];
     unsigned long long show, hide;     /* models (bit n = model n) */
@@ -148,6 +150,8 @@ typedef struct {
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */
     float island[MOD_BOARD_ISLAND_MAX][6]; /* islands: Blender centre x y, drift x y z, tilt in degrees */
     int islandNum;
+    int bowlF;                         /* bowl = x y: the stages' fold is a bowl round this place (Blender), not round the player */
+    float bowl[2];
     float islandGap;                   /* island_gap: how wide the blend between two islands is */
     int roadModel;                     /* road_model: the script's night road model; -1 none */
     int shyGuyFile;                    /* shy_guy: file of the .bin with the events' Shy Guy; -1 MP4's own */

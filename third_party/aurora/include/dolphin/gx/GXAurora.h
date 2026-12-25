@@ -105,16 +105,15 @@ extern "C" {
  * World bend: moves every following vertex through a bowl (and floating islands) after its model-view
  * transform. Followed by a u16 count of f32 values; 0 turns it off. Sticky; perspective draws only.
  * Values, in the caller's world space (y up, the camera looking towards -z):
- *   0 view-to-world 3x4, 12 world-to-view 3x4, 24 focus xyz, 27 bowl radius (0 = level),
+ *   0 view-to-world 3x4, 12 world-to-view 3x4, 24 the bowl's middle xyz, 27 bowl radius (0 = level),
  *   28 level zone radius, 29 island amount 0..1, 30 gap blend width, 31 island count,
  *   32 what the islands add to the focus xyz, 35 largest bowl angle (radians),
  *   36 the page: crease x, signed angle, half its closed height, ground height, 40 turn: angle about z, then shift xyz,
- *   44 creases, west to east, 4 each (up to 4): x, width, angle (0 = open), ground height,
- *   60 the turn that levels the focus after them: angle about z, shift x y, 63 crease count,
- *   64 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
+ *   44 3x4 applied after the bowl (a bowl that stays put: the turn that levels the focus; else identity),
+ *   56 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
  */
 #define GX_AURORA_LOAD_WORLD_BEND 0x003E
-#define GX_WORLD_BEND_HEADER 64
+#define GX_WORLD_BEND_HEADER 56
 #define GX_WORLD_BEND_ISLANDS 32
 
 /**

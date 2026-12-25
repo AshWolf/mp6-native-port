@@ -4,27 +4,20 @@
  *
  * The bowl is level within `flat` of the camera's target, then curls up with radius `radius` to both
  * sides and away from the camera. Islands move every point with its nearest island and blend between
- * two across `gap`; the island under the target stays where it is and the others move round it. */
+ * two across `gap`; the island under the target stays where it is and the others move round it.
+ *
+ * With `fixed`, the bowl stays in one place on the board instead: its shape never changes as the target
+ * moves. The whole board turns so that the ground under the target is level, as if the bowl rolled. */
 #ifndef MP6_WORLD_BEND_H
 #define MP6_WORLD_BEND_H
 
 #define MP6_BEND_ISLAND_MAX 32
-#define MP6_BEND_CREASE_MAX 4
 
 typedef struct {
     float x, z;       /* centre, game coordinates */
     float dx, dz, dy; /* where it drifts */
     float tilt;       /* degrees, about the game z axis */
 } MP6_BEND_ISLAND;
-
-/* A line along z the board is folded at, like a crease in a map: the land on both sides stays flat and
- * undistorted, at an angle to each other. The whole board turns so that the ground under the camera's
- * target is level: walking over the crease, one side comes down to be the floor and the other rises. */
-typedef struct {
-    float x, width;   /* the strip that curves */
-    float angle;      /* radians, 0 = open */
-    float ground;     /* height of the ground there, which keeps its length */
-} MP6_BEND_CREASE;
 
 typedef struct {
     float radius;     /* bowl radius, 0 = level */
@@ -33,8 +26,9 @@ typedef struct {
     float amount;     /* islands: 0 together .. 1 adrift */
     float gap;
     int islandNum;
-    MP6_BEND_CREASE crease[MP6_BEND_CREASE_MAX]; /* west to east */
-    int creaseNum;
+    int fixed;        /* the bowl's middle stays at `centre` */
+    float centre[3];
+    float sway[2];    /* fixed: a further lean, radians, to the east and to the north */
     /* The page, on top of the rest: the land past a crease (a line along z) swings up and over like the page
      * of a book, undistorted but for the crease. At pi it hangs upside down, 2 * pageRadius above the ground. */
     float pageX;      /* the crease */

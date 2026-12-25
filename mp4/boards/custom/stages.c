@@ -34,6 +34,7 @@
 #define EASE_TICKS 300.0f   /* one stage to the next: 5 seconds */
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
 #define FOLD_ANGLE 1.65f    /* a wall just past upright: the far side of the board towers over the players */
+#define SWAY 0.035f         /* radians, at wobble=1 */
 #define SINK_DEPTH 4500.0f /* fold_sinks */
 #define STAGE_HELD_NONE -1
 #define LOOK_AROUND_ZOOM 3.5f /* a stage 10% further away: look-around 35% further away */
@@ -42,13 +43,13 @@ typedef struct {
     float curl;   /* 1000 / bowl radius; 0 = level */
     float level;  /* level zone round the camera's target */
     float islands;
-    float crease[MP6_BEND_CREASE_MAX]; /* degrees */
     float pitch;
     float zoom;
     float eye;
     float lamp, beam;
     float arms;   /* below 0: none */
     float wake;
+    float wobble;
     float sky[3];
 } LOOK;
 
@@ -56,9 +57,6 @@ static const MODBOARDINFO *info;
 static const s16 *mdl;
 static int mdlNum;
 static LOOK from, to, now, foldLook;
-static const float creaseAt[MP6_BEND_CREASE_MAX][3] = { /* trial: x, width, ground */
-    { -1460.0f, 260.0f, 190.0f }, { -130.0f, 360.0f, 20.0f }, { 1150.0f, 260.0f, 10.0f }, { 2090.0f, 200.0f, -40.0f },
-};
 static STAGEFOLD page; /* an event's fold (StagesFoldSet) */
 static BOOL pageF;
 static float ease; /* 0..1 from -> to */
@@ -67,25 +65,6 @@ static int nightNow;
 static int lineHeld;
 static BOOL foldHeldF, bendF, cameraF, skyF, lookAroundF;
 static u32 tick;
-
-/* Trial: MP6_MOD_TEST_CREASES=1 folds the board along the creases instead of the bowl, as strongly as the
- * stage's bowl is: 70 degrees at the river on the last stage before the void, which keeps its bowl. */
-static void CreasesTry(LOOK *s)
-{
-    static const float full[MP6_BEND_CREASE_MAX] = { 70.0f, 70.0f, 0.0f, 60.0f };
-    const char *env = getenv("MP6_MOD_TEST_CREASES");
-    int k;
-
-    if (env == NULL || env[0] != '1' || s->islands > 0.0f) {
-        return;
-    }
-    for (k = 0; k < MP6_BEND_CREASE_MAX; k++) {
-        s->crease[k] = full[k] * s->curl / 1.25f;
-    }
-    s->curl = 0.0f;
-    s->pitch *= 0.75f;
-    s->zoom = 1.0f + (s->zoom - 1.0f) * 0.75f;
-}
 
 static BOOL TimelineLine(const MODBOARDSTAGE *s)
 {
@@ -153,13 +132,13 @@ static void LookGet(int line, int night, LOOK *out)
     out->curl = 0.0f;
     out->level = 900.0f;
     out->islands = 0.0f;
-    memset(out->crease, 0, sizeof(out->crease));
     out->pitch = 0.0f;
     out->zoom = 1.0f;
     out->eye = 0.0f;
     out->lamp = out->beam = 0.0f;
     out->arms = -1.0f;
     out->wake = 0.0f;
+    out->wobble = 0.0f;
     for (k = 0; k < 3; k++) {
         out->sky[k] = info->sky[night][k];
     }
@@ -193,13 +172,15 @@ static void LookGet(int line, int night, LOOK *out)
         if ((s->set & MOD_STAGE_SET_WAKE) && night) {
             out->wake = s->wake;
         }
+        if ((s->set & MOD_STAGE_SET_WOBBLE) && night) {
+            out->wobble = s->wobble;
+        }
         if (s->set & MOD_STAGE_SET_SKY) {
             for (k = 0; k < 3; k++) {
                 out->sky[k] = s->sky[k];
             }
         }
     }
-    CreasesTry(out);
 }
 
 /* Models named by a day/night line or a timeline line only show while such a line shows them; "hide"
@@ -248,6 +229,7 @@ static LOOK LookNow(void)
 
     if (pageF) {
         s.curl *= 1.0f - page.flatten;
+        s.wobble *= 1.0f - page.flatten;
         s.pitch = Mix(s.pitch, page.pitch, page.camera);
         s.zoom = Mix(s.zoom, page.zoom, page.camera);
     }
@@ -259,6 +241,7 @@ static void LookApply(void)
     static MP6_WORLD_BEND bend; /* static: small stacks */
     LOOK look = LookNow();
     const LOOK *s = &look;
+    float breath = 0.03f;
     int i;
 
     if (skyF) {
@@ -272,7 +255,15 @@ static void LookApply(void)
         mp6_world_bend_set(&bend); /* level */
         return;
     }
-    bend.radius = s->curl > 0.01f ? 1000.0f / (s->curl * (1.0f + 0.03f * sinf(tick * 0.012f))) : 0.0f; /* it breathes */
+    bend.fixed = info->bowlF;
+    if (bend.fixed) { /* it only stirs on the nights whose stage says so */
+        bend.centre[0] = info->bowl[0];
+        bend.centre[2] = -info->bowl[1];
+        bend.sway[0] = s->wobble * SWAY * sinf(tick * 0.0131f);
+        bend.sway[1] = s->wobble * SWAY * 0.6f * sinf(tick * 0.0097f + 1.0f);
+        breath = 0.05f * s->wobble;
+    }
+    bend.radius = s->curl > 0.01f ? 1000.0f / (s->curl * (1.0f + breath * sinf(tick * 0.012f))) : 0.0f; /* it breathes */
     bend.flat = s->level;
     bend.maxAngle = FOLD_ANGLE;
     if (pageF) {
@@ -288,15 +279,6 @@ static void LookApply(void)
         bend.shift[0] = page.shift.x;
         bend.shift[1] = page.shift.y;
         bend.shift[2] = page.shift.z;
-    }
-    for (i = 0; i < MP6_BEND_CREASE_MAX; i++) {
-        bend.crease[i].x = creaseAt[i][0];
-        bend.crease[i].width = creaseAt[i][1];
-        bend.crease[i].ground = creaseAt[i][2];
-        bend.crease[i].angle = s->crease[i] * 0.017453293f * (pageF ? 1.0f - page.flatten : 1.0f);
-        if (s->crease[i] > 0.0f) {
-            bend.creaseNum = MP6_BEND_CREASE_MAX;
-        }
     }
     bend.amount = s->islands;
     bend.gap = info->islandGap;
@@ -348,10 +330,8 @@ static void StagesExec(OMOBJ *obj)
         now.lamp = Mix(from.lamp, to.lamp, t);
         now.beam = Mix(from.beam, to.beam, t);
         now.wake = Mix(from.wake, to.wake, t);
+        now.wobble = Mix(from.wobble, to.wobble, t);
         now.arms = from.arms < 0.0f || to.arms < 0.0f ? to.arms : Mix(from.arms, to.arms, t); /* ropes by day: the models change at once too */
-        for (k = 0; k < MP6_BEND_CREASE_MAX; k++) {
-            now.crease[k] = Mix(from.crease[k], to.crease[k], t);
-        }
         for (k = 0; k < 3; k++) {
             now.sky[k] = Mix(from.sky[k], to.sky[k], t);
         }
@@ -395,24 +375,6 @@ static void FoldCmd(int argc, const char *const *argv)
     }
 }
 
-static void CreaseCmd(int argc, const char *const *argv)
-{
-    int i;
-
-    foldHeldF = argc > 1 && strcmp(argv[1], "off") != 0;
-    if (foldHeldF) {
-        foldLook = now;
-        foldLook.curl = 0.0f;
-        if (argc > 1) foldLook.pitch = (float)atof(argv[1]);
-        if (argc > 2) foldLook.zoom = (float)atof(argv[2]);
-        for (i = 0; i < MP6_BEND_CREASE_MAX; i++) {
-            foldLook.crease[i] = argc > 3 + i ? (float)atof(argv[3 + i]) : 0.0f;
-        }
-    } else if (!bendF) {
-        mp6_world_bend_set(NULL);
-    }
-}
-
 void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
 {
     int i, start;
@@ -448,7 +410,6 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
         omAddObjEx(mbObjMan, 0x100, 0, 0, -1, StagesExec);
         mp6_console_register("stage", "stage <number or name> | off -- hold one of the board's stages", StageCmd);
         mp6_console_register("fold", "fold <radius> [islands 0-1] [level] [pitch] [zoom] | off -- hold the board's fold", FoldCmd);
-        mp6_console_register("crease", "crease <pitch> <zoom> <degrees at each crease...> | off -- fold the board along fixed lines instead", CreaseCmd);
         LookApply();
     }
 }

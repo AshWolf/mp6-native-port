@@ -74,6 +74,9 @@
  *                                       ; degrees, then the stages' wake= it starts at, orbit and lift
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
+ *   bowl = 150 -100                     ; the stages' fold is a bowl round this place (Blender x y): it
+ *                                       ; stays put and the board turns as the player walks. Without
+ *                                       ; it, the bowl follows the player. Stages: wobble=0-1 (nights)
  *   level_models = 3                    ; never folded (skies, things beyond the board)
  *   fold_sinks = 10                     ; sink out of sight while an event folds the board (mountains)
  *   shy_guy = 36                        ; the events' Shy Guys use this file of the .bin (not drawn as
@@ -309,6 +312,9 @@ static void StageRead(MODBOARDINFO *info, char *value)
         } else if (strcmp(key, "arms") == 0) {
             s->arms = (float)atof(arg);
             s->set |= MOD_STAGE_SET_ARMS;
+        } else if (strcmp(key, "wobble") == 0) {
+            s->wobble = (float)atof(arg);
+            s->set |= MOD_STAGE_SET_WOBBLE;
         } else if (strcmp(key, "wake") == 0) {
             s->wake = (float)atof(arg);
             s->set |= MOD_STAGE_SET_WAKE;
@@ -559,6 +565,8 @@ static void IniRead(MODBOARDINFO *info)
             info->shyGuyFile = atoi(value);
         } else if (strcmp(key, "vertex_light") == 0) {
             info->vertexLight = atoi(value) != 0;
+        } else if (strcmp(key, "bowl") == 0) {
+            info->bowlF = sscanf(value, "%f %f", &info->bowl[0], &info->bowl[1]) == 2;
         } else if (strcmp(key, "island_gap") == 0) {
             info->islandGap = (float)atof(value);
         } else if (strcmp(key, "islands") == 0) {
