@@ -3,27 +3,31 @@
 @@ -81 +81 @@
 -    MGPLAYER *player = (MGPLAYER *)obj->work[0];
 +    MGPLAYER *player = (MGPLAYER *)obj->data;
-@@ -189 +189,3 @@
+@@ -110,0 +111,3 @@
++        /* MP6_NATIVE_PORT: omDelObj frees obj->data, which here is the actor manager's
++         * player array (the pointer lived in work[0] on the console). */
++        obj->data = NULL;
+@@ -189 +192,3 @@
 -    obj->work[0] = (u32)playerP;
 +    if(obj != NULL) {
 +        obj->data = playerP;
 +    }
-@@ -1010,2 +1012,2 @@
+@@ -1010,2 +1015,2 @@
 -                if(((playerP->actor->colGroundAttr & 0x7F)
 -                    && playerP->actor->colNorm.y > 0
 +                if((((playerP->actor->colGroundAttr & 0x7F)
 +                    && playerP->actor->colNorm.y > 0)
-@@ -1039,2 +1041,2 @@
+@@ -1039,2 +1044,2 @@
 -            if(((playerP->actor->colGroundAttr & 0x7F)
 -                && playerP->actor->colNorm.y > 0
 +            if((((playerP->actor->colGroundAttr & 0x7F)
 +                && playerP->actor->colNorm.y > 0)
-@@ -1677,2 +1679,2 @@
+@@ -1677,2 +1682,2 @@
 -            if(((playerP->actor->colGroundAttr & 0x7F)
 -                    && playerP->actor->colNorm.y > 0
 +            if((((playerP->actor->colGroundAttr & 0x7F)
 +                    && playerP->actor->colNorm.y > 0)
-@@ -1692,3 +1694 @@
+@@ -1692,3 +1697 @@
 -                        /* This comparison's result is discarded; it does not change motion
 -                         * or start an attack. */
 -                        playerP->motNo == MGPLAYER_MOT_JUMP;
