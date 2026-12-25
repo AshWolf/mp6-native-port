@@ -28,7 +28,7 @@ typedef struct {
     int islandNum;
     int fixed;        /* the bowl's middle stays at `centre` */
     float centre[3];
-    float sway[2];    /* fixed: a further lean, radians, to the east and to the north */
+    float follow;     /* fixed: how much of the way its middle comes along with the target, 0..1 */
     /* The page, on top of the rest: the land past a crease (a line along z) swings up and over like the page
      * of a book, undistorted but for the crease. At pi it hangs upside down, 2 * pageRadius above the ground. */
     float pageX;      /* the crease */

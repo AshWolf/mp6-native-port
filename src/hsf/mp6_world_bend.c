@@ -31,7 +31,17 @@ static void Drift(const float *p, float *out);
 
 static const float *Middle(void)
 {
-    return bend.fixed ? bend.centre : focus;
+    static float mid[3];
+    int i;
+
+    if (!bend.fixed) {
+        return focus;
+    }
+    for (i = 0; i < 3; i += 2) {
+        mid[i] = bend.centre[i] + (focus[i] - bend.centre[i]) * bend.follow;
+    }
+    mid[1] = bend.centre[1];
+    return mid;
 }
 
 /* The target as the islands carry it: a fixed bowl bends it from there. */
@@ -48,6 +58,7 @@ static void FocusDrift(float *p)
 
 static void LeanWanted(float *out)
 {
+    const float *middle = Middle();
     float p[3], ax, az, r, a;
 
     out[0] = out[1] = 0.0f;
@@ -55,8 +66,8 @@ static void LeanWanted(float *out)
         return;
     }
     FocusDrift(p);
-    ax = p[0] - bend.centre[0];
-    az = bend.centre[2] - p[2] > 0.0f ? bend.centre[2] - p[2] : 0.0f;
+    ax = p[0] - middle[0];
+    az = middle[2] - p[2] > 0.0f ? middle[2] - p[2] : 0.0f;
     r = hypotf(ax, az);
     if (r > bend.flat) {
         a = (r - bend.flat) / bend.radius;
@@ -69,7 +80,7 @@ static void LeanWanted(float *out)
 /* The target stays where it is; the board turns about it. */
 static void LevelGet(void)
 {
-    float *m = level, e = lean[0] + bend.sway[0], n = lean[1] + bend.sway[1], a = hypotf(e, n), p[3], x, z, co, si;
+    float *m = level, e = lean[0], n = lean[1], a = hypotf(e, n), p[3], x, z, co, si;
     int i;
 
     memset(m, 0, sizeof(level));

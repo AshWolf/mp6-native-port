@@ -34,7 +34,6 @@
 #define EASE_TICKS 300.0f   /* one stage to the next: 5 seconds */
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
 #define FOLD_ANGLE 1.65f    /* a wall just past upright: the far side of the board towers over the players */
-#define SWAY 0.035f         /* radians, at wobble=1 */
 #define SINK_DEPTH 4500.0f /* fold_sinks */
 #define STAGE_HELD_NONE -1
 #define LOOK_AROUND_ZOOM 3.5f /* a stage 10% further away: look-around 35% further away */
@@ -256,12 +255,11 @@ static void LookApply(void)
         return;
     }
     bend.fixed = info->bowlF;
-    if (bend.fixed) { /* it only stirs on the nights whose stage says so */
+    if (bend.fixed) { /* it only comes along on the nights whose stage says so */
         bend.centre[0] = info->bowl[0];
         bend.centre[2] = -info->bowl[1];
-        bend.sway[0] = s->wobble * SWAY * sinf(tick * 0.0131f);
-        bend.sway[1] = s->wobble * SWAY * 0.6f * sinf(tick * 0.0097f + 1.0f);
-        breath = 0.05f * s->wobble;
+        bend.follow = s->wobble;
+        breath = 0.0f;
     }
     bend.radius = s->curl > 0.01f ? 1000.0f / (s->curl * (1.0f + breath * sinf(tick * 0.012f))) : 0.0f; /* it breathes */
     bend.flat = s->level;

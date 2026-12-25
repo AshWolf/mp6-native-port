@@ -45,7 +45,7 @@ typedef struct {
     float eye;                         /* how far the eye at place "eye" opens on this stage's nights, 0..1 */
     float beam;                        /* the lamp at place "beam" is lit on this stage's nights; 0..1: how much it dwells on the player */
     float arms;                        /* how far the "arm" lines' arms have come on this stage's nights, 0..1 */
-    float wobble;                      /* how much a bowl that stays put sways on this stage's nights, 0..1 */
+    float wobble;                      /* how much of the way a bowl that stays put follows the player on this stage's nights, 0..1 */
     float wake;                        /* how far the "loose" lines' things drift on this stage's nights, 0..1 */
     unsigned char sky[3];
     unsigned long long show, hide;     /* models (bit n = model n) */
