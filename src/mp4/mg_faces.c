@@ -10,6 +10,7 @@
 #include "game/data.h"
 #include "game/memory.h"
 #include "mp4_data.h"
+#include "mp6_texture.h"
 #include "mp7_data.h"
 #include <string.h>
 
@@ -221,6 +222,7 @@ void mp6_mg_faces_patch(int dataNum, void *data)
     BOOL smallF = FALSE;
     u8 *bmp;
 
+    mp6_battle_card_patch(data);
     if (data == NULL) {
         return;
     }

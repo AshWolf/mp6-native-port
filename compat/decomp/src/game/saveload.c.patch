@@ -92,7 +92,12 @@
 -                       [boxDataOffset + SAVE_BOX_BOARD_PLAYER_OFS + (i * sizeof(GW_PLAYER))],
 -               sizeof(GW_PLAYER));
 +        mp6_save_player_from_be(&GwPlayer[i], &saveBuf[curSlotNo][boxDataOffset+SAVE_BOX_BOARD_PLAYER_OFS+(i*sizeof(GW_PLAYER))]);
-@@ -642 +660,7 @@
+@@ -609,0 +628,4 @@
++    }
++    {
++        extern void mp6_test_party_load(void); /* src/os/dll_bridge.c */
++        mp6_test_party_load();
+@@ -642 +664,7 @@
 -    u16 *storedChecksum = (u16 *)&saveBuf[slotNo][boxDataOffset+SAVE_BOX_SIZE-2];
 +    /* MP6 native port: the stored checksum is two BIG-ENDIAN bytes --
 +     * SLCheckSumBoxSet writes (sum>>8) then (sum&0xFF) byte-wise, and the
@@ -101,17 +106,17 @@
 +     * matched; natively it byte-swapped and flagged every console/Dolphin
 +     * save box "Broken" ("Data 1 is corrupted"). Compose explicitly. */
 +    u8 *storedChecksum = &saveBuf[slotNo][boxDataOffset+SAVE_BOX_SIZE-2];
-@@ -644 +668 @@
+@@ -644 +672 @@
 -    if(*storedChecksum == calculatedChecksum) {
 +    if((u16)((storedChecksum[0] << 8) | storedChecksum[1]) == calculatedChecksum) {
-@@ -1055,0 +1080,2 @@
+@@ -1055,0 +1084,2 @@
 +    extern void mp6_test_party_save(void); /* src/os/dll_bridge.c */
 +    mp6_test_party_save();
-@@ -1101,0 +1128 @@
+@@ -1101,0 +1132 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);
-@@ -1121,0 +1149 @@
+@@ -1121,0 +1153 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);
-@@ -1189,0 +1218 @@
+@@ -1189,0 +1222 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);
-@@ -1207,0 +1237 @@
+@@ -1207,0 +1241 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);

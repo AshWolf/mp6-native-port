@@ -1127,7 +1127,7 @@ static void mp6_dll_bridge_selftest_teams(OMOVL overlay)
     }
 }
 
-static void PartyLoad(void);
+void mp6_test_party_load(void);
 
 /* A forced board load skips Party Mode's setup, and the board quits straight
  * to the results screen without it. Set up a computer-only party on that board
@@ -1136,6 +1136,7 @@ static void PartyLoad(void);
 static void mp6_dll_bridge_selftest_board(OMOVL overlay)
 {
     int board;
+    if (overlay == DLL_mdpartydll && getenv("MP6_TEST_PARTY_LOAD") != NULL) GwCommon.saveEnableF = TRUE;
     switch (overlay) {
     case DLL_w01dll: board = 0; break;
     case DLL_w02dll: board = 1; break;
@@ -1200,12 +1201,13 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
         coins = strchr(coins, ',');
         if (coins) ++coins;
     }
-    PartyLoad();
+    mp6_test_party_load();
 }
 
 /* MP6_TEST_PARTY_SAVE=file keeps a copy of what the game saves after each turn (game/saveload.c);
  * MP6_TEST_PARTY_LOAD=file starts the board from one, as "Continue" does: what a party looks like
- * after the game was closed, without the way through the menus. */
+ * after the game was closed. On a board it skips the menus; with Party Mode (mdpartydll) forced
+ * instead, the menu offers it as the saved game, and "Continue" is the real one. */
 #define PARTY_BYTES (sizeof(GW_SYSTEM) + GW_PLAYER_MAX * sizeof(GW_PLAYER))
 
 void mp6_test_party_save(void)
@@ -1222,7 +1224,7 @@ void mp6_test_party_save(void)
     printf("[TEST] party saved after turn %d\n", GwSystem.turnNo);
 }
 
-static void PartyLoad(void)
+void mp6_test_party_load(void)
 {
     static unsigned char data[PARTY_BYTES];
     const char *path = getenv("MP6_TEST_PARTY_LOAD");

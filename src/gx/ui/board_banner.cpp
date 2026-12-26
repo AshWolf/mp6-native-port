@@ -1,6 +1,7 @@
 /* [MP6 mod] Custom boards on the party results screen: the heading's board name is one picture per
  * MP6 board (mdpresult.bin file 77, 136x40 each), so a custom board's own name is lettered here
- * over its base board's plate, in that plate's colours. */
+ * over its base board's plate, in that plate's colours. So is the big sign that Party Mode's menu shows
+ * over "Do you want to continue the saved game?" (mdparty.bin files 30-35, 248x48). */
 #include "ui.hpp"
 
 #include <algorithm>
@@ -90,14 +91,14 @@ int Width(const stbtt_fontinfo &font, const std::vector<int> &text)
 /* Coverage of one centred line into the large mask. size is in plate pixels, squeeze (<= 1)
  * narrows a name too long for the plate. */
 void Line(const stbtt_fontinfo &font, const std::vector<int> &text, float size, float squeeze,
-    float centreY, std::vector<uint8_t> &mask)
+    float centreY, std::vector<uint8_t> &mask, const int wide = BIG_W, const int high = BIG_H)
 {
     const float sy = stbtt_ScaleForPixelHeight(&font, size * SS);
     const float sx = sy * squeeze;
     int capX0, capY0, capX1, capY1;
     stbtt_GetCodepointBox(&font, 'H', &capX0, &capY0, &capX1, &capY1);
     const int baseline = (int)(centreY * SS + capY1 * sy * 0.5f);
-    float pen = (BIG_W - Width(font, text) * sx) * 0.5f;
+    float pen = (wide - Width(font, text) * sx) * 0.5f;
 
     for (size_t i = 0; i < text.size(); i++) {
         int advance, bearing, w, h, xoff, yoff;
@@ -106,8 +107,8 @@ void Line(const stbtt_fontinfo &font, const std::vector<int> &text, float size, 
         for (int y = 0; glyph != nullptr && y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int px = (int)pen + xoff + x, py = baseline + yoff + y;
-                if (px >= 0 && px < BIG_W && py >= 0 && py < BIG_H) {
-                    mask[py * BIG_W + px] = std::max(mask[py * BIG_W + px], glyph[y * w + x]);
+                if (px >= 0 && px < wide && py >= 0 && py < high) {
+                    mask[py * wide + px] = std::max(mask[py * wide + px], glyph[y * w + x]);
                 }
             }
         }
@@ -288,6 +289,104 @@ extern "C" int mp6_board_banner_paint(void *plate, const char *name)
             uint8_t *t = Texel(data, x, y);
             t[0] = (uint8_t)(v >> 8);
             t[1] = (uint8_t)v;
+        }
+    }
+    return 1;
+}
+
+/* The menu's sign: a whole w x h RGB5A3 picture. Where its old lettering was becomes its ground, and the name goes there
+ * in the old letters' fill and outline. */
+extern "C" int mp6_board_sign_paint(void *sign, int w, int h, const char *name)
+{
+    uint8_t *data = static_cast<uint8_t *>(sign);
+    std::vector<uint8_t> file;
+    stbtt_fontinfo font;
+    auto texel = [&](int x, int y) { return data + ((y / 4 * (w / 4) + x / 4) * 16 + y % 4 * 4 + x % 4) * 2; };
+
+    if (w % 4 != 0 || h % 4 != 0 || !FileRead(mp6::ui::resource_path("fonts/TitanOne-Regular.ttf").string(), file) ||
+        !stbtt_InitFont(&font, file.data(), 0)) {
+        return 0;
+    }
+    /* Colours, in steps of 32 so that shades of one count together: the ground, what stands out most from it (the
+     * letters), and what stands out from both (their outline). */
+    std::vector<int> count(4096, 0);
+    std::vector<Rgb> sum(4096, Rgb{ 0, 0, 0 });
+    auto bin = [](Rgb c) { return (c.r >> 5) << 8 | (c.g >> 5) << 4 | (c.b >> 5); };
+    for (int y = h / 4; y < h * 3 / 4; y++) {
+        for (int x = w / 8; x < w * 7 / 8; x++) {
+            const uint8_t *p = texel(x, y);
+            uint16_t v = (uint16_t)(p[0] << 8 | p[1]);
+            if (Alpha(v) > 200) {
+                Rgb c = Colour(v);
+                int k = bin(c);
+                count[k]++;
+                sum[k] = { sum[k].r + c.r, sum[k].g + c.g, sum[k].b + c.b };
+            }
+        }
+    }
+    auto shade = [&](int k) { return Rgb{ sum[k].r / count[k], sum[k].g / count[k], sum[k].b / count[k] }; };
+    int ground = 0, fill = -1, line = -1;
+    for (int k = 1; k < 4096; k++) ground = count[k] > count[ground] ? k : ground;
+    if (count[ground] == 0) {
+        return 0;
+    }
+    const Rgb back = shade(ground);
+    for (int k = 0; k < 4096; k++) {
+        if (count[k] && Distance(shade(k), back) > 120 && (fill < 0 || count[k] > count[fill])) fill = k;
+    }
+    if (fill < 0) {
+        return 0;
+    }
+    for (int k = 0; k < 4096; k++) {
+        if (count[k] && Distance(shade(k), back) > 120 && Distance(shade(k), shade(fill)) > 120 && (line < 0 || count[k] > count[line])) line = k;
+    }
+    const Rgb face = shade(fill), rim = line < 0 ? back : shade(line);
+
+    int x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (int y = 3; y < h - 3; y++) {
+        for (int x = w / 12; x < w * 11 / 12; x++) {
+            const uint8_t *p = texel(x, y);
+            Rgb c = Colour((uint16_t)(p[0] << 8 | p[1]));
+            if (Distance(c, face) < 40 || (line >= 0 && Distance(c, rim) < 40)) {
+                x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+            }
+        }
+    }
+    x0 = std::max(x0 - 2, 0), y0 = std::max(y0 - 2, 0), x1 = std::min(x1 + 2, w - 1), y1 = std::min(y1 + 2, h - 1);
+
+    const std::vector<int> text = Utf32(name);
+    const float unit = stbtt_ScaleForPixelHeight(&font, 1.0f), room = w * 0.78f;
+    const float size = std::min(h * 0.72f, std::max(h * 0.45f, room / (Width(font, text) * unit)));
+    const float squeeze = std::min(1.0f, room / (Width(font, text) * unit * size));
+    const int bigW = w * SS, bigH = h * SS, reach = 2 * SS + SS / 2;
+    std::vector<uint8_t> glyphs(bigW * bigH, 0), edge(bigW * bigH, 0);
+    Line(font, text, size, squeeze, h * 0.5f, glyphs, bigW, bigH);
+    for (int y = 0; y < bigH; y++) {
+        for (int x = 0; x < bigW; x++) {
+            if (glyphs[y * bigW + x] < 128) continue;
+            for (int dy = -reach; dy <= reach; dy++) {
+                for (int dx = -reach; dx <= reach; dx++) {
+                    int px = x + dx, py = y + dy;
+                    if (dx * dx + dy * dy <= reach * reach && px >= 0 && px < bigW && py >= 0 && py < bigH) edge[py * bigW + px] = 1;
+                }
+            }
+        }
+    }
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            uint8_t *p = texel(x, y);
+            const uint16_t was = (uint16_t)(p[0] << 8 | p[1]);
+            if (Alpha(was) <= 200) continue;
+            const Rgb under = x >= x0 && x <= x1 && y >= y0 && y <= y1 ? back : Colour(was);
+            int r = 0, g = 0, b = 0;
+            for (int at = 0; at < SS * SS; at++) {
+                const int q = (y * SS + at / SS) * bigW + x * SS + at % SS;
+                const Rgb c = Mix(edge[q] ? rim : under, face, glyphs[q] / 255.0f);
+                r += c.r, g += c.g, b += c.b;
+            }
+            const uint16_t v = Opaque({ r / (SS * SS), g / (SS * SS), b / (SS * SS) });
+            p[0] = (uint8_t)(v >> 8);
+            p[1] = (uint8_t)v;
         }
     }
     return 1;

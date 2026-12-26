@@ -7,13 +7,14 @@
 +static void Mp6CardsDress(int loaded);
 @@ -24,0 +29 @@
 +#include "mp6_widescreen.h" /* widescreen support: camera + model extrusion helpers below */
-@@ -163,0 +169,13 @@
+@@ -163,0 +169,14 @@
 +
 +/* MOD: custom boards w30-w39 from the mod folder (src/mp4/mod_board.c). Y on the board picker
 + * opens their list; the chosen board plays on the shared custom-board overlay. */
 +extern int ModBoardScan(void);
 +extern int ModBoardListBoard(int listIndex);
 +extern int ModBoardActiveGet(void);
++extern void mp6_menu_board_name(void *bmpData, int width, int height, int dataFmt); /* src/mp4/mod_board.c */
 +extern void ModBoardActiveSet(int n);
 +extern void ModBoardPendingSet(int n);
 +extern int ModBoardPendingGet(void);
@@ -21,23 +22,23 @@
 +extern int ModBoardDataDirGet(void);
 +extern int ModBoardBaseGet(int n);
 +
-@@ -428 +446,2 @@
+@@ -428 +447,2 @@
 -    status = HuDataDirReadAsync(lbl_1_data_BFC[GwSystem.boardNo]);
 +    status = HuDataDirReadAsync(ModBoardActiveGet() >= 0 ? ModBoardDataDirGet() /* MOD */
 +                                                          : lbl_1_data_BFC[GwSystem.boardNo]);
-@@ -513,0 +533 @@
+@@ -513,0 +534 @@
 +    ModBoardActiveSet(ModBoardPendingGet()); /* MOD: custom board, after mbSaveInit clears boardWork */
-@@ -570,0 +591,3 @@
+@@ -570,0 +592,3 @@
 +            /* MOD: a party on a custom board goes to the custom-board overlay */
 +            OMOVL boardOvl = ModBoardActiveGet() >= 0 ? DLL_modw30dll : boardDll[GwSystem.boardNo];
 +
-@@ -572 +595 @@
+@@ -572 +596 @@
 -                0, boardDll[GwSystem.boardNo], history->evtno,
 +                0, boardOvl, history->evtno,
-@@ -574 +597 @@
+@@ -574 +598 @@
 -            omOvlGotoEx(boardDll[GwSystem.boardNo], TRUE, 0, 0);
 +            omOvlGotoEx(boardOvl, TRUE, 0, 0);
-@@ -970,3 +993,13 @@
+@@ -970,3 +994,13 @@
 -    Hu3DCameraPerspectiveSet(1, 30.0f, 10.0f, 10000.0f, 1.2f);
 -    Hu3DCameraViewportSet(
 -        1, 0.0f, 0.0f, 640.0f, 480.0f, 0.0f, 1.0f);
@@ -54,7 +55,7 @@
 +     * and effect on this call; the live re-apply happens once per tick from
 +     * aurora_bridge.c. */
 +    mp6_widescreen_camera_widen(1, 30.0f, 10.0f, 10000.0f, 1.2f, 480.0f);
-@@ -2012 +2045,11 @@
+@@ -2012 +2046,11 @@
 -/* Creates the three menu scene models and starts their looping motions during menu setup. */
 +/* The backdrop-extrude helper (scales a model about its own authored bbox
 + * center so its visual middle stays put while its extent grows to cover a
@@ -67,7 +68,7 @@
 + * patch -- this file's own two call sites below (fn_1_861C, fn_1_9218)
 + * just call it now, comments kept. */
 +
-@@ -2024,0 +2068,57 @@
+@@ -2024,0 +2069,57 @@
 +        /* Widescreen extrusion for this board's cloud/proscenium backdrop
 +         * ("pillar", mdlId[0]) and floor ("yuka", mdlId[1]); the foreground
 +         * prop set (mdlId[2]) stays untouched.
@@ -125,7 +126,7 @@
 +        } else if (i == 1) {
 +            mp6_widescreen_floor_border_fill_dup(DATA_mdparty + i, "yuka");
 +        }
-@@ -2039,0 +2140,7 @@
+@@ -2039,0 +2141,7 @@
 +        /* Tears down the floor's own border-fill duplicate instance
 +         * (created by mp6_widescreen_floor_border_fill_dup() above,
 +         * fn_1_861C) -- companion to the Hu3DModelKill loop just above,
@@ -133,7 +134,7 @@
 +         * every other model in this function already follows. A true no-op
 +         * when widescreen was never enabled (registry stays empty). */
 +        mp6_widescreen_floor_border_fill_dup_kill_all();
-@@ -2195,0 +2303,31 @@
+@@ -2195,0 +2304,31 @@
 +        /* The golden swirl-ring backdrop ("CP") used to get the same
 +         * whole-model isotropic extrude as the pillar/floor above, but that
 +         * scale also magnifies -- and visibly softens -- the native center
@@ -165,13 +166,13 @@
 +        if (i == 0) {
 +            mp6_widescreen_extend_ring(obj->mdlId[i], "CP");
 +        }
-@@ -2425 +2563,4 @@
+@@ -2425 +2564,4 @@
 -            pos2D.x - 18.0f, (s16)(pos2D.y - 23.0f));
 +            /* MP6_NATIVE_PORT: `fctiwz` saturation for this float->s16 cast
 +             * of a projected y; see include/mp6_hwcast.h.
 +             */
 +            pos2D.x - 18.0f, (s16)MP6_FCTIWZ_S32(pos2D.y - 23.0f));
-@@ -2964,0 +3106,9 @@
+@@ -2964,0 +3107,9 @@
 +/* MOD: the costume screen draws the roster itself, so the retail cards stay hidden while their
 + * animations run; only the four picked ones are turned back on (Mp6CostumePhase). */
 +static void Mp6CardShow(s16 modelId)
@@ -181,33 +182,38 @@
 +    }
 +}
 +
-@@ -2987 +3137 @@
+@@ -2987 +3138 @@
 -        Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +        Mp6CardShow(entry->modelId);
-@@ -3125,0 +3276 @@
+@@ -3125,0 +3277 @@
 +    Mp6CardsDress(1); /* MOD */
-@@ -3907 +4058 @@
+@@ -3175,0 +3328,4 @@
++        /* MOD: a party on a custom board shows that board's own name */
++        ANIMBMP *sign = lbl_1_bss_93C[15 + lbl_1_bss_9F4.boardNo]->bmp;
++
++        mp6_menu_board_name(sign->data, sign->sizeX, sign->sizeY, sign->dataFmt);
+@@ -3907 +4063 @@
 -            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +            Mp6CardShow(entry->modelId);
-@@ -4019 +4170 @@
+@@ -4019 +4175 @@
 -            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +            Mp6CardShow(entry->modelId);
-@@ -4073 +4224 @@
+@@ -4073 +4229 @@
 -            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +            Mp6CardShow(entry->modelId);
-@@ -5915,0 +6067,2 @@
+@@ -5915,0 +6072,2 @@
 +    /* [MP6] Quick Party: skip the hosts' welcome lines. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -5920,0 +6074 @@
+@@ -5920,0 +6079 @@
 +    }
-@@ -5946,0 +6101 @@
+@@ -5946,0 +6106 @@
 +    return 0;
-@@ -6068,0 +6224,2 @@
+@@ -6068,0 +6229,2 @@
 +    /* [MP6] Quick Party: go straight to board selection. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -6070,0 +6228 @@
+@@ -6070,0 +6233 @@
 +    }
-@@ -6292,0 +6451,113 @@
+@@ -6292,0 +6456,113 @@
 +/* MOD: a costume's own portrait on the cards of the character it borrows. */
 +static void Mp6CardsDress(int loaded)
 +{
@@ -321,17 +327,17 @@
 +    return 0;
 +}
 +
-@@ -6302,0 +6574,3 @@
+@@ -6302,0 +6579,3 @@
 +    if (mp6CostumeSelectAvailable()) { /* MOD */
 +        result = Mp6CostumePhase();
 +    } else
-@@ -6433,0 +6708,3 @@
+@@ -6433,0 +6713,3 @@
 +    if (mp6CostumeSelectAvailable()) { /* MOD */
 +        result = Mp6CostumePhase();
 +    } else
-@@ -6630,0 +6908 @@
+@@ -6630,0 +6913 @@
 +    return 0;
-@@ -6634,0 +6913,35 @@
+@@ -6634,0 +6918,35 @@
 +/* MOD: the custom board list, opened with Y on the board picker. Shows one board at a time in the
 + * board-name window; Up/Down changes it. Returns the chosen board (0-9), or -1 for B. */
 +static s16 ModBoardPickerRun(void)
@@ -367,9 +373,9 @@
 +    }
 +}
 +
-@@ -6638,0 +6952 @@
+@@ -6638,0 +6957 @@
 +    ModBoardPendingSet(-1); /* MOD */
-@@ -6680,0 +6995,11 @@
+@@ -6680,0 +7000,11 @@
 +            }
 +            if (HuPadBtnDown[0] & PAD_BUTTON_Y) { /* MOD: custom boards */
 +                s16 modBoard = ModBoardPickerRun();
@@ -381,7 +387,7 @@
 +                    break;
 +                }
 +                lbl_1_data_DA8[0] = -1; /* show the board name again */
-@@ -6986 +7311,7 @@
+@@ -6986 +7316,7 @@
 -                result = fn_1_30B4C();
 +                /* [MP6] Quick Party: never offer the Party Mode lesson. Backing
 +                 * out of board selection asks the usual leave/stay question. */
@@ -390,7 +396,7 @@
 +                } else {
 +                    result = fn_1_30B4C();
 +                }
-@@ -7390 +7721 @@
+@@ -7390 +7726 @@
 -OMOBJMAN *lbl_1_bss_0;
 +OMOBJMAN *lbl_1_bss_0;
 \ No newline at end of file
