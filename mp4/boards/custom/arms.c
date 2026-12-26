@@ -31,6 +31,7 @@
 #define COIL 29       /* and round the post */
 #define SIDES 10
 #define ROPE 6.5f     /* a rope's radius */
+#define DOWN 5200.0f  /* adrift they come from this far below, out of the dark */
 #define REACH 1000.0f /* how near a player must be */
 
 typedef struct {
@@ -102,7 +103,7 @@ static void Pose(const MODBOARDARM *arm, float k, float phase, HuVecF *p, float 
 {
     float rx = arm->root[0], water = arm->root[2], rz = -arm->root[1];
     float tx = arm->top[0], ty = arm->top[2], tz = -arm->top[1];
-    float thick = ROPE + (arm->size - ROPE) * powf(k, 1.2f), t = seconds, deep = 90.0f + 1300.0f * adrift;
+    float thick = ROPE + (arm->size - ROPE) * powf(k, 1.2f), t = seconds, deep = 140.0f + DOWN * adrift;
     float toX = player.x - tx, toZ = player.z - tz, notice, aim = atan2f(toX, toZ);
     int i, j;
 
@@ -215,15 +216,15 @@ static void Rings(const MODBOARDARM *arm, float k, float phase, RING *ring)
         Cross(&d, &back, &ring[i].side);
         /* Under water it goes dim; adrift there is no water, only the long way down. */
         x = under <= 0.0f ? 1.0f : 0.6f * Clamp(1.0f - under / 110.0f, 0.0f, 1.0f);
-        ring[i].alpha = x + (Clamp(1.0f - under / 1300.0f, 0.0f, 1.0f) - x) * adrift;
-        ring[i].deep = under <= 0.0f ? 0.0f : Clamp(0.4f + under / 150.0f, 0.0f, 1.0f) * (1.0f - adrift);
+        ring[i].alpha = x + (Clamp((DOWN - under) / 1500.0f, 0.0f, 1.0f) - x) * adrift;
+        ring[i].deep = under <= 0.0f ? 0.0f : Clamp(0.4f + under / 150.0f, 0.0f, 1.0f) * (1.0f - adrift) + Clamp((under - 150.0f) / 3200.0f, 0.0f, 1.0f) * adrift;
         BeamOn(&p[i], ring[i].lit, &ring[i].toLamp);
     }
 }
 
 static void Vertex(const RING *g, const HuVecF *n, const HuVecF *at, const float *base, float k)
 {
-    static const float water[3] = { 8.0f, 26.0f, 48.0f }, edge[3] = { 74.0f, 176.0f, 150.0f };
+    static const float water[2][3] = { { 8.0f, 26.0f, 48.0f }, { 14.0f, 7.0f, 34.0f } }, edge[3] = { 74.0f, 176.0f, 150.0f };
     float sun, wet, rim, spot = Clamp(Dot(n, &g->toLamp), 0.0f, 1.0f);
     HuVecF s;
     u8 c[3];
@@ -246,7 +247,7 @@ static void Vertex(const RING *g, const HuVecF *n, const HuVecF *at, const float
     for (i = 0; i < 3; i++) {
         float v = base[i] * Clamp(0.55f + sun * (float)info->sun[1][i] / 255.0f + spot * g->lit[i], 0.0f, 1.15f) + wet + edge[i] * rim;
 
-        v += (water[i] - v) * g->deep;
+        v += (water[0][i] + (water[1][i] - water[0][i]) * adrift - v) * g->deep;
         c[i] = (u8)Clamp(v, 0.0f, 255.0f);
     }
     GXPosition3f32(at->x, at->y, at->z);

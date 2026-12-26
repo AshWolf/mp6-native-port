@@ -5,7 +5,8 @@
  *
  * LoosePose() is porting/village/altar.py's pose() in the MP4 project, and the web viewer has it too
  * (porting/board_overview/stages.js): keep the three in step. Everything is worked out on the flat board;
- * the world bend folds it with the rest.
+ * the world bend only says where the ground under it has gone and which way is up there. Bent point by point like
+ * the rest, tall things are squeezed up the walls: on the late nights the wreath was pressed flat at the top.
  *
  * Console: "wake <0..1>" holds them at a point of the month, "wake off" lets go. */
 #include "dolphin.h"
@@ -20,11 +21,14 @@
 #include "happenings.h"
 #include "loose.h"
 #include "mp6_console.h"
+#include "mp6_world_bend.h"
 #include "stages.h"
 
 #define LOOSE_PI 3.14159265f
 #define TURN_SPEED 0.14f /* radians a second at wake 1: once round in 45 seconds */
 #define FLAKES 90
+#define FARTHEST 1.0f
+#define FOOT -60.0f      /* the height at which the ground under a thing is felt: low, where nothing is squeezed */
 
 extern BOOL shadowModelDrawF;
 
@@ -34,6 +38,37 @@ static int modelMax;
 static HuVecF heart;
 static BOOL heartF, heldF;
 static float wake, heldAt, seconds, spin;
+static Mtx heartAt;  /* how the ground under the heart lies */
+static s16 flakeMdl;
+static HuVecF posNow[MOD_BOARD_LOOSE_MAX], rotNow[MOD_BOARD_LOOSE_MAX];
+
+/* How the ground at a point of the flat board lies: takes flat places there to where they are drawn, without
+ * bending or squeezing anything. */
+static void Ground(float x, float y, float z, Mtx out)
+{
+    static Mtx back;
+    HuVecF o, e, u, n;
+
+    o.x = e.x = u.x = x;
+    o.y = e.y = u.y = y;
+    o.z = e.z = u.z = z;
+    e.x += 20.0f;
+    u.y += 20.0f;
+    mp6_world_bend_point(&o.x, &o.y, &o.z);
+    mp6_world_bend_point(&e.x, &e.y, &e.z);
+    mp6_world_bend_point(&u.x, &u.y, &u.z);
+    PSVECSubtract(&u, &o, &u);
+    PSVECSubtract(&e, &o, &e);
+    PSVECNormalize(&u, &u);
+    PSVECCrossProduct(&e, &u, &n);
+    PSVECNormalize(&n, &n);
+    PSVECCrossProduct(&u, &n, &e);
+    out[0][0] = e.x; out[0][1] = u.x; out[0][2] = n.x; out[0][3] = o.x;
+    out[1][0] = e.y; out[1][1] = u.y; out[1][2] = n.y; out[1][3] = o.y;
+    out[2][0] = e.z; out[2][1] = u.z; out[2][2] = n.z; out[2][3] = o.z;
+    PSMTXTrans(back, -x, -y, -z);
+    PSMTXConcat(out, back, out);
+}
 
 static void LoosePose(int i, HuVecF *pos, HuVecF *rot)
 {
@@ -41,6 +76,9 @@ static void LoosePose(int i, HuVecF *pos, HuVecF *rot)
     float k = wake > l->from ? powf((wake - l->from) / (1.0f - l->from), 1.25f) : 0.0f, t = seconds;
     float deg = 180.0f / LOOSE_PI, free = k * 3.0f < 1.0f ? k * 3.0f : 1.0f;
 
+    if (k > FARTHEST) {
+        k = FARTHEST; /* awaken.c wakes them further than any night: they whirl faster, not wider */
+    }
     pos->x = l->at[0] + l->to[0] * k;
     pos->y = l->at[2] + l->to[2] * k;
     pos->z = -(l->at[1] + l->to[1] * k);
@@ -59,13 +97,16 @@ static void LoosePose(int i, HuVecF *pos, HuVecF *rot)
 /* Snow going up: narrower the higher it is, until it is gone over the heart. */
 static void FlakesDraw(HU3D_MODEL *modelP, Mtx *mtx)
 {
-    int i, num = (int)(wake * FLAKES);
+    static Mtx at;
+    int i, num = (int)((wake < 1.0f ? wake : 1.0f) * FLAKES);
 
     (void)modelP;
     if (shadowModelDrawF || num <= 0) {
         return;
     }
-    GXLoadPosMtxImm(*mtx, GX_PNMTX0);
+    mp6_world_bend_model(flakeMdl, 1); /* here: hooks are drawn after their models' turn */
+    PSMTXConcat(*mtx, heartAt, at);
+    GXLoadPosMtxImm(at, GX_PNMTX0);
     GXSetCurrentMtx(GX_PNMTX0);
     GXSetNumChans(1);
     GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_VTX, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_CLAMP, GX_AF_NONE);
@@ -97,6 +138,35 @@ static void FlakesDraw(HU3D_MODEL *modelP, Mtx *mtx)
         }
     }
     GXEnd();
+    mp6_world_bend_model(flakeMdl, 0);
+}
+
+/* Before anything is drawn, with the bend this very picture is drawn with: else they lag behind their altar. */
+static void LoosePlace(s16 layer)
+{
+    static Mtx at, m;
+    int i;
+
+    (void)layer;
+    if (heartF) {
+        Ground(heart.x, FOOT, heart.z, heartAt);
+    }
+    for (i = 0; i < info->looseNum; i++) {
+        const MODBOARDLOOSE *l = &info->loose[i];
+
+        if (l->model < 0 || l->model >= modelMax) {
+            continue;
+        }
+        if (l->orbit != 0.0f && heartF) {
+            PSMTXCopy(heartAt, at);
+        } else {
+            Ground(l->at[0], FOOT, -l->at[1], at);
+        }
+        mtxRot(m, rotNow[i].x, rotNow[i].y, rotNow[i].z);
+        mtxTransCat(m, posNow[i].x, posNow[i].y, posNow[i].z);
+        PSMTXConcat(at, m, m);
+        Hu3DModelMtxSet(mbObjModelIDGet(models[l->model]), &m);
+    }
 }
 
 static void LooseExec(OMOBJ *obj)
@@ -117,8 +187,8 @@ static void LooseExec(OMOBJ *obj)
             HuVecF pos, rot;
 
             LoosePose(i, &pos, &rot);
-            mbObjPosSetV(models[m], &pos);
-            mbObjRotSetV(models[m], &rot);
+            posNow[i] = pos;
+            rotNow[i] = rot;
         }
     }
 }
@@ -133,8 +203,15 @@ static void WakeCmd(int argc, const char *const *argv)
     }
 }
 
+void LooseKill(void)
+{
+    Hu3DLayerHookReset(0);
+}
+
 void LooseCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
 {
+    int i;
+
     info = boardInfo;
     models = modelMdl;
     modelMax = modelNum;
@@ -145,12 +222,19 @@ void LooseCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNu
     }
     heartF = HappeningPlace("heart", &heart);
     if (heartF) {
-        s16 mdl = Hu3DHookFuncCreate(FlakesDraw);
-
-        Hu3DModelCameraSet(mdl, HU3D_CAM0);
-        Hu3DModelLayerSet(mdl, 2);
+        flakeMdl = Hu3DHookFuncCreate(FlakesDraw);
+        Hu3DModelCameraSet(flakeMdl, HU3D_CAM0);
+        Hu3DModelLayerSet(flakeMdl, 2);
+        mp6_world_bend_level(flakeMdl);
+        PSMTXIdentity(heartAt);
+    }
+    for (i = 0; i < info->looseNum; i++) {
+        if (info->loose[i].model >= 0 && info->loose[i].model < modelMax) {
+            mp6_world_bend_level(mbObjModelIDGet(models[info->loose[i].model]));
+        }
     }
     LooseExec(NULL); /* in place from the first frame */
+    Hu3DLayerHookSet(0, LoosePlace);
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, LooseExec);
     mp6_console_register("wake", "wake <0..1> | off -- hold the loose things at a point of the month", WakeCmd);
 }

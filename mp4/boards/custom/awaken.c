@@ -2,8 +2,10 @@
  * right after the night has been announced.
  *
  *   The altar. Its stones whirl faster and faster, the ground trembles. He is already there: the mask below the ice is his.
- *   The lights of the town stammer and go out. In the dark the mountains and the ice drop away.
- *   Two eyes open behind the town. They are far too big, and they come closer.
+ *   He presses against it: it cracks, further and further, and his light is in the cracks (ice.c).
+ *   The lights of the town stammer and go out. In the dark he comes up through the ice: it breaks into plates that tip,
+ *   come free and fall away from his face.
+ *   Two eyes open where the ice was. They are far too big, and they come closer.
  *   The lighthouse comes back on, finds his face and climbs it.
  *   The town breaks into islands: one after another gives way, the altar's first, and falls; what was between them is gone.
  *   His arms come up round it, and one after another the pieces are caught and hang still.
@@ -41,6 +43,7 @@
 #include "awaken.h"
 #include "beam.h"
 #include "happenings.h"
+#include "ice.h"
 #include "mp6_events.h"
 #include "mp6_world_bend.h"
 #include "stages.h"
@@ -53,8 +56,9 @@
 #define FALL 7000.0f    /* gone */
 
 /* The scene's moments, in ticks. */
-#define T_DARK 176.0f   /* the lights are out */
-#define T_DROP 188.0f   /* the mountains and the ice go */
+#define T_CRACK 50.0f   /* the ice cracks */
+#define T_DARK 176.0f   /* the lights are out; ICE_LOOSE after the first crack: the ice comes apart */
+#define T_DROP 188.0f   /* the mountains go */
 #define T_EYES 290.0f   /* they open */
 #define T_RISE 392.0f   /* he comes out of the dark */
 #define T_BREAK 550.0f  /* the first piece gives way */
@@ -63,6 +67,9 @@
 #define T_SMILE 1034.0f
 #define GIVE_STEP 11.5f /* from one piece to the next */
 #define HELD_STEP 8.5f
+
+#define BREATH 10.0f    /* afterwards, for as long as he is there: his chest, his arms */
+#define ARM_SWAY 6.0f
 
 /* MP6's own board sounds, by what they are used for here. Most play far slower than recorded, so they are lower and
  * longer, and swell instead of striking: he floats and has no feet, so nothing in this scene may sound like a step. */
@@ -105,7 +112,9 @@ static PART part[PARTS];
 static int partNum;
 static HSF_OBJECT *arm[PARTS];
 static int armNum;
-static s16 eyeMdl = -1, darkMdl = -1, mistMdl = -1;
+static s16 eyeMdl = -1, darkMdl = -1, mistMdl = -1, iceMdl = -1;
+static float iceT;                       /* ticks since the first crack */
+static BOOL iceF;                        /* it has been cut to plates */
 static BOOL sceneF, cameraF;
 static HuVecF face;                      /* the middle of his mask */
 static float rise, lean, tip, nod;       /* how far below his place he is, how far towards the town; degrees */
@@ -392,7 +401,7 @@ static void SheetSlide(Mtx view)
     HuVec2f *st;
     int i;
 
-    if (sheetSt == NULL) {
+    if (sheetSt == NULL || iceT >= ICE_LOOSE) {
         return;
     }
     PSMTXTrans(at, 0.0f, -rise, lean);
@@ -419,6 +428,62 @@ static void SheetSlide(Mtx view)
         st[i].y = 0.5f + 0.5f * sheetUp * Clamp((from.y + (v.y - from.y) * k - face.y) / MASK_H, -3.0f, 3.0f);
     }
     DCStoreRangeNoSync(st, sheetSt->count * sizeof(HuVec2f));
+}
+
+/* Where on the ice he presses: before his brow, as the camera will see it when the ice comes apart. */
+static void PressFind(Mtx view, float *x, float *z)
+{
+    static Mtx at, back;
+    HuVecF from, v;
+    float best = 1e30f, i, k;
+
+    *x = face.x;
+    *z = face.z * 0.5f;
+    PSMTXTrans(at, 0.0f, -rise, lean);
+    PSMTXConcat(at, stance, at);
+    PSMTXConcat(view, at, at);
+    if (!PSMTXInverse(at, back)) {
+        return;
+    }
+    from.x = back[0][3];
+    from.y = back[1][3];
+    from.z = back[2][3];
+    for (i = -1500.0f; i <= 1900.0f; i += 50.0f) {
+        for (k = -5200.0f; k <= -1500.0f; k += 50.0f) {
+            float u, d;
+
+            v.x = i;
+            v.y = -90.0f;
+            v.z = k;
+            PSMTXMultVec(view, &v, &v);
+            mp6_world_bend_view(&v.x, &v.y, &v.z);
+            PSMTXMultVec(back, &v, &v);
+            u = v.z - from.z;
+            u = u < -1.0f ? (face.z + EYE_Z - from.z) / u : 0.0f;
+            d = hypotf(from.x + (v.x - from.x) * u - face.x, from.y + (v.y - from.y) * u - face.y - 150.0f);
+            if (d < best) {
+                best = d;
+                *x = i;
+                *z = k;
+            }
+        }
+    }
+}
+
+static void IceHook(HU3D_MODEL *modelP, Mtx *mtx)
+{
+    (void)modelP;
+    if (shadowModelDrawF || !sceneF) {
+        return;
+    }
+    if (!iceF) {
+        float x, z;
+
+        PressFind(*mtx, &x, &z);
+        IceMake(info, models, modelMax, x, z);
+        iceF = TRUE;
+    }
+    IceDraw(iceMdl, *mtx, iceT, dark);
 }
 
 /* The lights are out: everything but what shines by itself goes dark and blue. */
@@ -476,8 +541,8 @@ static void MistDraw(HU3D_MODEL *modelP, Mtx *mtx)
 static void CameraPut(float t)
 {
     static const float key[][4] = { /* tick, height, distance, tilt */
-        { 0.0f, 250.0f, 1900.0f, -5.0f },
-        { T_DARK, 270.0f, 1640.0f, -5.0f },      /* closer and closer to the altar */
+        { 0.0f, 345.0f, 2350.0f, -5.0f },
+        { T_DARK, 330.0f, 2060.0f, -5.0f },      /* closer and closer to the altar */
         { T_EYES - 20.0f, 640.0f, 4300.0f, -4.0f }, /* back, while it is dark */
         { T_RISE + 10.0f, 640.0f, 4300.0f, -4.0f }, /* quite still */
         { T_BREAK + 40.0f, 760.0f, 6300.0f, -7.0f },
@@ -594,10 +659,12 @@ static void PiecesPut(STAGESCENE *s, float t)
         }
         near = Clamp(far[i] / 1200.0f, 0.15f, 1.0f);
         out = 1.0f - powf(1.0f - Clamp(u / 230.0f, 0.0f, 1.0f), 2.4f); /* it tears off and glides out */
-        drop = w < 0.0f ? u * u / (c * c) : 1.0f + 0.16f * sinf(AWAKEN_PI * Clamp(w / 26.0f, 0.0f, 1.0f)) - Step(w, 20.0f, 130.0f);
+        u = Clamp(u / c, 0.0f, 1.0f); /* it falls, is slowed and held, then lifted into its place: once, and it is still */
+        drop = u < 0.7f ? u * u / 0.7f : 1.0f - (1.0f - u) * (1.0f - u) / 0.3f;
+        drop *= 1.0f - Step(w, 12.0f, 150.0f);
         s->isle[i].apart = out;
-        s->isle[i].sag = 620.0f * near * drop;
-        s->isle[i].rock = 10.0f * near * (sinf((float)i * 4.1f + 0.6f) > 0.0f ? 1.0f : -1.0f) * (w < 0.0f ? powf(u / c, 1.4f) : drop);
+        s->isle[i].sag = 520.0f * near * drop;
+        s->isle[i].rock = 7.0f * near * (sinf((float)i * 4.1f + 0.6f) > 0.0f ? 1.0f : -1.0f) * drop;
         s->islands += out / (float)info->islandNum;
     }
 }
@@ -646,6 +713,9 @@ static const struct {
     float t, jolt;
     const char *event;
 } cue[] = {
+    { T_CRACK, 10.0f, "crack" },
+    { T_CRACK + 45.0f, 14.0f, NULL },
+    { T_CRACK + 95.0f, 18.0f, NULL },
     { T_DARK, 0.0f, "dark" },
     { T_DROP, 40.0f, "fall" },
     { T_EYES, 0.0f, "eyes" },
@@ -664,12 +734,20 @@ static const struct {
 } heard[] = {
     { 2.0f, 170.0f, 284.0f, SE_ROAR, 100, 0.18f, 0.0f },            /* the deep, rising */
     { 14.0f, 20.0f, 214.0f, SE_GUST, 100, 0.36f, 0.0f },           /* he breathes */
-    { 57.0f, 9.0f, 0.0f, SE_ZAP, 58, 0.30f, -0.7f },               /* the ice groans */
-    { 97.0f, 16.0f, 0.0f, SE_ZAP, 76, 0.22f, 0.5f },
+    { T_CRACK - 6.0f, 9.0f, 0.0f, SE_ZAP, 62, 0.30f, -0.5f },      /* the ice groans, and cracks: ice.c, Reach */
+    { T_CRACK + 1.0f, 0.0f, 0.0f, SE_SPLIT, 46, 1.0f, -0.2f },
+    { T_CRACK + 41.0f, 14.0f, 0.0f, SE_ZAP, 78, 0.22f, 0.5f },
+    { T_CRACK + 47.0f, 2.0f, 0.0f, SE_SPLIT, 58, 0.86f, 0.5f },
+    { T_CRACK + 94.0f, 2.0f, 0.0f, SE_SPLIT, 54, 0.94f, -0.7f },
     { 118.0f, 0.0f, 0.0f, SE_ZAP, 72, 1.0f, 0.4f },                /* the lights: Stammer */
     { 146.0f, 0.0f, 0.0f, SE_ZAP, 60, 1.0f, -0.5f },
     { T_DARK, 0.0f, 0.0f, SE_ZAP, 88, 0.8f, 0.0f },
-    { T_DROP, 16.0f, 288.0f, SE_ROAR, 116, 0.40f, -0.3f },         /* mountains and ice slide away */
+    { T_DARK + 6.0f, 2.0f, 0.0f, SE_SPLIT, 74, 0.72f, 0.1f },      /* he breaks through */
+    { T_DARK + 25.0f, 2.0f, 0.0f, SE_SPLIT, 52, 1.0f, -0.6f },
+    { T_DARK + 34.0f, 3.0f, 0.0f, SE_SPLIT, 70, 0.60f, 0.6f },
+    { T_DARK + 63.0f, 3.0f, 0.0f, SE_SPLIT, 56, 0.80f, -0.3f },
+    { T_DARK + 82.0f, 4.0f, 0.0f, SE_SPLIT, 58, 0.52f, 0.8f },
+    { T_DROP, 16.0f, 288.0f, SE_ROAR, 116, 0.40f, -0.3f },         /* the mountains and the plates slide away */
     { T_DROP + 9.0f, 34.0f, 286.0f, SE_BLAST, 74, 0.24f, 0.3f },
     { T_EYES + 26.0f, 44.0f, 476.0f, SE_GUST2, 127, 0.27f, 0.0f }, /* they are open: one long breath */
     { T_EYES + 30.0f, 60.0f, 452.0f, SE_ROAR, 80, 0.20f, 0.0f },
@@ -766,6 +844,8 @@ static void AwakenRun(void)
     lean = tip = nod = 0.0f;
     glow = lookX = lookY = lid = smile = warm = 0.0f;
     dark = mist = spotK = jolt = 0.0f;
+    iceT = -T_CRACK;
+    iceF = FALSE;
     Dim(0.0f);
     GodPut();
     PiecesSet();
@@ -778,7 +858,7 @@ static void AwakenRun(void)
     memset(&s, 0, sizeof(s));
     s.lamp = 1.0f;
     for (i = 0; i <= ticks; i++) {
-        float t = (float)i * TICKS / (float)ticks, up, lit;
+        float t = (float)i * TICKS / (float)ticks, up, lit, shown;
 
         if (i == 1) {
             mbWipeDissolveFadeIn(); /* half a second */
@@ -792,13 +872,15 @@ static void AwakenRun(void)
             dark = 1.0f - 0.62f * Step(t, T_RISE + 10.0f, T_BREAK - 10.0f) - 0.26f * Step(t, T_CATCH, T_LOOK);
         }
 
-        s.wake = Mix(0.82f, 1.7f, Step(t, 10.0f, T_DARK)) - 0.8f * Step(t, T_DARK, T_EYES) + 0.1f * Step(t, T_BREAK, T_LOOK);
+        s.wake = Mix(0.82f, 1.7f, Step(t, 10.0f, T_DARK)) - 1.15f * Step(t, T_DARK, T_EYES); /* then it is smaller: it stays below his eyes */
         s.lamp = t < T_DARK ? 1.0f - dark : lit;
         s.fold = Step(t, T_DARK, T_BREAK);
         PiecesPut(&s, t);
         StagesSceneSet(&s);
 
-        Drop(falls & ~ground, t, T_DROP, 0.85f); /* gone before his eyes open: they would shine through it */
+        iceT = t - T_CRACK;
+        ModelsDisp(falls & info->nightModels, iceT < ICE_LOOSE); /* from then on its plates are drawn instead: ice.c */
+        Drop(falls & info->foldSinks, t, T_DROP, 0.85f); /* gone before his eyes open: they would shine through it */
         Drop(ground, t, T_BREAK, 0.34f);
         SlabsPut(t);
 
@@ -810,14 +892,16 @@ static void AwakenRun(void)
         GodPut();
         for (k = 0; k < armNum; k++) {
             float a = T_BREAK + 50.0f + 16.0f * (float)k, side = k % 2 ? 1.0f : -1.0f, b = T_CATCH + 9.0f * (float)k;
-            float under = 1.0f - Step(t, b + 20.0f, b + 150.0f), load = 170.0f * sinf(AWAKEN_PI * Clamp((t - b) / 46.0f, 0.0f, 1.0f));
+            float under = 1.0f - Step(t, b + 20.0f, b + 150.0f), load = 60.0f * sinf(AWAKEN_PI * Clamp((t - b) / 60.0f, 0.0f, 1.0f));
 
             /* up from the deep to below the town; they give a little as the islands land on them, then lift them */
             arm[k]->mesh.base.pos.x = -side * 520.0f * under;
             arm[k]->mesh.base.pos.z = 900.0f * under;
-            arm[k]->mesh.base.pos.y = -5200.0f * (1.0f - Step(t, a, b)) - 620.0f * under - load;
+            arm[k]->mesh.base.pos.y = -5200.0f * (1.0f - Step(t, a, b)) - 520.0f * under - load;
         }
-        Dim(0.12f + 0.34f * Step(t, T_RISE + 60.0f, T_BREAK + 40.0f) + 0.36f * Step(t, T_CATCH, T_LOOK));
+        /* How bright his face is in the end, whatever the dark over the picture takes away: just there as he breaks through. */
+        shown = 0.095f + 0.21f * Step(t, T_RISE + 60.0f, T_BREAK + 40.0f) + 0.43f * Step(t, T_CATCH, T_LOOK);
+        Dim(Clamp(shown / Mix(1.0f, 0.11f, dark), 0.0f, 1.0f));
         mist = Step(t, T_DROP + 60.0f, T_EYES);
 
         /* The lighthouse finds him, and climbs. */
@@ -904,9 +988,9 @@ static void AwakenExec(OMOBJ *obj)
         return;
     }
     seconds += 1.0f / 60.0f;
-    mbObjPosSet(models[god], 0.0f, 26.0f * sinf(0.55f * seconds), 0.0f);
+    mbObjPosSet(models[god], 0.0f, BREATH * sinf(0.45f * seconds), 0.0f);
     for (k = 0; k < armNum; k++) {
-        arm[k]->mesh.base.pos.y = 55.0f * sinf(0.5f * seconds + 1.7f * (float)k);
+        arm[k]->mesh.base.pos.y = ARM_SWAY * sinf(0.4f * seconds + 1.7f * (float)k);
     }
 }
 
@@ -930,7 +1014,7 @@ void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     modelMax = modelNum;
     cameraF = sceneF = FALSE;
     partNum = armNum = 0;
-    eyeMdl = darkMdl = mistMdl = -1;
+    eyeMdl = darkMdl = mistMdl = iceMdl = -1;
     if (!Cast(info, &god, &sky, &stage) || god >= modelNum || (hsf = Hu3DData[mbObjModelIDGet(modelMdl[god])].hsf) == NULL) {
         return;
     }
@@ -957,6 +1041,7 @@ void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     if (StagesSceneLine() >= 0) {
         mistMdl = Hook(MistDraw, 1);
         darkMdl = Hook(DarkDraw, 6);
+        iceMdl = Hook(IceHook, 6);
         eyeMdl = Hook(EyesDraw, 7);
         SheetFind();
         if (AwakenTest()) {

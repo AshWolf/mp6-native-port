@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "awaken.h"
+#include "loose.h"
 #include "mp6_console.h"
 #include "mp6_world_bend.h"
 #include "stages.h"
@@ -37,6 +38,7 @@
 #define EASE_TICKS 300.0f   /* one stage to the next: 5 seconds */
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
 #define FOLD_ANGLE 1.65f    /* a wall just past upright: the far side of the board towers over the players */
+#define BOB 1.6f            /* how far the islands rise and sink by themselves: barely */
 #define SINK_DEPTH 4500.0f /* fold_sinks */
 #define STAGE_HELD_NONE -1
 #define LOOK_AROUND_ZOOM 3.5f /* a stage 10% further away: look-around 35% further away */
@@ -330,7 +332,7 @@ static void LookApply(void)
         o->z = -v[1];
         o->dx = v[2];
         o->dz = -v[3];
-        o->dy = v[4] + 14.0f * sinf(tick * 0.017f + i * 1.7f);
+        o->dy = v[4] + BOB * sinf(tick * 0.010f + i * 1.7f);
         o->tilt = v[5];
         if (sceneLine >= 0) { /* each has its own moment */
             float k = scene.isle[i].apart;
@@ -515,6 +517,9 @@ void StagesKill(void)
 {
     if (info != NULL && (info->stageNum > 0 || info->happeningNum > 0)) {
         mp6_world_bend_set(NULL); /* minigames are level */
+    }
+    if (info != NULL && info->looseNum > 0) {
+        LooseKill();
     }
     foldHeldF = FALSE;
 }

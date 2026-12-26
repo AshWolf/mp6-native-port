@@ -5,5 +5,6 @@
 #include "../../../src/mp4/mod_board.h"
 
 void LooseCreate(const MODBOARDINFO *info, const s16 *modelMdl, int modelNum); /* once the places are read */
+void LooseKill(void); /* stages.c, with the board */
 
 #endif
