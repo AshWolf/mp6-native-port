@@ -416,11 +416,11 @@ BOOL IceDraw(s16 hook, Mtx view, float t, float dark)
         sun.y = 0.55f;
         sun.z = 0.72f;
         lit = Clamp(top.x * sun.x + top.y * sun.y + top.z * sun.z, 0.0f, 1.0f);
-        lit = (0.30f + 0.75f * lit) * (1.0f - 0.80f * dark); /* the night's last light on it */
+        lit = (0.30f + 0.75f * lit) * (1.0f - 0.52f * dark); /* the night's last light on it: enough to see every piece fall */
         solid = 0.56f + 0.40f * Step(t, ICE_LOOSE, o->loose);
         solid *= 1.0f - Step(u, FALLEN - 60.0f, FALLEN);
         shine = 0.35f + 0.65f * near;
-        shine = (shine + (0.9f - shine) * (1.0f - Step(t, ICE_LOOSE, ICE_LOOSE + 34.0f))) * (1.0f - Step(u, 20.0f, 110.0f)); /* his light, on the broken edges and from under it */
+        shine = (shine + (0.9f - shine) * (1.0f - Step(t, ICE_LOOSE, ICE_LOOSE + 34.0f))) * (1.0f - 0.8f * Step(u, 50.0f, 150.0f)); /* his light, on the broken edges and from under it */
 
         Begin(view, pictureF, FALSE);
         for (r = 0; r < 2; r++) {
