@@ -1572,6 +1572,11 @@ void mp6_msm_render(int16_t *out, uint32_t frames)
                 fadedGain *= mp6_msm_env_mul(&v->envPlan, (uint64_t)idx);
             }
             s = v->pcm[idx];
+            if (v->smooth) { /* slowed down: without this it would rasp */
+                uint32_t next = idx + 1;
+                if (next >= (v->loop ? v->loopEndFrame : v->totalFrames)) next = v->loop ? v->loopStartFrame : idx;
+                s += (int32_t)(((int64_t)(v->pcm[next] - s) * (int64_t)(v->posFrac & 0xffff)) >> 16);
+            }
             l = (int32_t)(s * fadedGain * v->gainL);
             r = (int32_t)(s * fadedGain * v->gainR);
             out[f * MP6_MSM_OUT_CHANNELS + 0] = mp6_clamp16(out[f * MP6_MSM_OUT_CHANNELS + 0] + l);
@@ -2564,6 +2569,7 @@ int msmSePlay(int seId, MSM_SEPARAM *param)
     {
         uint32_t nativeFrq = info.sampleRateHz ? info.sampleRateHz : MP6_MSM_OUT_RATE;
         g_sfxVoice[slot].stepFrac = (uint32_t)(((uint64_t)nativeFrq << 16) / MP6_MSM_OUT_RATE);
+        g_sfxVoice[slot].smooth = 0;
     }
     g_sfxVoice[slot].baseVol = def->vol;
     g_sfxVoice[slot].vol = vol;
@@ -2843,6 +2849,24 @@ s32 msmSeSetParam(int seNo, MSM_SEPARAM *param)
     }
     mp6_unlock();
     return result;
+}
+
+/* For custom boards: a sound that has just been started plays at `speed` times its own (0.05 to 1), so also
+ * lower and longer. Only sounds this is called for change; the game's own pitch requests stay unapplied. */
+void mp6_se_speed_set(int seNo, float speed)
+{
+    MsmSeVoice *v;
+
+    if (!(speed >= 0.05f)) speed = 0.05f;
+    if (speed >= 1.0f) return;
+    mp6_lock();
+    v = find_sfx_voice_by_no(seNo);
+    if (v && !v->smooth) {
+        uint32_t step = (uint32_t)(v->stepFrac * speed);
+        v->stepFrac = step > 0 ? step : 1;
+        v->smooth = 1;
+    }
+    mp6_unlock();
 }
 
 void msmSeSetMasterVolume(s32 vol)

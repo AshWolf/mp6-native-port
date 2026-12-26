@@ -556,6 +556,7 @@ typedef struct {
     uint32_t loopEndFrame; /* exclusive */
     uint64_t posFrac;    /* Q16.16, in the sample's own native-rate frames */
     uint32_t stepFrac;   /* Q16.16 per-output-sample advance, native rate -> MP6_MSM_OUT_RATE */
+    int smooth;          /* played slower than recorded (mp6_se_speed_set): the mixer blends neighbouring samples */
     int baseVol, vol;    /* 0-127 each, same authored*runtime*master formula as g_chan */
     float gainL, gainR;  /* from pan (0-127, 64==center), simple linear pan law */
     int pan;             /* retained explicitly so savestates can replay the exact gain */
