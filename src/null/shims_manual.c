@@ -1235,9 +1235,11 @@ void aurora_texture_sources_released(const void *begin, const void *end)
 #include "mp6_costume_select.h"
 int mp6CostumeSelectPrompt(int *cpusLeft) { *cpusLeft = 0; return 0; }
 int mp6CostumeSelectAvailable(void) { return 0; }
-void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toadetteLocked, int maxDifficulty)
+int mp6CostumeSelectPairsAvailable(void) { return 0; }
+void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int pairs, int toadetteLocked, int maxDifficulty)
 {
     (void)players;
+    (void)pairs;
     (void)toadetteLocked;
     (void)maxDifficulty;
 }

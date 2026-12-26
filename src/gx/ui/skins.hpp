@@ -36,6 +36,9 @@ int model_base(int model);
 /* The model's preview render (front and side view), for the costume select screen. */
 std::string model_preview(int model);
 
+/* MP6's own select screen pictures (porting/menu_art.py), <library>/ui. */
+std::string menu_art();
+
 /* Model number over this character, or -1 for the stock one. */
 int selected(int slot);
 /* An imported ready-made pack works for one character only. */

@@ -52,7 +52,7 @@
 #include "mp6_protect_orbs.h" /* [MP6] Protect Orbs */
 #include "mp6_shop_odds.h" /* [MP6] Fix Shop Odds */
 #include "mp6_quick_match.h" /* [MP6] Quick Matching Dice */
-#include "mp6_eight_player.h" /* [MP6] 8-Player Teams */
+#include "mp6_eight_player.h" /* [MP6] its games need Extra Memory */
 #include "mp6_quick_play.h" /* [MP6] Extras tab: Quick Party mod */
 #include "mp6_mg_mode.h"    /* [MP6] Extras tab: Minigames mode */
 #if defined(__ANDROID__) || defined(MP6_SETTINGS_TOUCH_QA)
@@ -90,7 +90,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchEnabled == other.touchEnabled && touchSize == other.touchSize &&
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
-        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && quickMatch == other.quickMatch && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay && boardSpeed == other.boardSpeed &&
+        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && quickMatch == other.quickMatch && quickPlay == other.quickPlay && boardSpeed == other.boardSpeed &&
         minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
@@ -111,6 +111,12 @@ static void select_display(const char *name)
     cfg_save();
 }
 namespace {
+
+/* With the MP7 files the heaps are always the big ones (mp6_enh_heap_scale). */
+bool eight_player_memory()
+{
+    return mp6_eight_player_files() && !mp6_eight_player_off();
+}
 
 float settings_font_pixels(Rml::Vector2i size, float dpi)
 {
@@ -1622,16 +1628,6 @@ void SettingsWindow::build_extras(Rml::Element *content)
 
         config_bool_select(leftPane, rightPane,
             {
-                .key = "8-Player Teams",
-                .helpText = "Boards play four teams of two, as in Mario Party 7: each player picks a partner, the two take turns leading, and every round is one of eight 8-player minigames. Needs the Mario Party 7 disc files.<br/><br/>Restart Starlit after changing this.",
-                .getValue = [] { return cfg().eightPlayer != 0; },
-                .setValue = [](bool value) { cfg().eightPlayer = value ? 1 : 0; },
-                .isDisabled = [] { return mp6_eight_player_env_override() != 0; },
-                .isModified = [] { return cfg().eightPlayer != 0; },
-            });
-
-        config_bool_select(leftPane, rightPane,
-            {
                 .key = "Protect Orbs",
                 .helpText = "Orbs cannot be thrown onto a space that already has an orb. On by default; off plays as the original game, where a thrown orb can replace another.<br/><br/>Applies to players and computer players, from the next orb used.",
                 .getValue = [] { return cfg().protectOrbs != 0; },
@@ -1730,10 +1726,10 @@ void SettingsWindow::build_extras(Rml::Element *content)
         config_bool_select(leftPane, rightPane,
             {
                 .key = "Extra Memory",
-                .helpText = "Give demanding scenes and higher shadow settings more memory. Leave on unless you need to reduce memory use.<br/><br/>Restart required if the game is already running.",
-                .getValue = [] { return cfg().heapScale >= 4; },
+                .helpText = "Give demanding scenes and higher shadow settings more memory. Leave on unless you need to reduce memory use.<br/><br/>Always on with the Mario Party 7 files: 8-Player Battle needs it.<br/><br/>Restart required if the game is already running.",
+                .getValue = [] { return cfg().heapScale >= 4 || eight_player_memory(); },
                 .setValue = [](bool value) { cfg().heapScale = value ? 4 : 1; },
-                .isDisabled = [] { return getenv("MP6_ENH_HEAP_SCALE") != NULL; },
+                .isDisabled = [] { return getenv("MP6_ENH_HEAP_SCALE") != NULL || eight_player_memory(); },
                 .isModified = [] { return cfg().heapScale != enh_shipped().heapScale; },
             });
 #endif
@@ -1831,7 +1827,6 @@ void SettingsWindow::update()
     source.protectOrbs = config.protectOrbs;
     source.fixShopOdds = config.fixShopOdds;
     source.quickMatch = config.quickMatch;
-    source.eightPlayer = config.eightPlayer;
     source.quickPlay = config.quickPlay;
     source.boardSpeed = config.boardSpeed;
     source.minigames = config.minigames;

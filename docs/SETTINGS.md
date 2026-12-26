@@ -34,7 +34,10 @@ live; scene-specific camera/background changes finish on the next scene change.
 
 All anti-aliasing modes apply live in the optimized Windows build. The older
 Debug/Android renderer still requires a restart for some anti-aliasing changes.
-Extra Memory needs a restart only after game memory has been allocated.
+Extra Memory needs a restart only after game memory has been allocated. With the
+Mario Party 7 files (`mp7-disc`) it is always on, whatever the row's saved value:
+8-Player Battle needs it, and is chosen in Party Mode without a restart.
+`MP6_ENH_HEAP_SCALE=1` still forces the small heaps, and then the mode is not offered.
 Graphics Driver changes need a restart. Presets also set the audio and memory
 options; the preset description explains this.
 
@@ -110,11 +113,21 @@ covers players and computer players on stock and custom boards, is on by default
 and saved as `game.fix_shop_odds`; `MP6_SHOP_ODDS=1`/`0` overrides it for a run.
 Orb spaces and prices are not affected.
 
+## 8-Player Battle
+
+There is no settings row for it: it is the third choice of Party Mode's first rule,
+after Battle Royale and Team Match, whenever the Mario Party 7 files are there. Four
+pairs play, each sharing a controller, and all eight characters are picked on the
+character screen. The last party's choice is remembered as `game.eight_player` and
+the menu starts on it. For test runs, `MP7_8P=1` makes starts that skip the menus
+eight-player (partners from `MP7_PARTNERS=a,b,c,d`) and preselects the mode in the
+menu; `MP7_8P=0` removes it.
+
 ## Quick Matching Dice
 
 Mods > **Quick Matching Dice** shortens the bonus for a roll whose dice all show the
 same number: the numbers spin once while the coins fall, in place of the jingle, the
-host's line and the coins after it. The bonus is the same. In 8-Player Teams each roll
+host's line and the coins after it. The bonus is the same. In 8-Player Battle each roll
 is two blocks of 1 to 5, so one in five matches. It is on by default and saved as
 `game.quick_match`; `MP6_QUICK_MATCH=1`/`0` overrides it for a run.
 

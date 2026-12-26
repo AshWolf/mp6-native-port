@@ -348,6 +348,12 @@ std::string model_preview(int model)
     return fs::exists(p, ec) ? fs::absolute(p, ec).generic_string() : std::string();
 }
 
+std::string menu_art()
+{
+    std::error_code ec;
+    return fs::absolute(root() / "ui", ec).generic_string();
+}
+
 int selected(int slot)
 {
     poll();

@@ -1,6 +1,7 @@
 /* Eight-player board play (Starlit): four teams of two on MP6's boards, as MP7 does it. The board
  * keeps its four pieces; each has a partner who joins for the minigames, and a 4-player roll draws
- * a ported MP7 eight-player game or an ordinary 4-player one. The two are equals on the board. Switched on by MP7_8P=1 (needs the MP7 disc's files).
+ * a ported MP7 eight-player game or an ordinary 4-player one. The two are equals on the board. Chosen in Party Mode's
+ * rules (include/mp6_eight_player.h).
  * src/mp4/mp7_board.c; hooked into board/mgcall.c and instDll/setup.c by their patches. */
 #ifndef MP7_BOARD_H
 #define MP7_BOARD_H
@@ -15,8 +16,13 @@ int mp7_board_active(void);
 int mp7_board_row(int no);
 /* TRUE when a roulette of `type` may offer row `no`. */
 int mp7_board_offers(int type, int no);
-/* The character who plays beside board player `player` (0-3): MP7_PARTNERS=a,b,c,d (0-7), else
- * the first ones nobody has. Fixed for the party. */
+/* Party Mode's menu, once GwPlayer has the party's players: their partners, or NULL for a four-player
+ * party. They travel with the party's save. */
+void mp7_board_pairs_set(const int *mates);
+/* TRUE when the save just loaded is an eight-player party's. */
+int mp7_board_pairs_saved(void);
+/* The character who plays beside board player `player` (0-3): the menu's or the save's; for starts
+ * without either MP7_PARTNERS=a,b,c,d (0-10), else the first ones nobody has. */
 int mp7_board_partner(int player);
 /* A 4-player roll: TRUE when it draws an eight-player game, FALSE for an ordinary 4-player one
  * (by MP7's rule: 30%, and always the third since the last; MP7_8P_DRAW=4 or 8 forces one).
@@ -39,14 +45,16 @@ int mp7_board_wants_pick(int no);
 /* src/mp4/mp7_pick.c: MP7's pick screen; pick[i] is first[i] or second[i]. */
 void mp7_pick_run(const int first[4], const int second[4], const int plays[4], int pick[4]);
 int mp7_pick_has_art(int charNo);
-/* Board load, before the players' models: the board's own character back in each piece. */
+/* src/mp4/mp7_menu.c: the mode's card for Party Mode's rules, made from MP6's `retail` one. */
+struct AnimData_s *mp7_menu_card(struct AnimData_s *retail);
+/* Board load, before the players' models: the board's own character back in each piece, and the
+ * party's pairs the first time. */
 void mp7_board_restore(void);
-/* The partner to show beside board player `player`, or -1 (not eight-player, or not picked yet). */
+/* The partner to show beside board player `player`, or -1 (not eight-player). */
 int mp7_board_shown_partner(int player);
 /* board/status.c: show `charNo` beside the panel's first face. */
 void mbStatusPartnerSet(int statusNo, int charNo);
-/* Board process, before the first turn: each person picks a partner (computers get one), once a
- * party. */
+/* Board process, before a turn: the turn order is known now, so save the pairs in it. */
 void mp7_board_pick(void);
 /* Board load, after the players' models: the partners' models, following their leaders. */
 void mp7_board_follow_create(void);
