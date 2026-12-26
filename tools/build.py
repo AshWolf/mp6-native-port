@@ -1749,6 +1749,8 @@ HOST_STATE_SECTION_SOURCES = {
     "src/os/unlock_all.c",
     # Protect Orbs setting (include/mp6_protect_orbs.h).
     "src/os/protect_orbs.c",
+    # Fix Shop Odds setting (include/mp6_shop_odds.h).
+    "src/os/shop_odds.c",
     # The Quick Party mod's setting and hold window (include/mp6_quick_play.h).
     "src/os/quick_play.c",
     # Minigame mode, fast-forward key, board view after minigames (include/mp6_mg_mode.h).
@@ -1980,6 +1982,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/os/unlock_all.c",  # Unlock All mod store (include/mp6_unlock_all.h);
                             # game/gamework.c reads it in both modes. Carved out.
     "src/os/protect_orbs.c",  # Protect Orbs setting; read by board code. Carved out.
+    "src/os/shop_odds.c",  # Fix Shop Odds setting; read by board code. Carved out.
     "src/os/quick_play.c",  # Quick Party mod (include/mp6_quick_play.h): store,
                             # scene test and per-tick speed. Patched game/board
                             # code calls it in both modes. Carved out.

@@ -8,7 +8,7 @@ what changes during play. Existing saved configuration keys remain compatible.
 | Video | Original / Classic+ / Modern presets, picture quality, smoothness, FPS counter; desktop window and monitor controls |
 | Audio | Volume and More Sound Effects |
 | Game | Guided game selection; desktop save-folder shortcut |
-| Mods | Fast Forward, Quick Party, Protect Orbs, Free Camera and Unlock All |
+| Mods | Fast Forward, Quick Party, Protect Orbs, Fix Shop Odds, Free Camera and Unlock All |
 | Advanced | Extra Memory and Graphics Driver (only when multiple real drivers exist) |
 | Touch Controls (Android) | Full GameCube touch controller, size/opacity, floating sticks, layout editor and individual control visibility |
 | Save States | Numbered slots, Quick Save / Load, compatibility and trusted-file guidance; available during play |
@@ -88,6 +88,17 @@ stock and custom boards. It is on by default and saved as
 `game.protect_orbs`; `MP6_PROTECT_ORBS=1`/`0` overrides it for a run. If no
 space in range is empty, the orb cannot be thrown and stays in the inventory.
 Board events that scatter orbs are not affected.
+
+## Fix Shop Odds
+
+Mods > **Fix Shop Odds** makes the orb shops offer orbs by their own odds. Each
+board lists separate odds for its shops and its orb spaces, but the original
+game mixes the two up in the shops, so the orb a shop should offer most is often
+one of the rarest: on Towering Treetop, 4th place should see Flutter in about 86%
+of visits and sees it in about 9%. Mario Party 7 corrected the same function. It
+covers players and computer players on stock and custom boards, is on by default
+and saved as `game.fix_shop_odds`; `MP6_SHOP_ODDS=1`/`0` overrides it for a run.
+Orb spaces and prices are not affected.
 
 ## Unlock All
 

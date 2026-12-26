@@ -50,6 +50,7 @@
 #include "mp6_unlock_all.h" /* [MP6] Extras tab: Unlock All mod */
 #include "mp6_mic.h"        /* [MP6] Sound tab: the GameCube Mic */
 #include "mp6_protect_orbs.h" /* [MP6] Protect Orbs */
+#include "mp6_shop_odds.h" /* [MP6] Fix Shop Odds */
 #include "mp6_eight_player.h" /* [MP6] 8-Player Teams */
 #include "mp6_quick_play.h" /* [MP6] Extras tab: Quick Party mod */
 #include "mp6_mg_mode.h"    /* [MP6] Extras tab: Minigames mode */
@@ -88,7 +89,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchEnabled == other.touchEnabled && touchSize == other.touchSize &&
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
-        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay &&
+        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay &&
         minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
@@ -1621,6 +1622,16 @@ void SettingsWindow::build_extras(Rml::Element *content)
                 .isModified = [] { return cfg().protectOrbs == 0; },
             });
 
+        config_bool_select(leftPane, rightPane,
+            {
+                .key = "Fix Shop Odds",
+                .helpText = "Orb shops offer each orb as often as their own odds say. On by default; off plays as the original game, where a mistake makes the orb a shop should offer most often one of the rarest.<br/><br/>Applies to every board, from the next shop visit.",
+                .getValue = [] { return cfg().fixShopOdds != 0; },
+                .setValue = [](bool value) { cfg().fixShopOdds = value ? 1 : 0; },
+                .isDisabled = [] { return mp6_shop_odds_env_override() != 0; },
+                .isModified = [] { return cfg().fixShopOdds == 0; },
+            });
+
         leftPane.add_section("Camera");
 
         config_bool_select(leftPane, rightPane,
@@ -1790,6 +1801,7 @@ void SettingsWindow::update()
     source.freecam = mInGame ? mp6_freecam_enabled() : 0;
     source.unlockAll = config.unlockAll;
     source.protectOrbs = config.protectOrbs;
+    source.fixShopOdds = config.fixShopOdds;
     source.eightPlayer = config.eightPlayer;
     source.quickPlay = config.quickPlay;
     source.minigames = config.minigames;
