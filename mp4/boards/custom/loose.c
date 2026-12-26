@@ -142,12 +142,11 @@ static void FlakesDraw(HU3D_MODEL *modelP, Mtx *mtx)
 }
 
 /* Before anything is drawn, with the bend this very picture is drawn with: else they lag behind their altar. */
-static void LoosePlace(s16 layer)
+static void LoosePlace(void)
 {
     static Mtx at, m;
     int i;
 
-    (void)layer;
     if (heartF) {
         Ground(heart.x, FOOT, heart.z, heartAt);
     }
@@ -205,7 +204,7 @@ static void WakeCmd(int argc, const char *const *argv)
 
 void LooseKill(void)
 {
-    Hu3DLayerHookReset(0);
+    mp6_world_bend_place(NULL);
 }
 
 void LooseCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
@@ -234,7 +233,7 @@ void LooseCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNu
         }
     }
     LooseExec(NULL); /* in place from the first frame */
-    Hu3DLayerHookSet(0, LoosePlace);
+    mp6_world_bend_place(LoosePlace);
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, LooseExec);
     mp6_console_register("wake", "wake <0..1> | off -- hold the loose things at a point of the month", WakeCmd);
 }

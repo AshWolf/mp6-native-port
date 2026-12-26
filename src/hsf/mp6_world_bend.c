@@ -298,7 +298,15 @@ int mp6_world_bend_point(float *x, float *y, float *z)
     return 1;
 }
 
-void mp6_world_bend_camera(int camera, float (*view)[4])
+static void (*placeFunc)(void);
+static int placed; /* for this picture */
+
+void mp6_world_bend_place(void (*func)(void))
+{
+    placeFunc = func;
+}
+
+static void CameraSend(int camera, float (*view)[4])
 {
     float *v = block;
     Mtx inv;
@@ -387,8 +395,18 @@ void mp6_world_bend_model(int model, int begin)
     }
 }
 
+void mp6_world_bend_camera(int camera, float (*view)[4])
+{
+    CameraSend(camera, view);
+    if (camera == 0 && placeFunc != NULL && !placed) {
+        placed = 1;
+        placeFunc();
+    }
+}
+
 void mp6_world_bend_end(void)
 {
+    placed = 0;
     if (bendSent) {
         GXSetWorldBend(NULL, 0);
         bendSent = 0;

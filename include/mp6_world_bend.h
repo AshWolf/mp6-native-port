@@ -46,6 +46,10 @@ void mp6_world_bend_set(const MP6_WORLD_BEND *bend); /* NULL = off */
 /* Hu3DExec: after each Hu3DCameraSet, and at the end of that camera. */
 void mp6_world_bend_camera(int camera, float (*view)[4]);
 void mp6_world_bend_end(void);
+/* Called once a picture before the board's camera draws anything, with the bend that picture gets: to place what stands
+ * on the bent ground (NULL = nothing). Not a layer hook: each camera's layer 0 already has one of the game's own
+ * (board/camera.c: lights, depth), and Hu3DLayerHookSet would replace all of them. */
+void mp6_world_bend_place(void (*func)(void));
 /* A model that stays level (skies, things beyond the board), by HU3D model id; cleared by set(NULL).
  * Hu3DExec calls _model before (1) and after (0) each model it draws. */
 void mp6_world_bend_level(int model);
