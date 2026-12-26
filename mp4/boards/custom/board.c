@@ -66,6 +66,11 @@ extern void mbStarMoveHookSet(void (*hook)(void));
 extern void mbStarMasuNextSet(int masuId);
 extern void mbStarMasuObjKill(int masuId); /* star.c patch */
 extern void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook); /* board/masu.c MP4 patch */
+extern void mbCapListInit(void *list);                /* board/capsule.c: a CAPSULE_LIST array */
+extern void mbCapMasuCapsuleSet(int masuId, int capsuleNo, int playerNo); /* board/capsule.c: a trap on a space */
+extern int mbCapShopListGet(int playerNo, void *list); /* board/capsule.c: up to three offers */
+extern int mbCapMasuNextGet(int playerNo);            /* board/capsule.c: an orb space's orb */
+static void OrbOddsTest(void);
 extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */
 extern void mbev_ShopScaleSet(float scale);           /* board/shopevent.c, Starlit patch */
 extern BOOL mbSaveNewF;                               /* board/board.c */
@@ -1750,6 +1755,24 @@ static void WrapCameraLookAt(MBCAMERA *cameraP)
     wrapLookAtNext(cameraP);
 }
 
+static void OrbCmd(int argc, const char *const *argv)
+{
+    int player, number, i;
+
+    if (argc == 4 && strcmp(argv[1], "give") == 0 && (player = atoi(argv[2])) >= 0 && player < 4) {
+        mbPlayerCapsuleAdd(player, atoi(argv[3]));
+    } else if (argc == 3 && strcmp(argv[1], "lay") == 0) {
+        number = atoi(argv[2]);
+        for (i = 1; i <= mbMasuRawNumGet(); i++) {
+            if (mbMasuTypeGet((s16)i) == 1 || mbMasuTypeGet((s16)i) == 2) {
+                mbCapMasuCapsuleSet(i, number, i % 4);
+            }
+        }
+    } else {
+        OSReport("[CUSTOM] orb give <player 0-3> <number> | lay <number>\n");
+    }
+}
+
 static void WrapCamCmd(int argc, const char *const *argv)
 {
     if (argc >= 3) {
@@ -1770,6 +1793,7 @@ static void WrapCameraSetup(void)
     camHoldF = FALSE;
     wrapLookAtNext = mbCameraGet()->lookAtFunc;
     mbCameraLookAtFuncSet(WrapCameraLookAt);
+    mp6_console_register("orb", "orb give <player 0-3> <number> | lay <number> -- hand out an orb, or put that trap on every blue and red space", OrbCmd);
     mp6_console_register("wrapcam", "wrapcam <x> <z> [zoom] [height] | off -- hold the board view on a point", WrapCamCmd);
 }
 
@@ -1889,6 +1913,10 @@ static void CustomCreate(void)
         OSReport("[CUSTOM] %s.ini: unknown board script \"%s\"\n", CUSTOM_BOARD_ID, boardInfo->script);
     }
 
+    if (boardInfo->orbNum > 0) {
+        mbCapListInit((void *)boardInfo->orb); /* orb lines, in place of the base board's list */
+        OSReport("[CUSTOM] the board's own orbs: %d\n", boardInfo->orbNum);
+    }
     mbScrollInit(0);                    /* free camera without collision bounds */
     if (wrapX > 0.0f || wrapZ > 0.0f) {
         mbScrollWrapSet(wrapX, wrapZ, boardCenter.x, boardCenter.z); /* free-look loops too */
@@ -1920,6 +1948,9 @@ static void CustomCreate(void)
         mbev_MasuHatenaSet(CustomMasuHatena); /* a script sets its own */
     }
     BooCreate(boardInfo);
+    if (getenv("MP6_MOD_TEST_ORBS") != NULL) {
+        OrbOddsTest();
+    }
     mbLightFuncSet(CustomLightSet, CustomLightReset);
     mbMusBoardOverrideSet(boardInfo->music[0], boardInfo->music[1]);
     WelcomeSet();
@@ -1939,6 +1970,52 @@ static void CustomCreate(void)
     }
     LightSetup();
     HuDataDirClose(CUSTOM_DIR);
+}
+
+/* MP6_MOD_TEST_ORBS=1: rolls the board's orb spaces and shops many times for each place and logs
+ * how often every orb comes up (percent of orb spaces, percent of shop visits). */
+static void OrbOddsTest(void)
+{
+    static int hit[3][4][64];
+    MODBOARDORB offer[4];
+    signed char held[3];
+    int part, rank, i, j, num, oldRank = GwPlayer[0].rank, oldTurn = GwSystem.turnNo;
+    const int rolls = 4000;
+
+    memset(hit, 0, sizeof(hit));
+    memcpy(held, GwPlayer[0].capsule, sizeof(held));
+    memset(GwPlayer[0].capsule, -1, sizeof(held)); /* no orbs held: those come up half as often */
+    for (part = 0; part < 3; part++) {
+        GwSystem.turnNo = part == 0 ? 1 : GwSystem.turnMax;
+        for (rank = 0; rank < 4; rank++) {
+            GwPlayer[0].rank = rank;
+            for (i = 0; i < rolls; i++) {
+                if (part < 2) {
+                    hit[part][rank][mbCapMasuNextGet(0) & 63]++;
+                    continue;
+                }
+                num = mbCapShopListGet(0, offer);
+                for (j = 0; j < num; j++) {
+                    hit[part][rank][offer[j].id & 63]++;
+                }
+            }
+        }
+    }
+    memcpy(GwPlayer[0].capsule, held, sizeof(held));
+    GwPlayer[0].rank = oldRank;
+    GwSystem.turnNo = oldTurn;
+    for (i = 0; i < 64; i++) {
+        for (part = 0, num = 0; part < 12; part++) {
+            num += hit[part / 4][part % 4][i];
+        }
+        if (num > 0) {
+#define ORB_PCT(p, r) (100.0f * hit[p][r][i] / rolls)
+            OSReport("[ORBS] %2d | %4.1f %4.1f %4.1f %4.1f | %4.1f %4.1f %4.1f %4.1f | %4.1f %4.1f %4.1f %4.1f\n", i,
+                ORB_PCT(0, 0), ORB_PCT(0, 1), ORB_PCT(0, 2), ORB_PCT(0, 3), ORB_PCT(1, 0), ORB_PCT(1, 1),
+                ORB_PCT(1, 2), ORB_PCT(1, 3), ORB_PCT(2, 0), ORB_PCT(2, 1), ORB_PCT(2, 2), ORB_PCT(2, 3));
+#undef ORB_PCT
+        }
+    }
 }
 
 static void CustomKill(void)

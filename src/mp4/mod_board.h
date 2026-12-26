@@ -81,6 +81,14 @@ typedef struct {
     float from;         /* the wake= at which it first stirs */
     float orbit, lift;  /* orbit 1 or -1: turns round the place "heart", which rises by lift */
 } MODBOARDLOOSE;
+/* An "orb" line: an orb the board offers, in place of the "base" board's list. The layout of
+ * capsule.c's CAPSULE_LIST. */
+#define MOD_BOARD_ORB_MAX 32
+typedef struct {
+    signed char id;         /* MP6's orb number; -1 ends the list */
+    signed char price[3];   /* by day and for 2nd place, 1st place at night, 3rd and 4th at night */
+    signed char odds[3][4]; /* 1st..4th place: orb spaces in the first half, in the second half, shops */
+} MODBOARDORB;
 #define MOD_BOARD_ROOM_MAX 256 /* light_grid rooms: up to 16x16 */
 
 /* MP6 board slots, as used by the "base", "music" and "shop" settings. */
@@ -147,6 +155,8 @@ typedef struct {
     int armNum;
     MODBOARDLOOSE loose[MOD_BOARD_LOOSE_MAX]; /* loose lines */
     int looseNum;
+    MODBOARDORB orb[MOD_BOARD_ORB_MAX + 1]; /* orb lines */
+    int orbNum;                        /* 0: the base board's orbs */
     unsigned long long levelModels;    /* level_models: never bent (skies, the god) */
     unsigned long long foldSinks;      /* fold_sinks: go below the ground while an event folds the board */
     int vertexLight;                   /* vertex_light: the sun lights vertex-coloured materials too */

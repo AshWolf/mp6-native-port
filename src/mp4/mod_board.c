@@ -74,6 +74,10 @@
  *   loose = 11 | 170 1372 536 | 0 9 140 | 5 -12 3 | 0 1 225
  *                                       ; a model that comes loose by night: its number, place, drift, turn in
  *                                       ; degrees, then the stages' wake= it starts at, orbit and lift
+ *   orb = flutter | 30 50 20 | 0 0 0 0 | 0 3 5 8 | 0 4 6 10
+ *                                       ; an orb the board offers; any of these replace the base board's
+ *                                       ; list. Prices: day, night 1st, night 3rd-4th. Then the odds for
+ *                                       ; 1st to 4th place: orb spaces before and after half time, shops
  *   islands = 0 0 10 20 30 2 ...        ; for the stages: six numbers an island (Blender centre x y,
  *                                       ; drift x y z, tilt); island_gap = blend width between two
  *   bowl = 150 -100                     ; the stages' fold is a bowl round this place (Blender x y): it
@@ -400,6 +404,51 @@ static void LooseRead(MODBOARDINFO *info, const char *value)
     info->looseNum++;
 }
 
+static void OrbRead(MODBOARDINFO *info, char *value)
+{
+    static const struct { const char *name; int id; } orbTbl[] = {
+        { "mushroom", 0 }, { "super", 1 }, { "sluggish", 2 }, { "metal", 3 }, { "bullet_bill", 4 },
+        { "warp_pipe", 5 }, { "flutter", 6 }, { "spiny", 10 }, { "goomba", 11 }, { "piranha", 12 },
+        { "klepto", 13 }, { "toady", 15 }, { "kamek", 16 }, { "blizzard", 17 }, { "podoboo", 20 },
+        { "zap", 21 }, { "tweester", 22 }, { "thwomp", 23 }, { "bob_omb", 24 }, { "koopa", 25 },
+        { "snack", 30 }, { "boo_away", 31 }
+    };
+    MODBOARDORB *orb = &info->orb[info->orbNum];
+    char *bar = strchr(value, '|');
+    int v[15], i, id = -1;
+
+    if (bar != NULL) {
+        *bar = '\0';
+        value = Trim(value);
+        for (i = 0; i < (int)(sizeof(orbTbl) / sizeof(orbTbl[0])); i++) {
+            if (strcmp(value, orbTbl[i].name) == 0) {
+                id = orbTbl[i].id;
+            }
+        }
+    }
+    if (id < 0 || info->orbNum >= MOD_BOARD_ORB_MAX ||
+        sscanf(bar + 1, "%d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
+            &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14]) != 15) {
+        OSReport("[CUSTOM] %s.ini: cannot use orb \"%s\"\n", info->id, value);
+        return;
+    }
+    for (i = 0; i < 15; i++) {
+        if (v[i] < (i < 3 ? 1 : 0) || v[i] > 100) {
+            OSReport("[CUSTOM] %s.ini: orb %s: prices are 1 to 100, odds 0 to 100\n", info->id, value);
+            return;
+        }
+    }
+    orb->id = (signed char)id;
+    for (i = 0; i < 3; i++) {
+        orb->price[i] = (signed char)v[i];
+    }
+    for (i = 0; i < 12; i++) {
+        orb->odds[i / 4][i % 4] = (signed char)v[3 + i];
+    }
+    info->orbNum++;
+    info->orb[info->orbNum].id = -1;
+}
+
 static void IniRead(MODBOARDINFO *info)
 {
     static char text[MOD_BOARD_INI_MAX + 1]; /* static: board processes have small stacks */
@@ -559,6 +608,8 @@ static void IniRead(MODBOARDINFO *info)
             ArmRead(info, value);
         } else if (strcmp(key, "loose") == 0) {
             LooseRead(info, value);
+        } else if (strcmp(key, "orb") == 0) {
+            OrbRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {
             info->levelModels = ModelMaskRead(value);
         } else if (strcmp(key, "fold_sinks") == 0) {
