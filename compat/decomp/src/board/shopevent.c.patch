@@ -18,60 +18,88 @@
 +    mbWinPosSet(winId, x, basePos->y);
 +}
 +
-@@ -200,0 +216,2 @@
+@@ -195,0 +211 @@
++int mp6_board_shopkeeper(void); /* MOD: mp4/boards/custom/lines.c, the night shopkeeper by day too */
+@@ -200,0 +217,2 @@
 +static float ev_ShopScale = 1.0f; /* STARLIT: mbev_ShopScaleSet */
 +static float ev_ShopScaleNext = 1.0f;
-@@ -235,0 +253,2 @@
+@@ -235,0 +254,2 @@
 +    ev_ShopScale = ev_ShopScaleNext; /* STARLIT: this board's shops only */
 +    ev_ShopScaleNext = 1.0f;
-@@ -290 +309 @@
+@@ -290 +310 @@
 -            PSVECScale(&approachDirection, &approachDirection, 100.0f);
 +            PSVECScale(&approachDirection, &approachDirection, 100.0f * ev_ShopScale);
-@@ -299 +318 @@
+@@ -299 +319 @@
 -        PSVECScale(&approachDirection, &approachDirection, 100.0f);
 +        PSVECScale(&approachDirection, &approachDirection, 100.0f * ev_ShopScale);
-@@ -302 +321 @@
+@@ -301,2 +321,2 @@
+-        if (GwSystem.curTime) {
 -            shopWork->capsulePos.y += 30.000002f;
++        if (GwSystem.curTime || mp6_board_shopkeeper()) {
 +            shopWork->capsulePos.y += 30.000002f * ev_ShopScale;
-@@ -321,0 +341 @@
+@@ -321,0 +342 @@
 +            mbObjScaleSet(shopWork->modelId, ev_ShopScale, ev_ShopScale, ev_ShopScale);
-@@ -392,0 +413 @@
+@@ -392,0 +414 @@
 +            mbObjScaleSet(shopWork->backModelId[attachedModelSlot], ev_ShopScale, ev_ShopScale, ev_ShopScale);
-@@ -522,0 +544,3 @@
+@@ -522,0 +545,3 @@
 +/* MOD: a custom board's own kind of shop (mp4/boards/custom/present.c); TRUE: it has seen to the visit. */
 +BOOL (*mp6_shop_hook)(int playerNo, int masuId);
 +
-@@ -529,0 +554,3 @@
+@@ -529,0 +555,3 @@
 +    if (mp6_shop_hook != NULL && ev_ShopEnableF && mp6_shop_hook(playerNo, shopNo)) {
 +        return 0;
 +    }
-@@ -762 +789 @@
+@@ -606 +634 @@
+-    if (!GwSystem.curTime) {
++    if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -683 +711 @@
+-            if (!GwSystem.curTime) {
++            if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -726 +754 @@
+-            if (!GwSystem.curTime) {
++            if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -762 +790 @@
 -        eventPos.y += 100.0f;
 +        eventPos.y += 100.0f * ev_ShopScale;
-@@ -763,0 +791 @@
+@@ -763,0 +792 @@
 +        displayOffset.y *= ev_ShopScale;
-@@ -817,0 +846 @@
+@@ -779 +808 @@
+-    if (!GwSystem.curTime) {
++    if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -817,0 +847 @@
 +    mbObjScaleSet(shopModelId, ev_ShopScale, ev_ShopScale, ev_ShopScale); /* STARLIT */
-@@ -1262,2 +1291 @@
+@@ -948 +978 @@
+-        if (!GwSystem.curTime) {
++        if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -956 +986 @@
+-            if (!GwSystem.curTime) {
++            if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -975 +1005 @@
+-                if (!GwSystem.curTime) {
++                if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -1060 +1090 @@
+-                if (!GwSystem.curTime) {
++                if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
+@@ -1262,2 +1292 @@
 -        descriptionBasePos[loopIndex].x =
 -            (SHOP_SELECT_WINDOW_SPACING * loopIndex) + descriptionWindowPos.x;
 +        descriptionBasePos[loopIndex].x = (SHOP_SELECT_WINDOW_SPACING * loopIndex) + descriptionWindowPos.x;
-@@ -1266,2 +1294 @@
+@@ -1266,2 +1295 @@
 -        PSVECAdd(&descriptionBasePos[loopIndex], &descriptionScroll, &screenPos);
 -        mbWinPosSet(descWinId[loopIndex], screenPos.x, screenPos.y);
 +        ev_ShopDescPosSet(descWinId[loopIndex], &descriptionBasePos[loopIndex], descriptionScroll.x, loopIndex);
-@@ -1273,0 +1301,3 @@
+@@ -1273,0 +1302,3 @@
 +        for (loopIndex = 0; loopIndex < offerNum; loopIndex++) {
 +            ev_ShopDescPosSet(descWinId[loopIndex], &descriptionBasePos[loopIndex], descriptionScroll.x, loopIndex);
 +        }
-@@ -1274,0 +1305,2 @@
+@@ -1274,0 +1306,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        if (!GwPlayer[visitWork->playerNo].comF) mp6_quick_play_hold("shop");
-@@ -1320,2 +1352 @@
+@@ -1320,2 +1353 @@
 -                    PSVECAdd(&descriptionBasePos[componentIndex], &descriptionScroll, &screenPos);
 -                    mbWinPosSet(descWinId[componentIndex], screenPos.x, screenPos.y);
 +                    ev_ShopDescPosSet(descWinId[componentIndex], &descriptionBasePos[componentIndex], descriptionScroll.x, componentIndex);
-@@ -1377,0 +1409,66 @@
+@@ -1377,0 +1410,66 @@
 +
 +/* STARLIT: the shop's size (custom boards' shop_scale). The model, the shopkeeper who comes out on
 + * a visit, the orbs shown and the distances between them all scale. For the next mbev_ShopCreate only,
@@ -122,7 +150,7 @@
 +        }
 +        PSVECScale(&dir, &dir, 100.0f * ev_ShopScale);
 +        PSVECAdd(&masuPos, &dir, &shopWork->capsulePos);
-+        if (GwSystem.curTime) {
++        if (GwSystem.curTime || mp6_board_shopkeeper()) {
 +            shopWork->capsulePos.y += 30.000002f * ev_ShopScale;
 +        }
 +        PSVECSubtract(&shopPos, &masuPos, &dir);

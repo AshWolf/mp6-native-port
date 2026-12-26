@@ -35,9 +35,13 @@
 
 #define PRESENT_COAL (-1)
 #define PRESENT_FLUTTER 6
+#define PRESENT_STAR 40 /* counts as so many coins; one of them is Flutter, unless they are still 1st without it */
+#define PRESENT_SOUL 12
+#define PRESENT_GIFT 8  /* what the god returns a soul with */
 
-/* What one of num presents bought for paid coins holds: an orb's number or PRESENT_COAL. rank: 0 for 1st place. */
-static int PresentRoll(const MODBOARDINFO *info, int paid, int num, int rank)
+/* What one of num presents bought for paid coins holds: an orb's number or PRESENT_COAL. rank: 0 for 1st place. coalF: FALSE for
+ * what is given for a Star or a soul. */
+static int PresentRoll(const MODBOARDINFO *info, int paid, int num, int rank, BOOL coalF)
 {
     static const float place[4] = { 0.85f, 0.9f, 0.95f, 1.0f }, flutter[4] = { 0.0f, 0.8f, 0.9f, 1.0f };
     float weight[MOD_BOARD_ORB_MAX], total = 0.0f, x, k = 12.0f * sqrtf((float)num), roll;
@@ -48,7 +52,7 @@ static int PresentRoll(const MODBOARDINFO *info, int paid, int num, int rank)
     if (x > 20.0f) {
         x = 20.0f * powf(x / 20.0f, rank == 0 ? 1.1f : 0.5f); /* so that one is never simply worse than three */
     }
-    if (info->orbNum == 0 || frandf() < k / (k + x * x)) {
+    if (info->orbNum == 0 || (coalF && frandf() < k / (k + x * x))) {
         return PRESENT_COAL;
     }
     for (i = 0; i < info->orbNum; i++) {

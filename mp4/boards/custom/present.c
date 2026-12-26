@@ -4,12 +4,13 @@
  *
  * You choose one wrapped orb, two or three, as many as you have room for, on MP6's own shop screen (board/shopevent.c
  * ev_ShopSelect). Then what you give for them: coins (as many as you like up to 60, on the counter of MP6's duels), an
- * orb, or one of the traps you have on the board, picked at random. An orb counts as its price, a trap as 5 coins, and
- * what you gave is shared out over what you take. With full hands it is one of them for one of your orbs. Nobody is told what may be in them. The odds are in
+ * orb, one of the traps you have on the board, picked at random, a Star, or for a single one your soul (village.c). An
+ * orb counts as its price, a trap as 5 coins, and what you gave is shared out over what you take. With full hands it is
+ * one of them for one of your orbs. Nobody is told what may be in them, or what becomes of a soul. The odds are in
  * present_odds.h: spoilers.
  *
- * Test levers: MP6_MOD_TEST_HAPPENING=present (happenings.c); MP6_MOD_TEST_PRESENT="coins 30 2" (or orb, trap: the
- * number paid is ignored) is what every computer player does, with the coins for it; MP6_MOD_TEST_PRESENT_ODDS=1 rolls many and logs them
+ * Test levers: MP6_MOD_TEST_HAPPENING=present (happenings.c); MP6_MOD_TEST_PRESENT="coins 30 2" (or orb, trap, star,
+ * soul: the number paid is ignored) is what every computer player does, with the coins for it (soul: with no more than those); MP6_MOD_TEST_PRESENT_ODDS=1 rolls many and logs them
  * for porting/village/present_odds.py. */
 #include "dolphin.h"
 #include "datadir_enum.h"
@@ -64,12 +65,22 @@ extern void mp6_quick_play_hold(const char *why);
 extern int mbBGRead(int dataNum);
 extern void mbBGReadWait(int readId);
 extern int mbCoinAddExec(int playerNo, int coinNum);
-extern void mbComChoiceLeftSet(void);
-extern void mbComChoiceRightSet(void);
+extern int mbCoinAddDispExec(int playerNo, int coinNum, BOOL dispF, BOOL fastF);
+extern void mbComChoiceUpSet(void);
+extern void mbComChoiceDownSet(void);
 extern s8 mbPadStkXGet(s32 padNo);
 extern s8 mbPadStkYGet(s32 padNo);
 extern int mbCapDelete(int capsuleNo, BOOL repeatF);
 extern u32 mp6_cap_give_mes; /* board/capselect.c patch: mbCapDelete asks this instead, and nothing blows up */
+extern int mbPlayerRankGet(int playerNo);
+extern void mbPlayerStarSet(int playerNo, int starNum);
+extern int mbPlayerStarGet(int playerNo);
+extern void mbPlayerStarAdd(int playerNo, int starNum);
+extern int mbStarObjCreate(void);
+extern void mbStarObjPosSetV(int objNo, const HuVecF *pos);
+extern void mbStarObjRotSet(int objNo, float x, float y, float z);
+extern void mbStarObjScaleSet(int objNo, float x, float y, float z);
+extern void mbStarObjKill(int objNo);
 extern void mbCapCapsuleGet(int playerNo, int capsuleNo);
 extern void mbCapNumInc(int capsuleNo, int mode);
 extern int mbCapUseMesGet(int capsuleNo);
@@ -88,7 +99,9 @@ extern void mbev_CapEffExplodeKill(OMOBJ *obj);
 extern void mbev_Scroll(int playerNo, BOOL mapF);
 extern BOOL (*mp6_shop_hook)(int playerNo, int masuId); /* board/shopevent.c patch: TRUE: this shop has been seen to */
 
-enum { GIVE_COINS, GIVE_ORB, GIVE_TRAP, GIVE_NONE };
+enum { GIVE_COINS, GIVE_ORB, GIVE_TRAP, GIVE_STAR, GIVE_SOUL, GIVE_NONE };
+#define CAN(give) (1 << (give))
+static const char *const giveName[] = { "coins", "orb", "trap", "star", "soul", "nothing" };
 
 static const MODBOARDINFO *info;
 static s16 shopSpace;
@@ -101,6 +114,19 @@ static MBMODELID wrapped[NUM]; /* on the counter during a visit */
 s16 PresentSpaceGet(void)
 {
     return shopSpace;
+}
+
+BOOL GodAwake(void)
+{
+    const char *name = StageNameGet();
+    int i;
+
+    for (i = 0; info != NULL && name[0] != '\0' && i < info->stageNum; i++) {
+        if (strcmp(info->stage[i].name, name) == 0) {
+            return info->stage[i].when == MOD_STAGE_LAST_NIGHT || info->stage[i].when == MOD_STAGE_AFTER;
+        }
+    }
+    return FALSE;
 }
 
 static float Facing(const HuVecF *from, const HuVecF *to)
@@ -174,6 +200,20 @@ static s16 TrapPick(int p)
     return pick;
 }
 
+/* What they have to give, a bit each. The Shy Guy who stands in for somebody gives neither a Star nor a soul of theirs. */
+static int CanGive(int p, s16 trap)
+{
+    int can = mbPlayerCapsuleNumGet(p) > 0 ? CAN(GIVE_ORB) : 0;
+
+    if (Room(p) > 0) {
+        can |= (mbPlayerCoinGet(p) > 0 ? CAN(GIVE_COINS) : 0) | (trap != 0 ? CAN(GIVE_TRAP) : 0);
+        if (!ExtraIs(p)) {
+            can |= (mbPlayerStarGet(p) > 0 ? CAN(GIVE_STAR) : 0) | (SoulCan(p) ? CAN(GIVE_SOUL) : 0);
+        }
+    }
+    return can;
+}
+
 static int OrbPrice(int p, int orb)
 {
     int i;
@@ -190,11 +230,14 @@ static BOOL TestDoes(int *give, int *paid, int *num)
 {
     const char *test = getenv("MP6_MOD_TEST_PRESENT");
     char word[12];
+    int i;
 
     if (test == NULL || sscanf(test, "%11s %d %d", word, paid, num) != 3) {
         return FALSE;
     }
-    *give = strcmp(word, "orb") == 0 ? GIVE_ORB : strcmp(word, "trap") == 0 ? GIVE_TRAP : GIVE_COINS;
+    for (*give = GIVE_COINS, i = 0; i < GIVE_NONE; i++) {
+        *give = strcmp(word, giveName[i]) == 0 ? i : *give;
+    }
     return TRUE;
 }
 
@@ -213,20 +256,29 @@ static int ComSpare(int p)
     return spare > PAY_MAX ? PAY_MAX : spare;
 }
 
-static int ComGive(int p, BOOL orbF, BOOL trapF)
+/* A Star only when the next one is in reach, there is time to use what it brings, and they are not 1st; a soul mostly when
+ * there is little else to give. */
+static int ComGive(int p, int can)
 {
     int give, paid, num;
 
     if (TestDoes(&give, &paid, &num)) {
-        return (give == GIVE_ORB && !orbF) || (give == GIVE_TRAP && !trapF) ? GIVE_NONE : give;
+        return can & CAN(give) ? give : GIVE_NONE;
     }
-    if (Room(p) > 0 && ComSpare(p) >= 5 && mbRandMod(100) < 80) {
+    if ((can & CAN(GIVE_STAR)) && mbPlayerCoinGet(p) >= 25 && Room(p) >= NUM && GwSystem.turnMax - GwSystem.turnNo >= 5 &&
+        mbPlayerRankGet(p) != 0 && mbRandMod(100) < 15) {
+        return GIVE_STAR;
+    }
+    if ((can & CAN(GIVE_SOUL)) && mbRandMod(100) < (ComSpare(p) < 5 ? 45 : 8)) {
+        return GIVE_SOUL;
+    }
+    if ((can & CAN(GIVE_COINS)) && ComSpare(p) >= 5 && mbRandMod(100) < 80) {
         return GIVE_COINS;
     }
-    if (trapF && mbRandMod(100) < 35) {
+    if ((can & CAN(GIVE_TRAP)) && mbRandMod(100) < 35) {
         return GIVE_TRAP;
     }
-    return orbF && Room(p) == 0 && mbRandMod(100) < 35 ? GIVE_ORB : GIVE_NONE;
+    return (can & CAN(GIVE_ORB)) && Room(p) == 0 && mbRandMod(100) < 35 ? GIVE_ORB : GIVE_NONE;
 }
 
 static int ComPay(int p)
@@ -254,23 +306,25 @@ static int ComStack(int paid, int room)
     return 1 + mbRandMod(most);
 }
 
-/* What for? Asked at the counter; with only one thing to give there is nothing to ask. */
-static int GiveAsk(BOOL coinsF, BOOL orbF, BOOL trapF)
+/* With only one thing to give there is nothing to ask, unless it is one nobody gives by accident. */
+static BOOL GiveOnly(int can)
 {
-    static const char *const word[] = { "Coins", "An orb", "One of your traps", "Go back" };
-    static char plain[120], mes[160];
-    int list[4], num = 0, pick, i;
+    return can == CAN(GIVE_COINS) || can == CAN(GIVE_ORB) || can == CAN(GIVE_TRAP);
+}
 
-    if (coinsF) {
-        list[num++] = GIVE_COINS;
+/* What for? Asked at the counter. */
+static int GiveAsk(int can)
+{
+    static const char *const word[] = { "Coins", "An orb", "One of your traps", "A Star", "Your soul", "Go back" };
+    static char plain[120], mes[160];
+    int list[GIVE_NONE + 1], num = 0, pick, i;
+
+    for (i = 0; i < GIVE_NONE; i++) {
+        if (can & CAN(i)) {
+            list[num++] = i;
+        }
     }
-    if (orbF) {
-        list[num++] = GIVE_ORB;
-    }
-    if (trapF) {
-        list[num++] = GIVE_TRAP;
-    }
-    if (num == 1) {
+    if (GiveOnly(can)) {
         return list[0];
     }
     list[num++] = GIVE_NONE;
@@ -294,9 +348,9 @@ static BOOL EnterAsk(int p, BOOL comF)
     mbWinCreateChoice(2, (u32)(uintptr_t)mes, -1, 0);
     if (GwPlayer[p].comF) {
         if (comF) {
-            mbComChoiceLeftSet();
+            mbComChoiceUpSet();
         } else {
-            mbComChoiceRightSet();
+            mbComChoiceDownSet();
         }
     }
     mbWinTopWait();
@@ -589,6 +643,44 @@ static void OrbDrift(int orb, const HuVecF *from, const HuVecF *to, int ticks, B
     mbCapObjColorKill(id);
 }
 
+/* A Star leaves them as it does when Boo takes one, and goes where everything else goes. */
+static void StarGive(int p)
+{
+    int star = mbStarObjCreate(), i, ticks = mp6_quick_play_scale_ticks(50);
+    HuVecF from, pos;
+
+    mbPlayerPosGet(p, &from);
+    mbPlayerMotionShiftSet(p, 6, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+    mbPlayerStarAdd(p, -1);
+    omVibrate(p, 20, 20, 0);
+    from.y += 90.0f;
+    for (i = 0; i <= ticks; i++) {
+        float t = sinf(PRESENT_PI * 0.5f * (float)i / (float)ticks), s = 0.75f * t + 0.01f;
+
+        pos = from;
+        pos.y += 150.0f * t;
+        mbStarObjPosSetV(star, &pos);
+        mbStarObjRotSet(star, 0.0f, 360.0f * t, 0.0f);
+        mbStarObjScaleSet(star, s, s, s);
+        HuPrcVSleep();
+    }
+    from = pos;
+    ticks = mp6_quick_play_scale_ticks(80);
+    for (i = 0; i <= ticks; i++) {
+        float t = HappeningEase(i, ticks), s = 0.75f * (1.0f - t * t * t) + 0.01f;
+
+        pos.x = from.x + (heart.x - from.x) * t;
+        pos.y = from.y + (heart.y - from.y) * t + 60.0f * sinf(t * PRESENT_PI);
+        pos.z = from.z + (heart.z - from.z) * t;
+        mbStarObjPosSetV(star, &pos);
+        mbStarObjRotSet(star, 0.0f, 720.0f * t, 0.0f);
+        mbStarObjScaleSet(star, s, s, s);
+        HuPrcVSleep();
+    }
+    mbStarObjKill(star);
+    mbPlayerMotIdleSet(p);
+}
+
 static void ViewStall(int ticks)
 {
     HuVecF look = counter, rot = { -22.0f, 0.0f, 0.0f };
@@ -679,6 +771,52 @@ static void CoalFall(int p, const HuVecF *from)
     mbPlayerMotIdleSet(p);
 }
 
+/* As at any orb space. */
+static void OrbGet(int p, int orb)
+{
+    mbCapCapsuleGet(p, orb);
+    mbPlayerCapsuleAdd(p, orb);
+    mbCapNumInc(orb, FALSE);
+    mbPlayerWinLoseVoicePlay(p, 12, CHARVOICEID(6));
+    mbPlayerMotionShiftSet(p, 12, 0.0f, 8.0f, 0);
+    mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 0), -1);
+    mbWinTopInsertMesSet(mbCapUseMesGet(orb), 0);
+    mbWinTopWait();
+    mbPlayerMotIdleSet(p);
+}
+
+/* The wrapped orb comes down to them and opens; with full hands it is coins. */
+void PresentGift(int p, const HuVecF *from)
+{
+    int ticks = mp6_quick_play_scale_ticks(60), i;
+    MBMODELID gift = FileModel(0);
+    HuVecF to, pos;
+
+    mbPlayerPosGet(p, &to);
+    to.y += 172.0f;
+    to.z += 24.0f;
+    for (i = 0; i <= ticks; i++) {
+        float t = HappeningEase(i, ticks), s = ORB_SIZE * 1.4f;
+
+        pos.x = from->x + (to.x - from->x) * t;
+        pos.y = from->y + (to.y - from->y) * t;
+        pos.z = from->z + (to.z - from->z) * t;
+        mbObjPosSetV(gift, &pos);
+        mbObjRotSet(gift, 0.0f, 360.0f * t, 0.0f);
+        mbObjScaleSet(gift, s, s, s);
+        HuPrcVSleep();
+    }
+    mbObjKill(gift);
+    Puff(&to);
+    if (Room(p) > 0) {
+        OrbGet(p, PresentRoll(info, PRESENT_GIFT, 1, mbPlayerRankGet(p), FALSE));
+    } else {
+        mbPlayerMotionShiftSet(p, 12, 0.0f, 8.0f, 0);
+        mbCoinAddDispExec(p, PRESENT_GIFT, TRUE, FALSE);
+        mbPlayerMotIdleSet(p);
+    }
+}
+
 /* k: the wrapped orb on the counter; what: the orb in it or PRESENT_COAL. */
 static void Open(int p, int k, int what)
 {
@@ -716,15 +854,7 @@ static void Open(int p, int k, int what)
         CoalFall(p, &to);
         return;
     }
-    mbCapCapsuleGet(p, what);
-    mbPlayerCapsuleAdd(p, what);
-    mbCapNumInc(what, FALSE);
-    mbPlayerWinLoseVoicePlay(p, 12, CHARVOICEID(6));
-    mbPlayerMotionShiftSet(p, 12, 0.0f, 8.0f, 0);
-    mbWinCreate(2, MESSNUM(MESS_CAPSULE_MASU, 0), -1); /* as at any orb space */
-    mbWinTopInsertMesSet(mbCapUseMesGet(what), 0);
-    mbWinTopWait();
-    mbPlayerMotIdleSet(p);
+    OrbGet(p, what);
 }
 
 /* ---- A visit ---- */
@@ -744,12 +874,14 @@ static int PersonAsk(int p, s16 trap, int *give, int *paid, int *orbAt)
     int room = Room(p), num = 0;
 
     for (;;) {
-        BOOL coinsF = room > 0 && mbPlayerCoinGet(p) > 0, trapF = room > 0 && trap != 0, orbF = mbPlayerCapsuleNumGet(p) > 0;
-        BOOL onlyF = coinsF + trapF + orbF == 1;
+        int can = CanGive(p, trap), most = can == CAN(GIVE_SOUL) || room < 1 ? 1 : room > NUM ? NUM : room; /* a soul buys one */
 
-        num = ShopAsk(p, room < 1 ? 1 : room > NUM ? NUM : room, num);
+        num = ShopAsk(p, most, num);
+        if (num > 1) {
+            can &= ~CAN(GIVE_SOUL);
+        }
         while (num > 0) {
-            *give = GiveAsk(coinsF, orbF, trapF);
+            *give = GiveAsk(can);
             if (*give == GIVE_NONE) {
                 break;
             }
@@ -757,6 +889,10 @@ static int PersonAsk(int p, s16 trap, int *give, int *paid, int *orbAt)
                 *paid = PayAsk(p);
             } else if (*give == GIVE_TRAP) {
                 *paid = PAY_TRAP;
+            } else if (*give == GIVE_STAR) {
+                *paid = PRESENT_STAR;
+            } else if (*give == GIVE_SOUL) {
+                *paid = PRESENT_SOUL;
             } else {
                 *orbAt = OrbAsk(p);
                 *paid = *orbAt < 0 ? 0 : OrbPrice(p, mbPlayerCapsuleGet(p, *orbAt));
@@ -767,7 +903,7 @@ static int PersonAsk(int p, s16 trap, int *give, int *paid, int *orbAt)
             if (*paid > 0) {
                 return num;
             }
-            if (onlyF) {
+            if (GiveOnly(can)) {
                 break;
             }
         }
@@ -814,17 +950,18 @@ static void Visit(int p, int give, s16 trap)
         } else if (give == GIVE_ORB) {
             orbAt = mbRandMod(mbPlayerCapsuleNumGet(p));
             paid = OrbPrice(p, mbPlayerCapsuleGet(p, orbAt));
+        } else if (give == GIVE_STAR) {
+            paid = PRESENT_STAR;
+        } else if (give == GIVE_SOUL) {
+            paid = PRESENT_SOUL;
         }
-        num = ComStack(paid, Room(p) + (give == GIVE_ORB));
+        num = give == GIVE_SOUL ? 1 : give == GIVE_STAR && Room(p) >= NUM ? NUM : ComStack(paid, Room(p) + (give == GIVE_ORB));
     } else {
         num = PersonAsk(p, trap, &give, &paid, &orbAt);
     }
     if (num > 0) {
-        int what[3];
+        int what[3], rank = GwPlayer[p].rank;
 
-        for (k = 0; k < num; k++) {
-            what[k] = PresentRoll(info, paid, num, GwPlayer[p].rank);
-        }
         mbObjMotionShiftSet(keeper, 3, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
         if (give == GIVE_COINS) {
             mbCoinAddExec(p, -paid);
@@ -837,8 +974,19 @@ static void Visit(int p, int give, s16 trap)
             from.y += 130.0f;
             mbAudFXPlay(MSM_SE_BRD00_36);
             OrbDrift(orb, &from, &heart, 80, TRUE);
+        } else if (give == GIVE_STAR) {
+            StarGive(p);
+            rank = mbPlayerRankGet(p); /* without it */
+        } else if (give == GIVE_SOUL) {
+            SoulGive(p, &heart);
         } else {
             TrapGive(trap);
+        }
+        for (k = 0; k < num; k++) {
+            what[k] = PresentRoll(info, paid, num, rank, give != GIVE_STAR && give != GIVE_SOUL);
+        }
+        if (give == GIVE_STAR && rank > 0) {
+            what[mbRandMod(num)] = PRESENT_FLUTTER;
         }
         mbObjMotionShiftSet(keeper, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
         mbPlayerRotateStart(p, 0, 15);
@@ -848,8 +996,8 @@ static void Visit(int p, int give, s16 trap)
             coal += what[k] == PRESENT_COAL;
         }
     }
-    OSReport("[PRESENT] player %d gives %s %d: takes %d, %d orbs, %d coal\n", p, give == GIVE_COINS ? "coins" : give == GIVE_ORB ? "orb" : "trap", paid,
-        num, got, coal);
+    OSReport("[PRESENT] player %d gives %s %d: takes %d, %d orbs, %d coal\n", p, giveName[give],
+        give == GIVE_STAR || give == GIVE_SOUL ? 0 : paid, num, got, coal);
     mp6_event_post("board.present", num, num > 0 ? "opened" : "left");
     WrappedKill();
     HuDataDirClose(DATA_capsulechar4);
@@ -870,29 +1018,28 @@ static void Visit(int p, int give, s16 trap)
 void PresentRun(int p, s16 masuId)
 {
     s16 trap;
-    int give = GIVE_NONE, testPaid, testNum;
-    BOOL coinsF, orbF;
+    int give = GIVE_NONE, testPaid, testNum, can;
 
     (void)masuId;
     if (keeper == MB_MODEL_NONE || GwSystem.turnNo >= GwSystem.turnMax) {
         return; /* orbs are no use on the last turn: MP6's shops are closed too */
     }
-    if (TestDoes(&give, &testPaid, &testNum) && mbPlayerCoinGet(p) < testPaid) {
+    if (TestDoes(&give, &testPaid, &testNum) && (mbPlayerCoinGet(p) < testPaid || give == GIVE_SOUL)) {
         mbPlayerCoinSet(p, testPaid);
     }
+    if (give == GIVE_STAR && getenv("MP6_MOD_TEST_PRESENT") != NULL && mbPlayerStarGet(p) == 0) {
+        mbPlayerStarSet(p, 1);
+    }
+    give = GIVE_NONE;
     trap = Room(p) > 0 ? TrapPick(p) : 0;
-    coinsF = Room(p) > 0 && mbPlayerCoinGet(p) > 0;
-    orbF = mbPlayerCapsuleNumGet(p) > 0;
-    if (!coinsF && !orbF && trap == 0) {
+    can = CanGive(p, trap);
+    if (can == 0) {
         return;
     }
     mp6_event_post("board.present", p, "asked");
     mbPlayerMotionShiftSet(p, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
     if (GwPlayer[p].comF) {
-        give = ComGive(p, orbF, trap != 0);
-        if (give == GIVE_COINS && !coinsF) {
-            give = GIVE_NONE;
-        }
+        give = ComGive(p, can);
     }
     if (EnterAsk(p, give != GIVE_NONE)) {
         Visit(p, give, trap);
@@ -914,7 +1061,7 @@ static BOOL ShopVisit(int playerNo, int masuId)
 /* The game's own rolls, for present_odds.py to compare. The numbers stay in the log. */
 static void OddsTest(void)
 {
-    static const s8 paid[] = { 3, 5, 10, 15, 20, 30, 45, 60 };
+    static const s8 paid[] = { 3, 5, 10, 15, 20, 30, 45, 60, PRESENT_STAR, PRESENT_SOUL, PRESENT_GIFT }; /* the last three without coal */
     static int hit[33];
     int i, k, num, rank;
 
@@ -926,12 +1073,12 @@ static void OddsTest(void)
 
                 memset(hit, 0, sizeof(hit));
                 for (k = 0; k < 60000; k++) {
-                    hit[PresentRoll(info, paid[i], num, rank) + 1]++;
+                    hit[PresentRoll(info, paid[i], num, rank, i < 8) + 1]++;
                 }
                 for (k = 0; k < 33; k++) {
                     len += sprintf(line + len, " %d", hit[k]);
                 }
-                OSReport("[PRESENT-ODDS] %d %d %d%s\n", paid[i], num, rank, line);
+                OSReport("[PRESENT-%s] %d %d %d%s\n", i < 8 ? "ODDS" : "GIVEN", paid[i], num, rank, line);
             }
         }
     }

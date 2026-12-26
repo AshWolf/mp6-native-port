@@ -11,6 +11,9 @@
  *   guest  You name another player. The villagers carry them to the altar, and what they get there is a
  *          surprise: mostly good.
  *
+ * Here too: what becomes of a soul given at the present shop (present.c). The Extra Player has that player's next turn
+ * and minigame, they wear the mask, and when the god is awake he hands it back with a present.
+ *
  * Places come from the settings file ("place = eye | x y z", also altar and hole).
  * Test lever: MP6_MOD_TEST_HAPPENING_ROLL=<0-99> is the roll that decides what blink, pull and guest do;
  * the Extra Player walks that many spaces and one. MP6_MOD_TEST_MASKS=1: everyone wears a mask. */
@@ -43,6 +46,7 @@
 #include "../../../src/mp4/mp4_board.h"
 #include "banner.h"
 #include "happenings.h"
+#include "present.h"
 #include "stages.h"
 #include "village.h"
 
@@ -466,6 +470,114 @@ static void PlayerMtx(int p, Mtx out)
     out[2][3] = pos.z;
 }
 
+/* A figure somebody put in a character's place (porting/mkchar.py) is one stiff piece: the head bone moves it, but says
+ * nothing of where its own head is. So go up from its waist, slice by slice, keeping to the middle of what is there and
+ * leaving out what is held or spread at arm's length. FALSE: no such figure. */
+#define FIGURE_VERTS 4000 /* the game's own have far fewer */
+#define FIGURE_SLICES 40
+#define FIGURE_HEAD 9 /* less room than this in a slice is a raised hand, a horn or a hat's tip */
+
+static BOOL FigureFace(HU3D_MODELID id, HSF_DATA *hsf, Mtx stand, float low, float high, HuVecF *face)
+{
+    static Mtx m;
+    static int across[2][64]; /* at the waist: how much of it lies where, sideways and in depth */
+    static u8 seen[64][64];   /* room taken up, not points: what they carry may be the finest piece of all */
+    float tall = high - low, reach = 0.13f * tall, step = tall / FIGURE_SLICES, front = -1.0e6f;
+    float mid[2], sum[FIGURE_SLICES][2], at[FIGURE_SLICES][2];
+    int num[FIGURE_SLICES], total = 0, waist = 0, top, pass, i, k, n;
+    HuVecF v;
+
+    memset(across, 0, sizeof(across));
+    memset(seen, 0, sizeof(seen));
+    for (pass = 0; pass < FIGURE_SLICES + 2; pass++) {
+        int slice = pass - 1; /* first the waist, then a slice at a time, last the front of the face */
+
+        if (pass == 1) {
+            if (total < FIGURE_VERTS) {
+                return FALSE;
+            }
+            for (k = 0; k < 2; k++) {
+                for (n = 0, i = 0; i < 63 && n + across[k][i] < waist / 2; i++) {
+                    n += across[k][i];
+                }
+                mid[k] = ((float)i - 31.5f) * tall / 40.0f;
+            }
+            top = FIGURE_SLICES / 2;
+            memset(seen, 0, sizeof(seen));
+        }
+        if (pass >= 1 && pass <= FIGURE_SLICES && slice < FIGURE_SLICES / 2) {
+            continue;
+        }
+        if (pass <= FIGURE_SLICES && pass >= 1) {
+            num[slice] = 0;
+            sum[slice][0] = sum[slice][1] = 0.0f;
+        }
+        for (i = 0; i < hsf->objectNum; i++) {
+            HSF_OBJECT *o = &hsf->object[i];
+
+            if (o->type != HSF_OBJ_MESH || o->mesh.vertex == NULL) {
+                continue;
+            }
+            Hu3DModelObjMtxGet(id, o->name, m);
+            MTXConcat(stand, m, m);
+            for (k = 0; k < o->mesh.vertex->count; k++) {
+                float up;
+
+                MTXMultVec(m, &((HuVecF *)o->mesh.vertex->data)[k], &v);
+                up = (v.y - low) / tall;
+                if (pass == 0) {
+                    total++;
+                    if (up > 0.42f && up < 0.58f) {
+                        int a = (int)(v.x * 40.0f / tall + 32.0f), b = (int)(v.z * 40.0f / tall + 32.0f);
+
+                        u8 bit = (u8)(1 << (int)((up - 0.42f) * 49.0f));
+
+                        a = a < 0 ? 0 : a > 63 ? 63 : a;
+                        b = b < 0 ? 0 : b > 63 ? 63 : b;
+                        if (!(seen[a][b] & bit)) {
+                            seen[a][b] |= bit;
+                            waist++;
+                            across[0][a]++;
+                            across[1][b]++;
+                        }
+                    }
+                } else if (pass <= FIGURE_SLICES) {
+                    float near = reach * (1.4f - (float)slice / FIGURE_SLICES); /* a head is slimmer than shoulders */
+
+                    if ((int)(up * FIGURE_SLICES) == slice && fabsf(v.x - mid[0]) < near && fabsf(v.z - mid[1]) < near) {
+                        int a = (int)(v.x * 40.0f / tall + 32.0f) & 63, b = (int)(v.z * 40.0f / tall + 32.0f) & 63;
+
+                        if (seen[a][b] != (u8)pass) {
+                            seen[a][b] = (u8)pass;
+                            num[slice]++;
+                            sum[slice][0] += v.x;
+                            sum[slice][1] += v.z;
+                        }
+                    }
+                } else if (fabsf(v.x - face->x) < 0.05f * tall && fabsf(v.y - face->y) < 0.06f * tall && fabsf(v.z - mid[1]) < reach) {
+                    front = v.z > front ? v.z : front;
+                }
+            }
+        }
+        if (pass >= 1 && pass <= FIGURE_SLICES) {
+            if (num[slice] >= FIGURE_HEAD) {
+                mid[0] += 0.5f * (sum[slice][0] / (float)num[slice] - mid[0]);
+                mid[1] += 0.5f * (sum[slice][1] / (float)num[slice] - mid[1]);
+                top = slice;
+            }
+            at[slice][0] = mid[0];
+            at[slice][1] = mid[1];
+            if (slice == FIGURE_SLICES - 1) {
+                face->x = at[top][0];
+                face->y = low + step * (float)(top + 1) - 0.085f * tall;
+                mid[1] = at[top][1];
+            }
+        }
+    }
+    face->z = (front > -1.0e5f ? front : mid[1]) - 0.03f * tall;
+    return TRUE;
+}
+
 /* Finds the face of a player who stands still, head up and looking straight ahead. */
 static void MaskMeasure(int p)
 {
@@ -518,13 +630,18 @@ static void MaskMeasure(int p)
         maskFace[p].at.y = lo.y + 0.7f * (hi.y - lo.y);
         maskFace[p].at.z = hi.z - 0.14f * w;
     }
+    if (FigureFace(id, hsf, stand, lo.y, hi.y, &maskFace[p].at)) {
+        maskFace[p].size = 0.12f * (hi.y - lo.y); /* their heads are no cartoon's */
+    }
     maskFace[p].charNo = GwPlayer[p].charNo + 1;
     OSReport("[HAPPENING] mask of player %d (character %d): %s, at %.0f %.0f %.0f, half width %.0f; model %.0f..%.0f high\n", p,
         GwPlayer[p].charNo, maskFace[p].bodyF ? "body" : "head", maskFace[p].at.x, maskFace[p].at.y, maskFace[p].at.z,
         maskFace[p].size, lo.y, hi.y);
 }
 
-static BOOL ExtraIs(int p);
+static BOOL SoulGone(int p);
+static void SoulDraw(Mtx *mtx);
+static float maskLift[GW_PLAYER_MAX]; /* how far a mask is over the face it belongs to */
 
 static void MaskExec(OMOBJ *obj)
 {
@@ -549,7 +666,7 @@ static void MaskExec(OMOBJ *obj)
             }
             MaskMeasure(p);
         }
-        maskOnF[p] = maskFace[p].charNo == c + 1 && (maskTurn != 0 || getenv("MP6_MOD_TEST_MASKS") != NULL);
+        maskOnF[p] = maskFace[p].charNo == c + 1 && (maskTurn != 0 || SoulGone(p) || getenv("MP6_MOD_TEST_MASKS") != NULL);
         if (!maskOnF[p]) {
             continue;
         }
@@ -565,6 +682,7 @@ static void MaskExec(OMOBJ *obj)
             Hu3DModelObjMtxGet(mbPlayerModelIDGet(p), CharHeadObjNameTbl[c], now);
         }
         MTXConcat(now, put, maskMtx[p]);
+        maskMtx[p][1][3] += maskLift[p];
     }
 }
 
@@ -1333,6 +1451,7 @@ static void PropDraw(HU3D_MODEL *modelP, Mtx *mtx)
             Stroke((const float (*)[2])c, 1, puff[i].size, puff[i].pos.z, 238, 244, 255);
         }
     }
+    SoulDraw(mtx);
 }
 
 /* He does as the player's own model does, unseen. */
@@ -1592,10 +1711,21 @@ static BOOL ExtraAgain(int playerNo)
     return againF;
 }
 
+static void ExtraStart(int playerNo, BOOL againF);
+static u8 *SoulOf(int p);
+static BOOL SoulDue(int p);
+static void SoulBack(int p);
+#define SOUL_SERVED 0x40 /* the Shy Guy has had his turn */
+
 static BOOL ExtraGo(int playerNo)
 {
     if (extraNow != playerNo) {
-        return FALSE;
+        SoulBack(playerNo);
+        if (!SoulDue(playerNo)) {
+            return FALSE;
+        }
+        *SoulOf(playerNo) |= SOUL_SERVED;
+        ExtraStart(playerNo, FALSE);
     }
     mp6_event_post("board.extra", playerNo, "turn");
     ExtraBanner();
@@ -1608,7 +1738,7 @@ int mp6_extra_player_char(int p)
     return p >= 0 && p < GW_PLAYER_MAX && extra[p].onF ? extra[p].charNo : -1;
 }
 
-static BOOL ExtraIs(int p)
+BOOL ExtraIs(int p)
 {
     return extra[p].onF;
 }
@@ -1663,7 +1793,8 @@ void VillageCreate(void)
     ExtraCreate();
 }
 
-void ExtraRun(int playerNo, s16 masuId)
+/* againF: he takes another turn at once. Otherwise the one that is just beginning is his. */
+static void ExtraStart(int playerNo, BOOL againF)
 {
     static char folder[1200];
     HuVecF at;
@@ -1692,7 +1823,9 @@ void ExtraRun(int playerNo, s16 masuId)
     extra[playerNo].hold = 1;
     extra[playerNo].onF = TRUE;
     extraTurnNo = GwSystem.turnNo;
-    extraAgain = playerNo;
+    if (againF) {
+        extraAgain = playerNo;
+    }
     ExtraComSet(playerNo, TRUE, dif);
     GwPlayerConf[playerNo].type = TRUE;
     GwPlayerConf[playerNo].comDif = dif;
@@ -1706,12 +1839,211 @@ void ExtraRun(int playerNo, s16 masuId)
     extra[playerNo].motion = SHY_MOT3;
     Wait(75);
     mbPlayerColSnapPlayerSet(playerNo, TRUE);
-    mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_WALK);
-    mbCameraMoveWait();
+    if (againF) {
+        mbCameraPlayerViewSet(playerNo, MB_CAMERA_VIEW_WALK);
+        mbCameraMoveWait();
+    }
     if (getenv("MP6_MOD_TEST_EXTRA_SPACE") != NULL) { /* test: what he will land on, a space type (4 Miracle, 5 Duel, 6 DK or Bowser) */
         mbMasuTypeChange(3, (u16)atoi(getenv("MP6_MOD_TEST_EXTRA_SPACE")));
     }
     mp6_event_post("board.extra", playerNo, "done");
+}
+
+void ExtraRun(int playerNo, s16 masuId)
+{
+    ExtraStart(playerNo, TRUE);
+}
+
+/* ---- Souls ---- */
+
+/* One byte a player among the board's saved ones: the turn it was given, and what has come of it since. */
+#define SOUL_TURN 0x3F
+#define SOUL_HOME 0x80   /* and it is back */
+#define WISP_TAIL 26
+
+static struct {
+    HuVecF at[WISP_TAIL]; /* the newest first */
+    float size;           /* 0: none about */
+} wisp;
+
+static u8 *SoulOf(int p)
+{
+    u8 *save = BoardSaveGet();
+
+    return save != NULL && p >= 0 && p < GW_PLAYER_MAX ? &save[p] : NULL;
+}
+
+/* Given and not back yet. */
+static BOOL SoulGone(int p)
+{
+    const u8 *soul = SoulOf(p);
+
+    return soul != NULL && *soul != 0 && !(*soul & SOUL_HOME);
+}
+
+/* His turn is a later one than that on which it was given. */
+static BOOL SoulDue(int p)
+{
+    return SoulGone(p) && !(*SoulOf(p) & SOUL_SERVED) && GwSystem.turnNo > (*SoulOf(p) & SOUL_TURN) && !extra[p].onF;
+}
+
+BOOL SoulCan(int p)
+{
+    const u8 *soul = SoulOf(p);
+
+    return soul != NULL && *soul == 0 && !extra[p].onF && !GodAwake();
+}
+
+/* A small light with a face like his and a tail behind it, soft at the edge. */
+static void Glow(const HuVecF *at, float size, int r, int g, int b, float a)
+{
+    int i;
+
+    GXBegin(GX_TRIANGLEFAN, GX_VTXFMT0, 22);
+    Vtx(at->x, at->y, at->z, r, g, b, a);
+    for (i = 0; i <= 20; i++) {
+        float t = 2.0f * VILLAGE_PI * (float)i / 20.0f;
+
+        Vtx(at->x + size * cosf(t), at->y + size * sinf(t), at->z, r, g, b, 0.0f);
+    }
+    GXEnd();
+}
+
+static void SoulDraw(Mtx *mtx)
+{
+    float s = wisp.size;
+    float eye[1][2];
+    int i;
+
+    if (s <= 0.0f) {
+        return;
+    }
+    GXLoadPosMtxImm(*mtx, GX_PNMTX0);
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+    GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
+    for (i = WISP_TAIL - 1; i > 0; i -= 2) {
+        float t = 1.0f - (float)i / WISP_TAIL;
+
+        Glow(&wisp.at[i], s * (0.35f + 0.75f * t), 120, 200, 255, 0.45f * t);
+    }
+    Glow(&wisp.at[0], s * 2.4f, 110, 190, 255, 0.55f);
+    Stroke((const float (*)[2])&wisp.at[0], 1, s * 0.92f, wisp.at[0].z, 92, 172, 240); /* seen before the last night's pale sky too */
+    Stroke((const float (*)[2])&wisp.at[0], 1, s * 0.76f, wisp.at[0].z + 0.7f, 236, 250, 255);
+    for (i = -1; i <= 1; i++) { /* two eyes and a mouth */
+        eye[0][0] = wisp.at[0].x + 0.27f * s * (float)i;
+        eye[0][1] = wisp.at[0].y + (i == 0 ? -0.34f : 0.14f) * s;
+        Stroke((const float (*)[2])eye, 1, (i == 0 ? 0.1f : 0.15f) * s, wisp.at[0].z + 1.5f, 24, 40, 84);
+    }
+    GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_NOOP);
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+}
+
+static void WispPut(const HuVecF *at, BOOL firstF)
+{
+    int i;
+
+    for (i = WISP_TAIL - 1; i > 0; i--) {
+        wisp.at[i] = firstF ? *at : wisp.at[i - 1];
+    }
+    wisp.at[0] = *at;
+}
+
+/* It wanders, and is in no hurry; it grows out of where it starts and is lost in where it ends. */
+static void WispMove(const HuVecF *from, const HuVecF *to, int ticks, float grow, float shrink)
+{
+    int i;
+
+    ticks = mp6_quick_play_scale_ticks(ticks);
+    for (i = 0; i <= ticks; i++) {
+        float t = HappeningEase(i, ticks), u = (float)i / (float)ticks;
+        HuVecF pos;
+
+        pos.x = from->x + (to->x - from->x) * t + 30.0f * sinf((float)i * 0.09f) * sinf(u * VILLAGE_PI);
+        pos.y = from->y + (to->y - from->y) * t + 60.0f * sinf(t * VILLAGE_PI);
+        pos.z = from->z + (to->z - from->z) * t;
+        wisp.size = 21.0f * (u < grow ? u / grow : u > 1.0f - shrink ? (1.0f - u) / shrink : 1.0f);
+        WispPut(&pos, i == 0);
+        HuPrcVSleep();
+    }
+    wisp.size = 0.0f;
+}
+
+/* The mask comes down onto the face, or leaves it. */
+static void MaskMove(int p, BOOL onF)
+{
+    int ticks = mp6_quick_play_scale_ticks(onF ? 34 : 44), i;
+
+    for (i = 1; i <= ticks; i++) {
+        float u = (float)i / (float)ticks;
+
+        maskLift[p] = onF ? 420.0f * (1.0f - u * u) : 520.0f * u * u;
+        HuPrcVSleep();
+    }
+    maskLift[p] = 0.0f;
+}
+
+static void SoulHeart(int p, HuVecF *at)
+{
+    mbPlayerPosGet(p, at);
+    at->y += 78.0f;
+    at->z += 46.0f;
+}
+
+void SoulGive(int p, const HuVecF *to)
+{
+    HuVecF from, up;
+
+    SoulHeart(p, &from);
+    up.x = from.x + 0.5f * (to->x - from.x); /* the rest of the way is above the picture */
+    up.y = from.y + 0.5f * (to->y - from.y);
+    up.z = from.z + 0.5f * (to->z - from.z);
+    OSReport("[SOUL] player %d gives it on turn %d\n", p, GwSystem.turnNo);
+    mp6_event_post("board.soul", p, "given");
+    mbPlayerMotionShiftSet(p, 6, 0.0f, 8.0f, HU3D_MOTATTR_LOOP); /* as when Boo takes a Star */
+    mbAudFXPlay(MSM_SE_BRD00_36);
+    WispMove(&from, &up, 110, 0.25f, 0.08f);
+    mbPlayerMotIdleSet(p);
+    Wait(20); /* the face is where the mask was measured to go */
+    maskLift[p] = 420.0f;
+    *SoulOf(p) = (u8)(GwSystem.turnNo & SOUL_TURN);
+    MaskMove(p, TRUE);
+    mbAudFXPlay(SE_HOP);
+    Wait(40);
+}
+
+/* The god is awake: on their own turn, once the Shy Guy has had his. */
+static void SoulBack(int p)
+{
+    HuVecF from, to, rot = { -16.0f, 0.0f, 0.0f };
+
+    if (!SoulGone(p) || !(*SoulOf(p) & SOUL_SERVED) || !GodAwake() || extra[p].onF) {
+        return;
+    }
+    OSReport("[SOUL] player %d has it back on turn %d\n", p, GwSystem.turnNo);
+    mp6_event_post("board.soul", p, "back");
+    mbPlayerMotIdleSet(p);
+    SoulHeart(p, &to);
+    from = to;
+    from.y += 40.0f;
+    mbStatusDispSetAll(FALSE);
+    mbCameraMovePos(&from, &rot, NULL, 850.0f, -1.0f, (s16)mp6_quick_play_scale_ticks(40));
+    mbCameraMoveWait();
+    from = to;
+    from.x += 260.0f; /* from the side: "3 Turns Left!" may stand above */
+    from.y += 130.0f;
+    from.z -= 40.0f;
+    mbAudFXPlay(1096); /* the Star's chime */
+    WispMove(&from, &to, 120, 0.12f, 0.16f);
+    mbAudFXPlay(SE_HOP);
+    MaskMove(p, FALSE);
+    *SoulOf(p) |= SOUL_HOME;
+    from = to;
+    from.y += 330.0f;
+    PresentGift(p, &from);
+    mbCameraPlayerViewSet(p, MB_CAMERA_VIEW_ZOOMIN); /* as the turn began */
+    mbCameraMoveWait();
+    mbStatusDispSetAll(TRUE);
+    mp6_event_post("board.soul", p, "done");
 }
 
 /* ---- Guest of Honor ---- */

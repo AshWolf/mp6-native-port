@@ -13,6 +13,7 @@ BOOL HappeningRun(int playerNo, s16 masuId);     /* FALSE: no event of its own h
 /* For the events themselves. */
 float HappeningEase(int tick, int ticks);                /* 0..1, slow at both ends */
 BOOL HappeningPlace(const char *name, HuVecF *pos);      /* a "place" line; FALSE: the board has none */
+u8 *BoardSaveGet(void); /* board.c: BOARD_SCRIPT_SAVE_SIZE bytes that stay with the party, saved games too; NULL: a board script has them */
 s16 BoardStarMove(void); /* board.c: the Star goes to another candidate nobody stands on; 0: it cannot */
 
 #endif

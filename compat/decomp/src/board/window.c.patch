@@ -4,31 +4,36 @@
 +#include "mp6_board_window.h"
 +#include "mp6_window.h"
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -154 +156,3 @@
+@@ -154 +157,3 @@
 -        if (window->insertMes[entryIndex] != MBWIN_MES_NONE) {
 +        if (window->insertText[entryIndex]) {
 +            mp6_window_insert_text(window->winId, window->insertText[entryIndex], entryIndex);
 +        } else if (window->insertMes[entryIndex] != MBWIN_MES_NONE) {
-@@ -159,0 +163,4 @@
+@@ -159,0 +165,4 @@
 +        /* [MP6] Quick Party: a board event's help panel says what to press. */
 +        if (window->type == MBWIN_TYPE_HELP && mp6_quick_play_action_help(window->mess)) {
 +            mp6_window_quick_action_set(window->winId);
 +        }
-@@ -243 +247,3 @@
+@@ -243 +252,3 @@
 -        if (window->insertMes[insertIndex] != MBWIN_MES_NONE) {
 +        if (window->insertText[insertIndex]) {
 +            mp6_window_measure_insert_text(window->insertText[insertIndex], insertIndex);
 +        } else if (window->insertMes[insertIndex] != MBWIN_MES_NONE) {
-@@ -303,0 +310 @@
+@@ -263,0 +275,2 @@
++u32 mp6_board_line(u32 mess, int *speaker); /* MOD: mp4/boards/custom/lines.c */
++
+@@ -284,0 +298 @@
++    mess = mp6_board_line(mess, &speakerNo); /* MOD: a custom board's own words */
+@@ -303,0 +318 @@
 +        window->insertText[slotIndex] = NULL;
-@@ -601,0 +609 @@
+@@ -601,0 +617 @@
 +    window->insertText[insertMesNo] = NULL;
-@@ -943 +951,3 @@
+@@ -943 +959,3 @@
 -            if (window->insertMes[insertIndex] != MBWIN_MES_NONE) {
 +            if (window->insertText[insertIndex]) {
 +                mp6_window_insert_text(window->winId, window->insertText[insertIndex], insertIndex);
 +            } else if (window->insertMes[insertIndex] != MBWIN_MES_NONE) {
-@@ -956,0 +967,15 @@
+@@ -956,0 +975,15 @@
 +
 +void mp6_board_window_insert_text(s16 winNo, const char *text, int slot)
 +{

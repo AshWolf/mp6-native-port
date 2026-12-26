@@ -126,7 +126,7 @@ def _module_headers(module):
 # Board dir under mp4/boards -> its units.
 BOARDS = {
     "w01": ("board.c",),
-    "custom": ("board.c", "space.c", "stages.c", "happenings.c", "village.c", "banner.c", "beam.c", "arms.c", "loose.c", "boo.c", "awaken.c", "ice.c", "host.c", "present.c"),  # custom boards w30-w39 (Blender plugin output from the mod folder)
+    "custom": ("board.c", "space.c", "stages.c", "happenings.c", "village.c", "banner.c", "beam.c", "arms.c", "loose.c", "boo.c", "awaken.c", "ice.c", "host.c", "present.c", "lines.c"),  # custom boards w30-w39 (Blender plugin output from the mod folder)
 }
 # MP6-side support code for those boards (src/mp4).
 BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mod_board.c", "src/mp4/mp4_music.c",

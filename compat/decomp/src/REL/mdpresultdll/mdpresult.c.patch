@@ -1,12 +1,13 @@
 --- a/src/REL/mdpresultdll/mdpresult.c
 +++ b/src/REL/mdpresultdll/mdpresult.c
-@@ -1 +1,14 @@
+@@ -1 +1,15 @@
 -/* Builds the minigame result screen, including player summaries and character cues. */
 +#include "mp6_widescreen.h"
 +
 +/* The guest of a custom board's ceremony (mp4/boards/custom/host.c); nothing on MP6's boards. */
 +void mp6_ceremony_open(void *parent);
 +int mp6_ceremony_hosted(void);
++u32 mp6_ceremony_line(u32 mess);
 +void mp6_ceremony_bonus(int left, int right);
 +void mp6_ceremony_star(int goneF, int mask, int num);
 +void mp6_ceremony_rest(void);
@@ -16,7 +17,7 @@
 +void mp6_ceremony_close(void);
 +/* A custom board's own name in the results heading (src/mp4/mod_board.c). */
 +void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, int boardNo);
-@@ -622,5 +635,3 @@
+@@ -622,5 +636,3 @@
 -    Hu3DCameraPerspectiveSet(1, 30.0f, 10.0f,
 -        10000.0f, 1.2f);
 -    Hu3DCameraViewportSet(1, 0.0f, 0.0f,
@@ -25,88 +26,91 @@
 +    /* Same live Hor+ camera registration as Party Mode. */
 +    mp6_widescreen_camera_widen(1, 30.0f, 10.0f, 10000.0f,
 +        1.2f, 480.0f);
-@@ -912,0 +924,3 @@
+@@ -727 +739 @@
+-    HuWinMesSet(lbl_1_bss_1304[winNo], messNum);
++    HuWinMesSet(lbl_1_bss_1304[winNo], mp6_ceremony_line(messNum));
+@@ -912,0 +925,3 @@
 +    /* [11] is the heading's board-name picture, one bank per board. */
 +    mp6_result_board_name(lbl_1_bss_11AC[11]->bmp->data, lbl_1_bss_11AC[11]->bmp->sizeX,
 +        lbl_1_bss_11AC[11]->bmp->sizeY, lbl_1_bss_11AC[11]->bmp->dataFmt, GwSystem.boardNo);
-@@ -1592,0 +1607,5 @@
+@@ -1592,0 +1608,5 @@
 +    /* Extend only the outer ring of the authored 5x5 floor grid.
 +     * Continue the theater border separately; center props stay native. */
 +    mp6_widescreen_extrude_model_border_xz(obj->mdlId[0], "yuka");
 +    mp6_widescreen_extend_results_set(obj->mdlId[0]);
 +
-@@ -3776,0 +3796 @@
+@@ -3776,0 +3797 @@
 +    mp6_ceremony_close();
-@@ -3940,0 +3961 @@
+@@ -3940,0 +3962 @@
 +    mp6_ceremony_open(lbl_1_bss_0);
-@@ -4185,0 +4207,3 @@
+@@ -4185,0 +4208,3 @@
 +    if (mp6_ceremony_hosted()) {
 +        displayWin = 4; /* nobody's window: he gives it */
 +    }
-@@ -4189,0 +4214 @@
+@@ -4189,0 +4215 @@
 +    mp6_ceremony_star(FALSE, 0, 4);
-@@ -4223,0 +4249 @@
+@@ -4223,0 +4250 @@
 +        mp6_ceremony_star(TRUE, mask, 4);
-@@ -4310,0 +4337 @@
+@@ -4310,0 +4338 @@
 +        mp6_ceremony_star(TRUE, mask, 2);
-@@ -4402,0 +4430 @@
+@@ -4402,0 +4431 @@
 +    mp6_ceremony_rest();
-@@ -4463,0 +4492 @@
+@@ -4463,0 +4493 @@
 +    s16 window = mp6_ceremony_hosted() ? 4 : 2;
-@@ -4469 +4498 @@
+@@ -4469 +4499 @@
 -        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 24), 1);
 +        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 24), 1);
-@@ -4471 +4500 @@
+@@ -4471 +4501 @@
 -        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
 +        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
-@@ -4490 +4519 @@
+@@ -4490 +4520 @@
 -        fn_1_27A4(2, lbl_1_bss_1278.messages[result], 0);
 +        fn_1_27A4(window, lbl_1_bss_1278.messages[result], 0);
-@@ -4493 +4522 @@
+@@ -4493 +4523 @@
 -        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 26), 1);
 +        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 26), 1);
-@@ -4496 +4525 @@
+@@ -4496 +4526 @@
 -        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 39), 1);
 +        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 39), 1);
-@@ -4498 +4527 @@
+@@ -4498 +4528 @@
 -        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
 +        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
-@@ -4513,3 +4542,3 @@
+@@ -4513,3 +4543,3 @@
 -            fn_1_27A4(2, lbl_1_bss_1278.messages[0], 0);
 -            fn_1_27A4(2, lbl_1_bss_1278.messages[1], 1);
 -            fn_1_27A4(2, lbl_1_bss_1278.messages[4], 2);
 +            fn_1_27A4(window, lbl_1_bss_1278.messages[0], 0);
 +            fn_1_27A4(window, lbl_1_bss_1278.messages[1], 1);
 +            fn_1_27A4(window, lbl_1_bss_1278.messages[4], 2);
-@@ -4523,3 +4552,3 @@
+@@ -4523,3 +4553,3 @@
 -            fn_1_27A4(2, lbl_1_bss_1278.messages[2], 0);
 -            fn_1_27A4(2, lbl_1_bss_1278.messages[3], 1);
 -            fn_1_27A4(2, lbl_1_bss_1278.messages[5], 2);
 +            fn_1_27A4(window, lbl_1_bss_1278.messages[2], 0);
 +            fn_1_27A4(window, lbl_1_bss_1278.messages[3], 1);
 +            fn_1_27A4(window, lbl_1_bss_1278.messages[5], 2);
-@@ -4529 +4558 @@
+@@ -4529 +4559 @@
 -        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 40), 1);
 +        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 40), 1);
-@@ -4534 +4563 @@
+@@ -4534 +4564 @@
 -    fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 27), 1);
 +    fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 27), 1);
-@@ -4560,0 +4590 @@
+@@ -4560,0 +4591 @@
 +    mp6_ceremony_winner();
-@@ -4563,0 +4594 @@
+@@ -4563,0 +4595 @@
 +    mp6_ceremony_cheer();
-@@ -4680,0 +4712 @@
+@@ -4680,0 +4713 @@
 +    mp6_ceremony_bonus(lbl_1_bss_4->mdlId[0], lbl_1_bss_8->mdlId[0]);
-@@ -4688 +4720 @@
+@@ -4688 +4721 @@
 -    fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 23), 1);
 +    fn_1_258C(mp6_ceremony_hosted() ? 4 : 2, MESSNUM(MESS_PARTY_RESULTS, 23), 1);
-@@ -4747,0 +4780 @@
+@@ -4747,0 +4781 @@
 +            mp6_ceremony_hide();
-@@ -4788,0 +4822 @@
+@@ -4788,0 +4823 @@
 +            mp6_ceremony_hide();
-@@ -6339 +6373 @@
+@@ -6339 +6374 @@
 -        return;
 +        return 0;
-@@ -6485,0 +6520,2 @@
+@@ -6485,0 +6521,2 @@
 +                /* Native GX submission closes explicitly; hardware GXEnd is empty. */
 +                GXEnd();

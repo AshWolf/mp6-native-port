@@ -54,6 +54,7 @@
 #include "boo.h"
 #include "present.h"
 #include "happenings.h"
+#include "lines.h"
 #include "mp6_vtx_light.h"
 
 #define CUSTOM_BOARD_ID (boardInfo->id)
@@ -1846,6 +1847,11 @@ static void MapCameraFit(void)
     mbMapCameraSet(NULL, &centre, dist);
 }
 
+u8 *BoardSaveGet(void)
+{
+    return work != NULL && boardInfo->script[0] == '\0' ? work->script : NULL;
+}
+
 /* ---- Board setup ---- */
 
 static void CustomCreate(void)
@@ -1926,6 +1932,10 @@ static void CustomCreate(void)
         mbScrollWrapSet(wrapX, wrapZ, boardCenter.x, boardCenter.z); /* free-look loops too */
     }
     mbCapThrowColCreate(MB_MODEL_NONE); /* orb throws skip the collision test */
+    mbOpeningInstHookSet(NULL);
+    mbOpeningStarInstHookSet(NULL);
+    WelcomeSet();
+    LinesCreate(); /* before the shops: it says who minds them */
     if (MasuTypeExists(9)) {
         mbev_ShopScaleSet(boardInfo->shopScale); /* shop_scale */
         mbev_ShopInit(ShopDataNumGet(boardInfo->shop));
@@ -1958,13 +1968,10 @@ static void CustomCreate(void)
     }
     mbLightFuncSet(CustomLightSet, CustomLightReset);
     mbMusBoardOverrideSet(boardInfo->music[0], boardInfo->music[1]);
-    WelcomeSet();
 
     dist = size * 1.1f;
     if (dist < 4000.0f) dist = 4000.0f;
     if (dist > 16000.0f) dist = 16000.0f;
-    mbOpeningInstHookSet(NULL);
-    mbOpeningStarInstHookSet(NULL);
     mbOpeningViewSet(&openingRot, &boardCenter, dist);
     MapCameraFit();
     CameraSetup(size);
@@ -2026,6 +2033,7 @@ static void OrbOddsTest(void)
 static void CustomKill(void)
 {
     ExtraKill();
+    LinesKill();
     mp6_vtx_light_clear();
     if (scriptF) {
         SpaceScriptKill();
