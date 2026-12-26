@@ -6,6 +6,7 @@
 
 #include "dolphin.h"
 #include "../../../src/mp4/mod_board.h"
+#include "mp6_world_bend.h"
 
 void StagesCreate(const MODBOARDINFO *info, const s16 *modelMdl, int modelNum);
 void StagesKill(void);
@@ -31,10 +32,14 @@ void StagesLookAround(BOOL enterF);            /* mbScrollHookSet: the look-arou
 /* A scene of its own brings in the party's last night (awaken.c): until it is over the board stays as it was. */
 typedef struct {
     float fold;    /* 0..1 from last turn's look to the last night's: the bowl, the sky */
-    float islands; /* the same for the islands; above 1 further apart */
     float wake;    /* what the altar's loose things do, 0..1, above 1 wilder */
-    float sag;     /* the islands hang this much too low, the further from the camera's target the more */
-    float rock;    /* and lean this many degrees more */
+    float lamp;    /* the lighthouse, 0..1 */
+    float islands; /* how far the town has come apart on the whole (what its arms do with it) */
+    struct {       /* each island on its own */
+        float apart; /* 0..1, above 1 further than its place */
+        float sag;   /* it hangs this much too low */
+        float rock;  /* and leans this many degrees more */
+    } isle[MP6_BEND_ISLAND_MAX];
 } STAGESCENE;
 int StagesSceneLine(void);                     /* the stage it brings in, -1 none is due */
 void StagesSceneSet(const STAGESCENE *scene);  /* every tick; NULL: over, the stage is there */

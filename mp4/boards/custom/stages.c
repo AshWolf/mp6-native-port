@@ -251,6 +251,7 @@ static void SceneLook(void)
     now.wobble = 0.0f;
     now.islands = scene.islands;
     now.wake = scene.wake;
+    now.lamp = scene.lamp;
     now.eye = Mix(from.eye, to.eye, scene.fold);
     for (k = 0; k < 3; k++) {
         now.sky[k] = Mix(from.sky[k], to.sky[k], scene.fold);
@@ -318,7 +319,7 @@ static void LookApply(void)
         bend.shift[1] = page.shift.y;
         bend.shift[2] = page.shift.z;
     }
-    bend.amount = s->islands;
+    bend.amount = sceneLine >= 0 ? 0.0f : s->islands;
     bend.gap = info->islandGap;
     bend.islandNum = info->islandNum;
     for (i = 0; i < bend.islandNum; i++) {
@@ -331,15 +332,16 @@ static void LookApply(void)
         o->dz = -v[3];
         o->dy = v[4] + 14.0f * sinf(tick * 0.017f + i * 1.7f);
         o->tilt = v[5];
-        if (scene.sag != 0.0f || scene.rock != 0.0f) {
-            HuVecF at;
-            float far;
+        if (sceneLine >= 0) { /* each has its own moment */
+            float k = scene.isle[i].apart;
 
-            mbCameraCenterGet(&at);
-            far = hypotf(o->x - at.x, o->z - at.z) / 1100.0f;
-            far = far > 1.0f ? 1.0f : far;
-            o->dy -= scene.sag * far * (0.75f + 0.25f * sinf(i * 2.4f));
-            o->tilt += scene.rock * far * sinf(i * 4.1f + 0.6f);
+            o->dx *= k;
+            o->dz *= k;
+            o->dy = o->dy * k - scene.isle[i].sag;
+            o->tilt = o->tilt * k + scene.isle[i].rock;
+            if (k > 0.0f || scene.isle[i].sag != 0.0f || scene.isle[i].rock != 0.0f) {
+                bend.amount = 1.0f;
+            }
         }
     }
     mp6_world_bend_set(&bend);
@@ -469,6 +471,7 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     if (sceneLine >= 0) {
         LookGet(sceneLine, TRUE, &to);
         scene.wake = now.wake;
+        scene.lamp = now.lamp;
     }
     ease = 1.0f;
     ModelsShow(start, nightNow);
