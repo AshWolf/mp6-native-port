@@ -1,11 +1,12 @@
 /* The present shop: a Shy Guy's sleigh, from the settings file's "present = x y | file num" (its shop space,
- * Blender; the .bin's files with its presents, the last of them the coal) and "place = present | x y z" (the middle
+ * Blender; the .bin's files with its wrapped orbs, the last of them the coal) and "place = present | x y z" (the middle
  * of its counter). It takes the place of MP6's shop on that space.
  *
  * You give coins (as many as you like up to 60), an orb, or one of the traps you have on the board, picked at random.
- * An orb counts as its price, a trap as 5 coins. Then you take one present, a pair or a pile of three, as many as you have
- * room for: what you gave is shared out over them, and the presents on the counter show it, growing and shrinking as you
- * change your mind. Nobody is told what may be in them. The odds are in present_odds.h: spoilers.
+ * An orb counts as its price, a trap as 5 coins. Then you take one wrapped orb, two or three, as many as you have
+ * room for: what you gave is shared out over them. All of it is MP6's own shop screen (board/shopevent.c ev_ShopSelect)
+ * with wrapped orbs on it; up and down changes the price. Nobody is told what may be in them. The odds are in
+ * present_odds.h: spoilers.
  *
  * Test levers: MP6_MOD_TEST_HAPPENING=present (happenings.c); MP6_MOD_TEST_PRESENT="coins 30 2" (or orb, trap: the
  * number paid is ignored) is what every computer player does, with the coins for it; MP6_MOD_TEST_PRESENT_ODDS=1 rolls many and logs them
@@ -49,16 +50,14 @@
 #define PRESENT_PI 3.14159265f
 #define PAY_MAX 60
 #define PAY_TRAP 5
-#define BEST 20.0f             /* coins a present that still make it grow */
-#define SIZE_MIN 19.0f         /* a present's height for next to nothing, and at its best */
-#define SIZE_MAX 43.0f
-#define NUM 6                  /* one, a pair, a pile of three */
+#define PAY_FIRST 10
+#define NUM 3                  /* wrapped orbs on the counter, and the most one may take */
+#define ORB_SIZE 0.5f          /* there, as at MP6's shops; and the space between them */
+#define ORB_GAP 50.0f
 #define KEEPER_BACK 88.0f      /* he stands this far behind the middle of the counter */
 #define COUNTER 74.0f          /* the counter's height over the ice */
 #define KEEPER_UP 26.0f        /* on a box, to see over it */
-#define STAND_X 158.0f         /* and the customer beside it, in front */
-#define STAND_Z 92.0f
-#define PAIR_X 62.0f           /* eight players: a pair stands about the same point, so further off */
+#define STAND_Z 128.0f         /* and the customer in front of it */
 #define VIEW_ZOOM 900.0f
 
 extern int mp6_quick_play_scale_ticks(int ticks);
@@ -82,6 +81,8 @@ extern void mbCapObjColorScaleSet(int id, float x, float y, float z);
 extern void mbCapObjColorKill(int id);
 extern OMOBJ *mbev_CapEffExplodeCreate(void);
 extern void mbev_CapEffDustExplodeAdd(OMOBJ *obj, HuVecF *pos);
+extern void mbev_CapVecChase(float weight, HuVecF *src, HuVecF *target, HuVecF *out);
+extern float mp6_widescreen_scale_factor(void);
 extern int mbev_CapEffExplodeAnimGet(OMOBJ *obj);
 extern void mbev_CapEffExplodeKill(OMOBJ *obj);
 extern void mbev_Scroll(int playerNo, BOOL mapF);
@@ -94,19 +95,8 @@ static s16 shopSpace;
 static HuVecF counter, heart; /* the middle of the counter; where what is given goes */
 static MBMODELID keeper = MB_MODEL_NONE;
 static float keeperTurn;
-static int tick;
 
-/* The presents. By default they stand on the counter; an opening moves one about itself. */
-static struct {
-    MBMODELID mdl;
-    float size, want; /* heights; they follow what is wanted with a little bounce */
-    float speed;
-    BOOL freeF;       /* not on the counter: the opening places it */
-} parcel[NUM];
-static const s8 parcelStack[NUM] = { 0, 1, 1, 2, 2, 2 };
-static const s8 parcelPaper[NUM] = { 0, 1, 2, 2, 0, 1 };
-static BOOL parcelF; /* they are there */
-static int chosen;   /* this stack hops, -1 none */
+static MBMODELID wrapped[NUM]; /* on the counter during a visit */
 
 s16 PresentSpaceGet(void)
 {
@@ -118,95 +108,30 @@ static float Facing(const HuVecF *from, const HuVecF *to)
     return atan2f(to->x - from->x, to->z - from->z) * 180.0f / PRESENT_PI;
 }
 
-static float SizeFor(int paid, int num)
-{
-    float x = (float)paid / (float)num / BEST;
-
-    return SIZE_MIN + (SIZE_MAX - SIZE_MIN) * sqrtf(x > 1.0f ? 1.0f : x);
-}
-
 /* ---- On the counter ---- */
-
-static float StackX(int stack)
-{
-    static const float at[3] = { -66.0f, -14.0f, 48.0f };
-
-    return at[stack];
-}
-
-static void ParcelsPlace(void)
-{
-    int k;
-
-    for (k = 0; k < NUM; k++) {
-        float s = parcel[k].size, turn = 9.0f * sinf(k * 2.3f), hop = 0.0f;
-        HuVecF pos = counter;
-
-        parcel[k].speed = parcel[k].speed * 0.72f + (parcel[k].want - s) * 0.16f;
-        parcel[k].size = s = s + parcel[k].speed;
-        if (parcel[k].freeF) {
-            continue;
-        }
-        if (s < 1.0f) {
-            mbObjDispSet(parcel[k].mdl, FALSE);
-            continue;
-        }
-        pos.x += StackX(parcelStack[k]);
-        if (k == 2) {
-            pos.y += parcel[1].size * 0.92f; /* the pair: one on the other */
-            turn += 24.0f;
-        } else if (k == 3 || k == 4) {
-            pos.x += (k == 3 ? -0.52f : 0.52f) * s;
-        } else if (k == 5) {
-            pos.y += parcel[3].size * 0.92f;
-            turn -= 20.0f;
-        }
-        if (chosen == parcelStack[k]) {
-            hop = fabsf(sinf((float)tick * 0.13f)) * (k == 2 || k == 5 ? 11.0f : 7.0f);
-        }
-        pos.y += hop;
-        mbObjPosSetV(parcel[k].mdl, &pos);
-        mbObjRotSet(parcel[k].mdl, 0.0f, turn, 0.0f);
-        mbObjScaleSet(parcel[k].mdl, s * 0.01f, s * 0.01f, s * 0.01f);
-        mbObjDispSet(parcel[k].mdl, TRUE);
-    }
-}
-
-/* room: how many may be carried off. paid 0: nothing on the counter. */
-static void ParcelsWant(int paid, int room)
-{
-    int k;
-
-    for (k = 0; k < NUM; k++) {
-        parcel[k].want = paid > 0 && parcelStack[k] < room ? SizeFor(paid, parcelStack[k] + 1) : 0.0f;
-    }
-}
 
 static MBMODELID FileModel(int k)
 {
-    return mbObjCreate(MOD_DATANUM(ModBoardActiveGet(), info->presentFile + k), NULL, FALSE);
+    return mbObjCreate(MOD_DATANUM(ModBoardActiveGet(), info->presentFile + k), NULL, TRUE);
 }
 
-static void ParcelsCreate(void)
+static void WrappedCreate(void)
 {
     int k;
 
-    chosen = -1;
-    memset(parcel, 0, sizeof(parcel));
     for (k = 0; k < NUM; k++) {
-        parcel[k].mdl = mbObjCreate(MOD_DATANUM(ModBoardActiveGet(), info->presentFile + parcelPaper[k]), NULL, TRUE);
-        mbObjDispSet(parcel[k].mdl, FALSE);
+        wrapped[k] = FileModel(k);
+        mbObjPosSet(wrapped[k], counter.x + ORB_GAP * (float)(k - 1), counter.y + 100.0f * ORB_SIZE * 0.5f, counter.z);
+        mbObjScaleSet(wrapped[k], ORB_SIZE, ORB_SIZE, ORB_SIZE);
     }
-    parcelF = TRUE;
 }
 
-static void ParcelsKill(void)
+static void WrappedKill(void)
 {
     int k;
 
-    parcelF = FALSE;
     for (k = 0; k < NUM; k++) {
-        mbObjKill(parcel[k].mdl);
+        mbObjKill(wrapped[k]);
     }
 }
 
@@ -216,7 +141,6 @@ static void KeeperExec(OMOBJ *obj)
     float want = 0.0f;
 
     (void)obj;
-    tick++;
     if (GwSystem.turnPlayerNo >= 0 && GwSystem.turnPlayerNo < GW_PLAYER_MAX) {
         HuVecF at, look;
 
@@ -227,9 +151,6 @@ static void KeeperExec(OMOBJ *obj)
     }
     keeperTurn += (want - keeperTurn) * 0.06f;
     mbObjRotSet(keeper, 0.0f, keeperTurn, 0.0f);
-    if (parcelF) {
-        ParcelsPlace();
-    }
 }
 
 /* ---- Giving ---- */
@@ -277,11 +198,18 @@ static BOOL TestDoes(int *give, int *paid, int *num)
     return TRUE;
 }
 
-/* A computer keeps a Star's worth of coins, and does not know the odds any better than you do. */
+/* A computer with a Star within reach keeps the price of it, as at MP6's shops; it does not know the odds any
+ * better than you do. */
 static int ComSpare(int p)
 {
-    int coins = mbPlayerCoinGet(p), spare = coins >= 20 ? coins - 20 : coins;
+    int coins = mbPlayerCoinGet(p), spare;
+    int steps = mbMasuFind_TypeStepGet(shopSpace, 7);
 
+    if (steps >= 0 && steps < 20 && coins >= 20) {
+        spare = coins - 20;
+    } else {
+        spare = coins > 13 ? coins - 8 : coins;
+    }
     return spare > PAY_MAX ? PAY_MAX : spare;
 }
 
@@ -292,7 +220,7 @@ static int ComGive(int p, BOOL orbF, BOOL trapF)
     if (TestDoes(&give, &paid, &num)) {
         return (give == GIVE_ORB && !orbF) || (give == GIVE_TRAP && !trapF) ? GIVE_NONE : give;
     }
-    if (Room(p) > 0 && ComSpare(p) >= 5 && mbMasuFind_TypeStepGet(shopSpace, 7) >= GwPlayer[p].moveNum && mbRandMod(100) < 75) {
+    if (Room(p) > 0 && ComSpare(p) >= 5 && mbRandMod(100) < 80) {
         return GIVE_COINS;
     }
     if (trapF && mbRandMod(100) < 35) {
@@ -391,172 +319,189 @@ static int OrbAsk(int p)
     return at;
 }
 
-/* ---- How many coins: MP6's duel has the same panel ---- */
+/* ---- MP6's shop screen (board/shopevent.c ev_ShopSelect), with one, two and three wrapped orbs for sale ---- */
 
-#define PANEL 5
+#define SLOT_Y 170.0f
+#define HAND_OFF 32.0f
+#define DESC_GAP 576.0f
+#define SPR_ATTR (HUSPR_ATTR_NOANIM | HUSPR_ATTR_LINEAR)
 
-/* 2, not 02. */
-static void AmountShow(const s16 *spr, int amount)
+static float SlotX(int num, int slot)
 {
-    espBankSet(spr[3], amount < 10 ? amount : amount / 10);
-    espBankSet(spr[4], amount % 10);
-    if (amount < 10) {
-        espDispOff(spr[4]);
+    static const float x[NUM][NUM] = { { 288.0f }, { 214.0f, 362.0f }, { 192.0f, 288.0f, 384.0f } };
+
+    return x[num - 1][slot];
+}
+
+/* ev_ShopDescPosSet: the other texts wait off the screen, however wide it is. */
+static void DescPlace(const int *win, const HuVec2f *base, int num, float at)
+{
+    int i;
+
+    for (i = 0; i < num; i++) {
+        float off = DESC_GAP * ((float)i - at);
+
+        mbWinPosSet((s16)win[i], base[i].x + off * mp6_widescreen_scale_factor(), base[i].y);
+    }
+}
+
+/* The price under one of them: coin, times, digits. */
+static void PriceShow(const s16 *spr, float x, int paid)
+{
+    int i;
+
+    x -= paid >= 10 ? 24.0f : 18.0f;
+    for (i = 0; i < 4; i++) {
+        espPosSet(spr[i], x + 16.0f * (float)i, SLOT_Y + 32.0f);
+    }
+    espBankSet(spr[1], 10);
+    espBankSet(spr[2], paid >= 10 ? paid / 10 : paid);
+    espBankSet(spr[3], paid % 10);
+    if (paid >= 10) {
+        espDispOn(spr[3]);
     } else {
-        espDispOn(spr[4]);
+        espDispOff(spr[3]);
     }
 }
 
-static void PanelShow(const s16 *spr, BOOL showF, BOOL tens)
+static const char *const wrappedDesc[3][3] = {
+    { "One wrapped orb\nPay as many coins as you like for it!", "Two wrapped orbs\nPay as many coins as you like for them!",
+        "Three wrapped orbs\nPay as many coins as you like for them!" },
+    { "One wrapped orb\nYours in return for your orb!", "Two wrapped orbs\nYours in return for your orb!", "Three wrapped orbs\nYours in return for your orb!" },
+    { "One wrapped orb\nYours in return for your trap!", "Two wrapped orbs\nYours in return for your trap!", "Three wrapped orbs\nYours in return for your trap!" },
+};
+
+/* How the wrapped orbs of one offer lie together: across, up, size. */
+static const float wrappedLie[NUM][NUM][3] = {
+    { { 0.0f, 3.0f, 0.8f } },
+    { { -18.0f, -3.0f, 0.62f }, { 17.0f, 7.0f, 0.62f } },
+    { { 0.0f, -14.0f, 0.52f }, { -19.0f, 7.0f, 0.52f }, { 19.0f, 7.0f, 0.52f } },
+};
+
+/* Left and right: how many; up and down: how much, when it is coins they give. Returns how many, 0: they would rather not. */
+static int ShopAsk(int p, int give, int *paid, int room)
 {
-    int i, k;
+    static char desc[NUM][80], helpMes[80];
+    int num = room > NUM ? NUM : room, at = 0, done = -1, pulse = 0, held = 0, dirWas = 0, i, k;
+    int most = mbPlayerCoinGet(p) < PAY_MAX ? mbPlayerCoinGet(p) : PAY_MAX;
+    MBMODELID mdl[NUM][NUM];
+    int win[NUM];
+    HuVec2f base[NUM];
+    s16 price[NUM][4], hand, grp, panel, help;
 
-    for (i = 0; i <= 12; i++) {
-        float t = (float)i / 12.0f, s = showF ? sinf(t * PRESENT_PI * 0.5f) : cosf(t * PRESENT_PI * 0.5f);
-
-        for (k = 0; k < PANEL; k++) {
-            espScaleSet(spr[k], 1.0f, s);
-            if (k < PANEL - 1 || tens) {
-                espDispOn(spr[k]);
-            }
-        }
+    grp = HuSprGrpCreate(1);
+    HuSprGrpCenterSet(grp, 288.0f, 176.0f);
+    HuSprGrpDrawNoSet(grp, 32);
+    panel = HuSprCreate(HuSprAnimRead(HuDataSelHeapReadNum(DATANUM(DATA_capsuleshop, 12), HU_MEMNUM_OVL, HEAP_MODEL)), 100, 0);
+    HuSprGrpMemberSet(grp, 0, panel);
+    HuSprDrawNoSet(grp, 0, 32);
+    HuSprAttrSet(grp, 0, SPR_ATTR);
+    HuSpr3DSet(panel);
+    for (i = 0; i <= 10; i++) {
+        HuSpr3DRotSet(panel, 90.0f - 9.0f * (float)i, 0.0f, 0.0f);
         HuPrcVSleep();
     }
-}
-
-/* Up and down with the stick, faster when held. Returns 0 when they would rather not. */
-static int PayAsk(int p, int amount, int room)
-{
-    static const s16 file[PANEL] = { 65, 67, 66, 66, 66 }, x[PANEL] = { 330, 272, 314, 354, 394 }, pri[PANEL] = { 120, 110, 100, 100, 100 };
-    s16 spr[PANEL], help;
-    int most = mbPlayerCoinGet(p) < PAY_MAX ? mbPlayerCoinGet(p) : PAY_MAX, was = 0, dir = 0, dirWas = 0, held = 0;
-    int target = GwPlayer[p].comF ? ComPay(p) : 0, k;
-
-    for (k = 0; k < PANEL; k++) {
-        spr[k] = espEntry(DATANUM(DATA_capsulechar4, file[k]), pri[k], 0);
-        espDrawNoSet(spr[k], 0);
-        espAttrSet(spr[k], HUSPR_ATTR_NOANIM | HUSPR_ATTR_LINEAR);
-        espPosSet(spr[k], (float)x[k], 74.0f);
-        espDispOff(spr[k]);
-    }
-    espTPLvlSet(spr[0], 0.8f);
-    espBankSet(spr[2], 10); /* the times sign */
-    amount = amount < 1 ? 1 : amount > most ? most : amount;
-    AmountShow(spr, amount);
-    ParcelsWant(amount, room);
-    mbAudFXPlay(MSM_SE_CMN_01);
-    PanelShow(spr, TRUE, amount >= 10);
-    help = mbWinCreateHelp(MESSNUM(MESS_KETTOU_MASU, 22));
-    mbWinPosSet(help, 115, 340);
-    for (;;) {
-        int btn = HuPadBtnDown[GwPlayer[p].padNo], stick = mbPadStkYGet(GwPlayer[p].padNo);
-
-        if (GwPlayer[p].comF) {
-            btn = 0;
-            stick = amount < target ? 32 : 0;
-            if (stick == 0) {
-                HuPrcSleep(20);
-                btn = PAD_BUTTON_A;
-            }
-        } else {
-            mp6_quick_play_hold("coin amount");
-            if (HuPadBtn[GwPlayer[p].padNo] & PAD_BUTTON_UP) {
-                stick = 32;
-            } else if (HuPadBtn[GwPlayer[p].padNo] & PAD_BUTTON_DOWN) {
-                stick = -32;
-            }
-        }
-        if (btn & PAD_BUTTON_A) {
-            mbAudFXPlay(MSM_SE_CMN_02);
-            break;
-        }
-        if (btn & PAD_BUTTON_B) {
-            mbAudFXPlay(MSM_SE_CMN_04);
-            amount = 0;
-            break;
-        }
-        dir = stick >= 8 ? 1 : stick <= -8 ? -1 : 0;
-        if (dir == 0) {
-            held = 0;
-        } else if (dir != dirWas) {
-            amount += dir;
-            held = 0;
-        } else if (++held > 24) {
-            amount += dir;
-            held -= 2;
-        }
-        dirWas = dir;
-        amount = amount < 1 ? 1 : amount > most ? most : amount;
-        if (amount != was) {
-            if (was != 0) {
-                mbAudFXPlay(MSM_SE_CMN_01);
-            }
-            AmountShow(spr, amount);
-            ParcelsWant(amount, room);
-            was = amount;
-        }
-        HuPrcVSleep();
-    }
-    mbWinKill(help);
-    PanelShow(spr, FALSE, amount >= 10);
-    for (k = 0; k < PANEL; k++) {
-        espKill(spr[k]);
-    }
-    return amount;
-}
-
-/* ---- Which presents ---- */
-
-/* Left and right, with the shop's own hand. Returns how many, 0: they would rather not. */
-static int StackAsk(int p, int paid, int room)
-{
-    int num = room > 3 ? 3 : room, at = 0, done = -1, wait = 0, target = GwPlayer[p].comF ? ComStack(paid, room) - 1 : 0;
-    BOOL heldF = TRUE;
-    s16 help, hand = espEntry(DATANUM(DATA_capsuleshop, 13), 90, 0);
-
-    ParcelsWant(paid, room);
+    hand = espEntry(DATANUM(DATA_capsuleshop, 13), 90, 0);
     espDrawNoSet(hand, 0);
-    espAttrSet(hand, HUSPR_ATTR_NOANIM | HUSPR_ATTR_LINEAR);
-    help = mbWinCreateHelp(MESSNUM(MESS_SHOP_EVENT, 29));
+    espAttrSet(hand, SPR_ATTR);
+    espPosSet(hand, SlotX(num, 0) - HAND_OFF, SLOT_Y - HAND_OFF);
+    if (give == GIVE_COINS) {
+        *paid = *paid < 1 ? 1 : *paid > most ? most : *paid;
+    }
+    for (i = 0; i < num; i++) {
+        for (k = 0; k <= i; k++) {
+            HuVecF pos, at3d;
+
+            pos.x = SlotX(num, i) + wrappedLie[i][k][0];
+            pos.y = SLOT_Y + wrappedLie[i][k][1];
+            pos.z = 1000.0f + (k == 0 && i == 2 ? 40.0f : 0.0f); /* the one on top, behind */
+            mdl[i][k] = FileModel(k);
+            mbObjLayerSet(mdl[i][k], 6);
+            mbObjCameraSet(mdl[i][k], HU3D_CAM2);
+            Hu3D2Dto3D(&pos, HU3D_CAM2, &at3d);
+            mbObjPosSetV(mdl[i][k], &at3d);
+            mbObjRotSet(mdl[i][k], 30.0f, 0.0f, 0.0f);
+            mbObjScaleSet(mdl[i][k], wrappedLie[i][k][2], wrappedLie[i][k][2], wrappedLie[i][k][2]);
+        }
+        for (k = 0; k < 4 && give == GIVE_COINS; k++) {
+            price[i][k] = espEntry(mbBoardDataNumGet(DATANUM(DATA_board, k == 0 ? 38 : 35)), 90, 0);
+            espDrawNoSet(price[i][k], 0);
+            espAttrSet(price[i][k], SPR_ATTR);
+        }
+        if (give == GIVE_COINS) {
+            PriceShow(price[i], SlotX(num, i), *paid);
+        }
+        Mp4TextEncode(desc[i], wrappedDesc[give][i]);
+        win[i] = mbWinCreate(6, (u32)(uintptr_t)desc[i], -1); /* mbCapDescWinCreate */
+        mbWinMesSpeedSet((s16)win[i], 0);
+        mbWinPause((s16)win[i]);
+        mbWinPosGet((s16)win[i], &base[i]);
+        base[i].y -= 8.0f;
+    }
+    DescPlace(win, base, num, 0.0f);
+    if (give == GIVE_COINS) {
+        strcpy(helpMes, "\x0E\x01\x0E\x0E\x0E\x0F\x10" "Choose \x0E\x01\x0E\x10\x0E\x11\x10" "Coins \x0E\x03\x10OK \x0E\x04\x10Quit");
+        help = mbWinCreateHelp((u32)(uintptr_t)helpMes);
+    } else {
+        help = mbWinCreateHelp(MESSNUM(MESS_SHOP_EVENT, 29));
+    }
     mbWinAttrSet(help, HUWIN_ATTR_ALIGN_CENTER);
     while (done < 0) {
-        int btn = HuPadBtnDown[GwPlayer[p].padNo], stick = mbPadStkXGet(GwPlayer[p].padNo), way = 0;
-        HuVecF pos = counter, screen;
+        int pad = GwPlayer[p].padNo, btn, hold, x, y, way, dir;
+        float s;
 
-        if (GwPlayer[p].comF) {
+        mp6_quick_play_hold("shop");
+        btn = HuPadBtnDown[pad];
+        hold = HuPadBtn[pad];
+        x = hold & PAD_BUTTON_LEFT ? -72 : hold & PAD_BUTTON_RIGHT ? 72 : mbPadStkXGet(pad);
+        y = hold & PAD_BUTTON_DOWN ? -72 : hold & PAD_BUTTON_UP ? 72 : mbPadStkYGet(pad);
+        if (abs(x) >= abs(y)) { /* one or the other, whichever they mean */
+            y = 0;
+        } else {
+            x = 0;
+        }
+        way = x > 20 && at < num - 1 ? 1 : x < -20 && at > 0 ? -1 : 0;
+        if (way != 0) {
+            mbAudFXPlay(MSM_SE_CMN_01);
+            for (k = 0; k <= at; k++) {
+                s = wrappedLie[at][k][2];
+                mbObjScaleSet(mdl[at][k], s, s, s);
+            }
+            for (i = 1; i <= 20; i++) {
+                float t = sinf(PRESENT_PI * 0.5f * (float)i / 20.0f), x0 = SlotX(num, at), x1 = SlotX(num, at + way);
+
+                espPosSet(hand, x0 + (x1 - x0) * t - HAND_OFF, SLOT_Y - HAND_OFF);
+                DescPlace(win, base, num, (float)at + (float)way * t);
+                HuPrcVSleep();
+            }
+            at += way;
+            pulse = 0;
             btn = 0;
-            stick = 0;
-            if (++wait % 25 == 0) {
-                if (at == target) {
-                    btn = PAD_BUTTON_A;
-                } else {
-                    way = 1;
+        }
+        DescPlace(win, base, num, (float)at);
+        dir = give != GIVE_COINS ? 0 : y > 20 ? 1 : y < -20 ? -1 : 0;
+        if (dir != 0) { /* a step at once, a run when held */
+            int was = *paid;
+
+            held = dir == dirWas ? held + 1 : 0;
+            if (held == 0 || (held > 24 && held % 2 == 0)) {
+                *paid += dir;
+                *paid = *paid < 1 ? 1 : *paid > most ? most : *paid;
+            }
+            if (*paid != was) {
+                mbAudFXPlay(MSM_SE_CMN_01);
+                for (i = 0; i < num; i++) {
+                    PriceShow(price[i], SlotX(num, i), *paid);
                 }
             }
-        } else {
-            mp6_quick_play_hold("shop");
-            if (HuPadBtn[GwPlayer[p].padNo] & PAD_BUTTON_LEFT) {
-                stick = -32;
-            } else if (HuPadBtn[GwPlayer[p].padNo] & PAD_BUTTON_RIGHT) {
-                stick = 32;
-            }
-            if (stick > 20 || stick < -20) {
-                way = heldF ? 0 : stick > 0 ? 1 : -1;
-                heldF = TRUE;
-            } else {
-                heldF = FALSE;
-            }
         }
-        if (at + way >= 0 && at + way < num && way != 0) {
-            at += way;
-            mbAudFXPlay(MSM_SE_CMN_01);
+        dirWas = dir;
+        s = 1.0f + 0.2f * fabsf(sinf(PRESENT_PI * 0.5f * (float)pulse++ / 12.0f));
+        for (k = 0; k <= at; k++) {
+            float size = s * wrappedLie[at][k][2];
+
+            mbObjScaleSet(mdl[at][k], size, size, size);
         }
-        chosen = at;
-        pos.x += StackX(at);
-        pos.y += SizeFor(paid, at + 1) * (at == 0 ? 0.6f : 1.1f);
-        Hu3D3Dto2D(&pos, HU3D_CAM0, &screen);
-        espPosSet(hand, screen.x - 40.0f, screen.y - 14.0f);
-        espDispOn(hand);
         if (btn & PAD_BUTTON_A) {
             mbAudFXPlay(MSM_SE_CMN_02);
             done = at + 1;
@@ -566,9 +511,23 @@ static int StackAsk(int p, int paid, int room)
         }
         HuPrcVSleep();
     }
-    chosen = -1;
     espKill(hand);
     mbWinKill(help);
+    for (i = 0; i < num; i++) {
+        for (k = 0; k <= i; k++) {
+            mbObjKill(mdl[i][k]);
+        }
+        for (k = 0; k < 4 && give == GIVE_COINS; k++) {
+            espKill(price[i][k]);
+        }
+        mbWinKill((s16)win[i]);
+    }
+    for (i = 1; i <= 10; i++) {
+        HuSpr3DRotSet(panel, 9.0f * (float)i, 0.0f, 0.0f);
+        HuPrcVSleep();
+    }
+    HuSprGrpMemberKill(grp, 0);
+    HuSprGrpKill(grp);
     return done;
 }
 
@@ -599,7 +558,6 @@ static void ViewStall(int ticks)
     float pitch = 0.0f, zoom = 1.0f;
 
     StagesCamera(&pitch, &zoom); /* the later nights look from further off: not at a counter */
-    look.x += 60.0f + (mp7_board_active() ? PAIR_X * 0.5f : 0.0f);
     look.y += 22.0f;
     rot.x -= pitch;
     mbCameraMovePos(&look, &rot, NULL, VIEW_ZOOM / zoom, -1.0f, (s16)mp6_quick_play_scale_ticks(ticks));
@@ -684,40 +642,38 @@ static void CoalFall(int p, const HuVecF *from)
     mbPlayerMotIdleSet(p);
 }
 
-/* k: the present on the counter; what: the orb in it or PRESENT_COAL. */
+/* k: the wrapped orb on the counter; what: the orb in it or PRESENT_COAL. */
 static void Open(int p, int k, int what)
 {
     int ticks = mp6_quick_play_scale_ticks(30), i;
     HuVecF from, player, to, pos;
-    float size = parcel[k].size;
 
-    mbObjPosGet(parcel[k].mdl, &from);
+    mbObjPosGet(wrapped[k], &from);
     mbPlayerPosGet(p, &player);
     to = player;
     to.y += 172.0f;
     to.z += 24.0f;
-    parcel[k].freeF = TRUE;
     mbAudFXPlay(MSM_SE_BRD00_40);
     for (i = 1; i <= ticks; i++) {
-        float t = (float)i / (float)ticks, s = (size + (size * 1.35f - size) * t) * 0.01f;
+        float t = (float)i / (float)ticks, s = ORB_SIZE * (1.0f + 0.4f * t);
 
         pos.x = from.x + (to.x - from.x) * t;
         pos.y = from.y + (to.y - from.y) * t + 70.0f * sinf(t * PRESENT_PI);
         pos.z = from.z + (to.z - from.z) * t;
-        mbObjPosSetV(parcel[k].mdl, &pos);
-        mbObjRotSet(parcel[k].mdl, 0.0f, 360.0f * t, 0.0f);
-        mbObjScaleSet(parcel[k].mdl, s, s, s);
+        mbObjPosSetV(wrapped[k], &pos);
+        mbObjRotSet(wrapped[k], 0.0f, 360.0f * t, 0.0f);
+        mbObjScaleSet(wrapped[k], s, s, s);
         HuPrcVSleep();
     }
     ticks = mp6_quick_play_scale_ticks(44);
     for (i = 1; i <= ticks; i++) { /* the same shake whatever is in it */
-        float t = (float)i / (float)ticks, s = size * 0.0135f, q = 1.0f + 0.16f * t * sinf((float)i * 0.9f);
+        float t = (float)i / (float)ticks, s = ORB_SIZE * 1.4f, q = 1.0f + 0.16f * t * sinf((float)i * 0.9f);
 
-        mbObjRotSet(parcel[k].mdl, 0.0f, 0.0f, 15.0f * t * sinf((float)i * 1.1f));
-        mbObjScaleSet(parcel[k].mdl, s / q, s * q, s / q);
+        mbObjRotSet(wrapped[k], 0.0f, 0.0f, 15.0f * t * sinf((float)i * 1.1f));
+        mbObjScaleSet(wrapped[k], s / q, s * q, s / q);
         HuPrcVSleep();
     }
-    mbObjDispSet(parcel[k].mdl, FALSE);
+    mbObjDispSet(wrapped[k], FALSE);
     Puff(&to);
     if (what == PRESENT_COAL) {
         CoalFall(p, &to);
@@ -739,7 +695,7 @@ static void Open(int p, int k, int what)
 static void Visit(int p, int give, int orbAt, s16 trap)
 {
     static HuVecF home, stand;
-    int paid = 0, num = 0, room = Room(p) + (give == GIVE_ORB), first, k, got = 0, coal = 0, orb = -1;
+    int paid = PAY_FIRST, num = 0, room = Room(p) + (give == GIVE_ORB), k, got = 0, coal = 0, orb = -1;
     int read;
 
     if (give == GIVE_ORB) {
@@ -750,16 +706,16 @@ static void Visit(int p, int give, int orbAt, s16 trap)
     }
     mbPlayerPosGet(p, &home);
     stand = counter;
-    stand.x += STAND_X + (mp7_board_active() ? PAIR_X : 0.0f);
     stand.y = home.y;
     stand.z += STAND_Z;
     mbStatusDispSetAll(FALSE);
     mbPlayerColSnapPlayerSet(p, FALSE);
+    WrappedCreate();
     ViewStall(50);
-    read = mbBGRead(DATA_capsulechar4);
+    read = mbBGRead(DATA_capsuleshop);
     mbPlayerMasuMovePos(p, &stand, TRUE);
     mbPlayerMotIdleSet(p);
-    mbPlayerRotateStart(p, (s16)-38, 15);
+    mbPlayerRotateStart(p, 180, 15);
     while (!mbPlayerRotateCheck(p)) {
         HuPrcVSleep();
     }
@@ -767,35 +723,23 @@ static void Visit(int p, int give, int orbAt, s16 trap)
     if (read != -1) {
         mbBGReadWait(read);
     }
-    read = mbBGRead(DATA_capsuleshop);
-    if (read != -1) {
-        mbBGReadWait(read);
-    }
     while (!mbStatusOffCheckAll()) {
         HuPrcVSleep();
     }
     mbStatusDispFocusSet(p, TRUE);
-    ParcelsCreate();
-    for (;;) {
-        if (give == GIVE_COINS && (paid = PayAsk(p, paid, room)) == 0) {
-            break;
+    if (GwPlayer[p].comF) { /* as at MP6's shops, they know what they want */
+        if (give == GIVE_COINS) {
+            paid = ComPay(p);
         }
-        num = StackAsk(p, paid, room);
-        if (num > 0 || give != GIVE_COINS) {
-            break;
-        }
+        num = ComStack(paid, room);
+    } else {
+        num = ShopAsk(p, give, &paid, room);
     }
     if (num > 0) {
-        BOOL firstF = GwPlayer[p].rank == 0;
         int what[3];
 
         for (k = 0; k < num; k++) {
-            what[k] = PresentRoll(info, paid, num, firstF);
-        }
-        for (k = 0; k < NUM; k++) { /* the others go back under the counter */
-            if (parcelStack[k] != num - 1) {
-                parcel[k].want = 0.0f;
-            }
+            what[k] = PresentRoll(info, paid, num, GwPlayer[p].rank);
         }
         mbObjMotionShiftSet(keeper, 3, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
         if (give == GIVE_COINS) {
@@ -813,21 +757,16 @@ static void Visit(int p, int give, int orbAt, s16 trap)
         }
         mbObjMotionShiftSet(keeper, 1, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
         mbPlayerRotateStart(p, 0, 15);
-        first = num * (num - 1) / 2;
-        for (k = num - 1; k >= 0; k--) { /* from the top */
-            Open(p, first + k, what[k]);
+        for (k = num - 1; k >= 0; k--) {
+            Open(p, k, what[k]);
             got += what[k] != PRESENT_COAL;
             coal += what[k] == PRESENT_COAL;
         }
-    } else {
-        ParcelsWant(0, 0);
-        HuPrcSleep(12);
     }
     OSReport("[PRESENT] player %d gives %s %d: takes %d, %d orbs, %d coal\n", p, give == GIVE_COINS ? "coins" : give == GIVE_ORB ? "orb" : "trap", paid,
         num, got, coal);
     mp6_event_post("board.present", num, num > 0 ? "opened" : "left");
-    ParcelsKill();
-    HuDataDirClose(DATA_capsulechar4);
+    WrappedKill();
     HuDataDirClose(DATA_capsuleshop);
     mbStatusDispFocusSet(p, FALSE);
     mbCameraPlayerViewSet(p, MB_CAMERA_VIEW_WALK);
@@ -901,22 +840,22 @@ static void OddsTest(void)
 {
     static const s8 paid[] = { 3, 5, 10, 15, 20, 30, 45, 60 };
     static int hit[33];
-    int i, k, num, first;
+    int i, k, num, rank;
 
     for (i = 0; i < (int)sizeof(paid); i++) {
         for (num = 1; num <= 3; num++) {
-            for (first = 0; first < 2; first++) {
+            for (rank = 0; rank < 4; rank++) {
                 char line[300];
                 int len = 0;
 
                 memset(hit, 0, sizeof(hit));
                 for (k = 0; k < 60000; k++) {
-                    hit[PresentRoll(info, paid[i], num, first) + 1]++;
+                    hit[PresentRoll(info, paid[i], num, rank) + 1]++;
                 }
                 for (k = 0; k < 33; k++) {
                     len += sprintf(line + len, " %d", hit[k]);
                 }
-                OSReport("[PRESENT-ODDS] %d %d %d%s\n", paid[i], num, first, line);
+                OSReport("[PRESENT-ODDS] %d %d %d%s\n", paid[i], num, rank, line);
             }
         }
     }
@@ -932,7 +871,6 @@ void PresentCreate(const MODBOARDINFO *boardInfo)
     shopSpace = 0;
     keeper = MB_MODEL_NONE;
     keeperTurn = 0.0f;
-    parcelF = FALSE;
     mp6_shop_hook = NULL;
     if (info->presentFileNum < 2 || !HappeningPlace("present", &counter)) {
         return;

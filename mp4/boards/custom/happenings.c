@@ -312,6 +312,29 @@ static void FoldRun(int playerNo, s16 masuId)
 
 /* ---- Which space runs what ---- */
 
+extern int mbev_Shop(int playerNo, int shopNo); /* board/shopevent.c */
+
+static s16 ShopTestSpace(void)
+{
+    int i;
+
+    for (i = 1; i <= mbMasuRawNumGet(); i++) {
+        if (mbMasuTypeGet((s16)i) == 9 && i != PresentSpaceGet()) {
+            return (s16)i;
+        }
+    }
+    return 0;
+}
+
+static void ShopTest(int playerNo, s16 masuId)
+{
+    (void)masuId;
+    if (mbPlayerCoinGet(playerNo) < 40) {
+        mbPlayerCoinSet(playerNo, 40);
+    }
+    mbev_Shop(playerNo, ShopTestSpace());
+}
+
 static const HAPPENING eventTbl[] = {
     { "fold", FoldRun },
     { "blink", BlinkRun },
@@ -320,6 +343,7 @@ static const HAPPENING eventTbl[] = {
     { "guest", GuestRun },
     { "boo", BooMeet },
     { "present", PresentRun },
+    { "shop", ShopTest }, /* tests only: MP6's own shop, to compare */
 };
 #define EVENT_NUM ((int)(sizeof(eventTbl) / sizeof(eventTbl[0])))
 
@@ -416,7 +440,7 @@ void HappeningsCreate(const MODBOARDINFO *boardInfo)
 /* Test lever: the player is put on one of the event's own spaces first. */
 static s16 TestSpace(int playerNo, s16 masuId)
 {
-    s16 to = strcmp(testName, "boo") == 0 ? BooSpaceGet() : strcmp(testName, "present") == 0 ? PresentSpaceGet() : 0;
+    s16 to = strcmp(testName, "boo") == 0 ? BooSpaceGet() : strcmp(testName, "present") == 0 ? PresentSpaceGet() : strcmp(testName, "shop") == 0 ? ShopTestSpace() : 0;
     int i;
 
     for (i = 0; i < info->happeningNum && to == 0; i++) {

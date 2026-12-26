@@ -113,6 +113,11 @@ static inline unsigned int mp6_heap_scale_clamp(long requested)
     return MP6_HEAP_SCALE_RETAIL;
 }
 
+/* Expanded only: more HEAP_DVD, out of the arena's headroom (HEAP_SPACE, which the game never allocates
+ * from), so the arena stays the same size. Eight characters' files are loaded at once in team play, and
+ * modded costumes run to 2 MB each: x4 alone (20 MB) ran out. */
+#define MP6_HEAP_DVD_EXTRA (28u * 1024u * 1024u)
+
 /* The baseline capacity of one table slot. Out-of-range and HEAP_SPACE both
  * read back 0, matching the table's own initializer. */
 static inline unsigned int mp6_heap_retail_capacity(int index)
@@ -131,7 +136,8 @@ static inline unsigned int mp6_heap_retail_capacity(int index)
  * plus a guard" -- which is what makes the retail path byte-identical. */
 static inline unsigned int mp6_heap_scaled_capacity(int index, unsigned int scale)
 {
-    return mp6_heap_retail_capacity(index) * mp6_heap_scale_clamp((long)scale);
+    unsigned int s = mp6_heap_scale_clamp((long)scale);
+    return mp6_heap_retail_capacity(index) * s + (index == 3 && s == MP6_HEAP_SCALE_EXPANDED ? MP6_HEAP_DVD_EXTRA : 0u);
 }
 
 /* The arena reservation that holds a `scale`-sized heap set. See the header

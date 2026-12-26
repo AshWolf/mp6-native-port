@@ -36,14 +36,17 @@
 #define PRESENT_COAL (-1)
 #define PRESENT_FLUTTER 6
 
-/* What one of num presents bought for paid coins holds: an orb's number or PRESENT_COAL. */
-static int PresentRoll(const MODBOARDINFO *info, int paid, int num, BOOL firstF)
+/* What one of num presents bought for paid coins holds: an orb's number or PRESENT_COAL. rank: 0 for 1st place. */
+static int PresentRoll(const MODBOARDINFO *info, int paid, int num, int rank)
 {
-    float weight[MOD_BOARD_ORB_MAX], total = 0.0f, x = (float)paid / (float)num, k = 12.0f * sqrtf((float)num), roll;
+    static const float place[4] = { 0.85f, 0.9f, 0.95f, 1.0f }, flutter[4] = { 0.0f, 0.8f, 0.9f, 1.0f };
+    float weight[MOD_BOARD_ORB_MAX], total = 0.0f, x, k = 12.0f * sqrtf((float)num), roll;
     int i, j, same;
 
+    rank = rank < 0 ? 0 : rank > 3 ? 3 : rank;
+    x = (float)paid / (float)num * place[rank];
     if (x > 20.0f) {
-        x = 20.0f;
+        x = 20.0f * powf(x / 20.0f, rank == 0 ? 1.1f : 0.5f); /* so that one is never simply worse than three */
     }
     if (info->orbNum == 0 || frandf() < k / (k + x * x)) {
         return PRESENT_COAL;
@@ -54,7 +57,10 @@ static int PresentRoll(const MODBOARDINFO *info, int paid, int num, BOOL firstF)
         for (j = same = 0; j < info->orbNum; j++) {
             same += info->orb[j].price[0] == info->orb[i].price[0];
         }
-        weight[i] = firstF && info->orb[i].id == PRESENT_FLUTTER ? 0.0f : expf(-2.0f * ratio * ratio) / sqrtf((float)same);
+        weight[i] = expf(-2.0f * ratio * ratio) / sqrtf((float)same);
+        if (info->orb[i].id == PRESENT_FLUTTER) {
+            weight[i] *= flutter[rank];
+        }
         total += weight[i];
     }
     roll = frandf() * total;
