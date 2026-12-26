@@ -228,6 +228,17 @@ Mp6Mutex g_mixerLock;
 int g_mixerLockInit;
 int g_savestateMixerMuted;
 
+/* Before the first mp6_lock(): msmSysInit, and a costume's voice clips, which the start menu loads
+ * before the game's sound is up (g_mixerLockInit says that it is). Game thread only. */
+void mp6_lock_init(void)
+{
+    static int made;
+    if (made) return;
+    made = 1;
+    mp6_host_mutex_init(&g_mixerLock);
+    mp6_host_mutex_init(&g_grpLock); /* see g_grpLock's own comment */
+}
+
 void mp6_lock(void) { mp6_host_mutex_lock(&g_mixerLock); }
 
 void mp6_unlock(void) { mp6_host_mutex_unlock(&g_mixerLock); }
@@ -919,11 +930,8 @@ s32 msmSysInit(MSM_INIT *init, MSM_ARAM *aram)
 
     (void)aram;
 
-    if (!g_mixerLockInit) {
-        mp6_host_mutex_init(&g_mixerLock);
-        mp6_host_mutex_init(&g_grpLock); /* see g_grpLock's own comment */
-        g_mixerLockInit = 1;
-    }
+    mp6_lock_init();
+    g_mixerLockInit = 1;
     /* Initialize the active slot limit before the first audio callback.
      * Later settings changes take the mixer lock.
      *

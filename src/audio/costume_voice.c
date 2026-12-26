@@ -111,6 +111,7 @@ void mp6_costume_voice_set(int charNo, const char *dir)
         printf("[AUDIO] costume voice: character %d, %d file(s) from %s\n",
                charNo, loaded + fresh.anyCount, dir);
     }
+    mp6_lock_init();
     mp6_lock();
     for (i = 0; i < CV_VOICES; i++) /* the mixer must let go of what is about to be freed */
         if (g_voice[i].clip >= g_set[charNo].line && g_voice[i].clip < g_set[charNo].any + CV_ANY)

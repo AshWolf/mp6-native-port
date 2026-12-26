@@ -627,6 +627,7 @@ void mp6_costume_voice_mix(int16_t *out, uint32_t frames, int masterVol);
 void mp6_costume_voice_set(int charNo, const char *dir);
 void mp6_board_clip_mix(int16_t *out, uint32_t frames, int masterVol); /* board_clip.c */
 
+void mp6_lock_init(void);
 void mp6_lock(void);
 void mp6_unlock(void);
 
