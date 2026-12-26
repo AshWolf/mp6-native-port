@@ -26,7 +26,7 @@
 #define LOGO_FIRST 68 /* board.bin: the logos of MP6's six party boards, in board order */
 #define PAL_BYTES 512
 
-enum { P_CARD, P_DAY, P_NIGHT, P_SIGN, P_NUM };
+enum { P_CARD, P_DAY, P_NIGHT, P_SIGN, P_NUM }; /* the card is a seventh, the others stand in for the base board's */
 
 static const struct {
     const char *name;
@@ -90,30 +90,51 @@ void mp6_board_logo_patch(int dataNum, void *data)
     memcpy(anim + Be32(bmp + 16), fileBuf + BP_HEAD + PAL_BYTES, LOGO_W * LOGO_H);
 }
 
-static ANIMBMP *PictureBmp(int k, int slot, ANIMDATA **cards, ANIMDATA **pictures)
+static ANIMBMP *PictureBmp(int k, int slot, ANIMDATA **pictures)
 {
-    return (k == P_CARD ? cards[slot] : pictures[k == P_SIGN ? 15 + slot : 2 + k + 2 * slot])->bmp;
+    return pictures[k == P_SIGN ? 15 + slot : 2 + k + 2 * slot]->bmp;
 }
 
-/* Party Mode's menu: board n's pictures in place of its base board's, or all of MP6's back for -1. `cards` and
- * `pictures` are the menu's own tables (mdparty.c): six cards; then a day and a night splash for each board from 3 on,
- * and the six signs from 15 on. Only what is in them now is touched, so a menu closed while dressed needs nothing. */
-void mp6_menu_board_dress(int n, ANIMDATA **cards, ANIMDATA **pictures)
+/* Board n's card for the picker: its base board's (`cards` is the menu's six) with its own picture, if it has one.
+ * Good as long as the menu's own are; never freed. */
+ANIMDATA *mp6_menu_board_card(int n, ANIMDATA **cards)
+{
+    static ANIMDATA card;
+    static ANIMBMP bmp;
+    int w = pictureTbl[P_CARD].w, h = pictureTbl[P_CARD].h;
+
+    card = *cards[ModBoardBaseGet(n)];
+    bmp = *card.bmp;
+    card.bmp = &bmp;
+    card.useNum = 0x4000; /* the models that show it count down when they go */
+    if ((bmp.dataFmt & 0xF) == 2 && bmp.sizeX == w && bmp.sizeY == h && PictureRead(n, pictureTbl[P_CARD].name, "RPIC", w, h, w * h * 2)) {
+        memcpy(own[P_CARD], fileBuf + BP_HEAD, w * h * 2);
+        DCStoreRange(own[P_CARD], P_BYTES);
+        bmp.data = own[P_CARD];
+        GXInvalidateTexAll();
+    }
+    return &card;
+}
+
+/* Party Mode's menu: board n's pictures in place of its base board's, or all of MP6's back for -1. `pictures` is
+ * the menu's own table (mdparty.c): a day and a night splash for each board from 3 on, and the six signs from 15 on.
+ * Only what is in it now is touched, so a menu closed while dressed needs nothing. */
+void mp6_menu_board_dress(int n, ANIMDATA **pictures)
 {
     int slot, k;
 
     /* MP6's all back first: the next board may stand on another one's place */
     for (slot = 0; slot < MOD_MP6_BOARD_NUM; slot++) {
-        for (k = 0; k < P_NUM; k++) {
-            ANIMBMP *bmp = PictureBmp(k, slot, cards, pictures);
+        for (k = P_DAY; k < P_NUM; k++) {
+            ANIMBMP *bmp = PictureBmp(k, slot, pictures);
 
             if (bmp->data == own[k]) bmp->data = retail[k];
         }
     }
     if (n >= 0) {
         slot = ModBoardBaseGet(n);
-        for (k = 0; k < P_NUM; k++) {
-            ANIMBMP *bmp = PictureBmp(k, slot, cards, pictures);
+        for (k = P_DAY; k < P_NUM; k++) {
+            ANIMBMP *bmp = PictureBmp(k, slot, pictures);
 
             if ((bmp->dataFmt & 0xF) != 2) continue;
             if (k == P_SIGN) {

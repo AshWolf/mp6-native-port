@@ -117,6 +117,7 @@ typedef struct {
     unsigned char sky[2][3];           /* day/night background colour */
     unsigned char sun[2][3];           /* day/night sun colour */
     float sunDir[3];                   /* sun direction */
+    char picker[MOD_BOARD_WELCOME_MAX];  /* its text in Party Mode's board picker; empty: it has no card there */
     char welcome[MOD_BOARD_WELCOME_MAX]; /* opening greeting (plain text, newlines kept) */
     int cameraOrbit;                   /* camera = orbit: view from outside, round the centre */
     float cameraZoom;                  /* camera_zoom: distance multiplier (1 = MP6's) */
@@ -198,10 +199,12 @@ void ModBoardActiveSet(int n);
 void ModBoardPendingSet(int n);
 int ModBoardPendingGet(void);
 
-/* Window message (a pointer, as a message number) naming entry listIndex of the custom board
- * list, with how to use the list. Alternates between two buffers so a cached message number
- * always changes. */
-unsigned int ModBoardPickerMes(int listIndex);
+/* The custom board with a card in the picker, after MP6's six: the first whose settings have a "picker" line, or -1.
+ * Reads the settings again. */
+int ModBoardFeaturedGet(void);
+
+/* That board's "picker" text as a window message (a pointer, as a message number). */
+unsigned int ModBoardPickerMes(void);
 
 /* MP6 board slot whose tables board n uses (its "base" setting); 0 when there is no board n. */
 int ModBoardBaseGet(int n);

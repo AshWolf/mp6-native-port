@@ -1,0 +1,7 @@
+--- a/include/REL/mdpartyDll_globals.h
++++ b/include/REL/mdpartyDll_globals.h
+@@ -32,2 +32,2 @@
+-extern LBL_1_BSS_288_ENTRY lbl_1_bss_288[25];
+-extern ANIMDATA *lbl_1_bss_800[41];
++extern LBL_1_BSS_288_ENTRY lbl_1_bss_288[26];
++extern ANIMDATA *lbl_1_bss_800[42];

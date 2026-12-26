@@ -19,6 +19,7 @@
  *   sun         = 255 250 235           ; day sun colour
  *   night_sun   = 120 130 190
  *   sun_dir     = 0.35 -1 -0.55         ; direction the sunlight travels
+ *   picker      = A village by the sea.\nMind the ice!   ; gives it a card in Party Mode's board picker, with this text
  *   welcome     = Welcome to my board!\nHave fun!   ; opening greeting; \n = new line
  *   camera      = orbit                 ; orbit: the board camera swings round to look at the
  *                                       ; player from outside the board's centre (for boards
@@ -126,8 +127,7 @@ static int boardPresent[MOD_BOARD_MAX];
 static int boardScanned;
 
 static int boardPending = -1;
-static char pickerText[2][MOD_BOARD_NAME_MAX + 96];
-static int pickerTextNo;
+static char pickerText[MOD_BOARD_WELCOME_MAX * 2];
 
 static const unsigned char modTag[3] = { 'M', 'O', 'D' };
 
@@ -550,6 +550,8 @@ static void IniRead(MODBOARDINFO *info)
                 info->sunDir[1] = y;
                 info->sunDir[2] = z;
             }
+        } else if (strcmp(key, "picker") == 0) {
+            TextCopy(info->picker, sizeof(info->picker), value);
         } else if (strcmp(key, "welcome") == 0) {
             TextCopy(info->welcome, sizeof(info->welcome), value);
         } else if (strcmp(key, "camera") == 0) {
@@ -829,23 +831,23 @@ int ModBoardPendingGet(void)
     return boardPending;
 }
 
-unsigned int ModBoardPickerMes(int listIndex)
+int ModBoardFeaturedGet(void)
 {
-    char plain[MOD_BOARD_NAME_MAX + 96];
-    const MODBOARDINFO *info = ModBoardInfoGet(ModBoardListBoard(listIndex));
-    int count = 0;
     int n;
-    char *out;
 
+    ModBoardScan();
     for (n = 0; n < MOD_BOARD_MAX; n++) {
-        count += ModBoardInfoGet(n) != NULL;
+        if (boardPresent[n] && boardInfo[n].picker[0]) {
+            Mp4TextEncode(pickerText, boardInfo[n].picker);
+            return n;
+        }
     }
-    sprintf(plain, "%s\nCustom board %d of %d. A to play, B to go back.",
-        info != NULL ? info->name : "?", listIndex + 1, count);
-    pickerTextNo ^= 1;
-    out = pickerText[pickerTextNo];
-    Mp4TextEncode(out, plain);
-    return (unsigned int)(uintptr_t)out;
+    return -1;
+}
+
+unsigned int ModBoardPickerMes(void)
+{
+    return (unsigned int)(uintptr_t)pickerText;
 }
 
 /* The party results screen's heading shows the board as a picture, one 136x40 plate per MP6 board,

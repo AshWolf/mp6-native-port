@@ -11,14 +11,14 @@
 +
 +/* MOD: custom boards w30-w39 from the mod folder (src/mp4/mod_board.c). Y on the board picker
 + * opens their list; the chosen board plays on the shared custom-board overlay. */
-+extern int ModBoardScan(void);
-+extern int ModBoardListBoard(int listIndex);
++extern int ModBoardFeaturedGet(void);
 +extern int ModBoardActiveGet(void);
-+extern void mp6_menu_board_dress(int n, ANIMDATA **cards, ANIMDATA **pictures); /* src/mp4/board_pictures.c */
++extern void mp6_menu_board_dress(int n, ANIMDATA **pictures); /* src/mp4/board_pictures.c */
++extern ANIMDATA *mp6_menu_board_card(int n, ANIMDATA **cards);
 +extern void ModBoardActiveSet(int n);
 +extern void ModBoardPendingSet(int n);
 +extern int ModBoardPendingGet(void);
-+extern unsigned int ModBoardPickerMes(int listIndex);
++extern unsigned int ModBoardPickerMes(void);
 +extern int ModBoardDataDirGet(void);
 +extern int ModBoardBaseGet(int n);
 +
@@ -185,11 +185,16 @@
 @@ -2987 +3138 @@
 -        Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +        Mp6CardShow(entry->modelId);
-@@ -3125,0 +3277 @@
+@@ -3126 +3277,2 @@
+-    for (i = 0; i < 25; i++) {
 +    Mp6CardsDress(1); /* MOD */
++    for (i = 0; i < 26; i++) { /* MOD: 25 */
+@@ -3159 +3311 @@
+-        for (i = 24; i >= 0; i--) {
++        for (i = 25; i >= 0; i--) { /* MOD: 24 */
 @@ -3175,0 +3328,2 @@
 +        /* MOD: a party on a custom board shows that board's own name and picture */
-+        mp6_menu_board_dress(ModBoardActiveGet(), &lbl_1_bss_800[12], lbl_1_bss_93C);
++        mp6_menu_board_dress(ModBoardActiveGet(), lbl_1_bss_93C);
 @@ -3907 +4061 @@
 -            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +            Mp6CardShow(entry->modelId);
@@ -199,25 +204,164 @@
 @@ -4073 +4227 @@
 -            Hu3DModelAttrReset(entry->modelId, HU3D_ATTR_DISPOFF);
 +            Mp6CardShow(entry->modelId);
-@@ -4117,0 +4272,2 @@
-+static BOOL modPickF; /* MOD: the custom board list is open: Left and Right leave the cards alone */
+@@ -4081,0 +4236,60 @@
++/* MOD: the picker's cards are slots: MP6's six boards, then the custom board whose settings put it in the picker
++ * (mod_board.c, "picker"), if there is one. boardNo is its base board then. */
++#define MOD_SLOT_CUSTOM 6
++static s16 modSlot;  /* the card the cursor is on */
++static s16 modBoard; /* the custom board with a card, or -1 */
 +
-@@ -4124 +4280 @@
--    if (obj->work[0]++ >= 10) {
-+    if (obj->work[0]++ >= 10 && !modPickF) {
-@@ -5915,0 +6072,2 @@
++static s16 ModSlotNum(void)
++{
++    return modBoard >= 0 ? 7 : 6;
++}
++
++static s16 ModSlotModel(s16 slot)
++{
++    return slot == MOD_SLOT_CUSTOM ? 25 : slot + 11;
++}
++
++/* Where a card stands, small in its row or large under the cursor: seven take four above three, a little closer
++ * together than MP6's three above three. */
++static HuVecF *ModSlotPos(s16 slot, BOOL largeF)
++{
++    static HuVecF pos;
++
++    if (modBoard < 0) {
++        return &lbl_1_data_8A4[slot + (largeF ? 7 : 1)];
++    }
++    pos.x = (slot - 3) * 68.0f;
++    pos.y = largeF ? 275.0f : (slot & 1) ? 225.0f : 325.0f;
++    pos.z = 0.0f;
++    return &pos;
++}
++
++static BOOL ModSlotOpen(s16 slot)
++{
++    return slot == MOD_SLOT_CUSTOM || lbl_1_data_BEE[slot] == 1;
++}
++
++/* Puts the cursor on a card: its board's sign and splash go with it. */
++static void ModSlotSet(s16 slot)
++{
++    modSlot = slot;
++    if (slot == MOD_SLOT_CUSTOM) {
++        lbl_1_bss_9F4.boardNo = ModBoardBaseGet(modBoard);
++        mp6_menu_board_dress(modBoard, lbl_1_bss_93C);
++    } else {
++        lbl_1_bss_9F4.boardNo = slot;
++        mp6_menu_board_dress(-1, lbl_1_bss_93C);
++    }
++}
++
++static void ModSlotText(void)
++{
++    if (modSlot == MOD_SLOT_CUSTOM) {
++        fn_1_4020(2, ModBoardPickerMes(), 0);
++    } else if (lbl_1_data_BEE[modSlot] == 1) {
++        fn_1_4020(2, modSlot + MDPARTY_MSG_BOARD_NAME_BASE, 0);
++    } else {
++        fn_1_4020(2, MDPARTY_MSG_LOCKED_BOARD_MESSAGE, 0);
++    }
++}
++
+@@ -4086 +4300 @@
+-    LBL_1_BSS_288_ENTRY *modelEntry = &lbl_1_bss_288[boardIndex + 11];
++    LBL_1_BSS_288_ENTRY *modelEntry = &lbl_1_bss_288[ModSlotModel(boardIndex)];
+@@ -4089 +4303 @@
+-    fn_1_163C(&modelVector, &lbl_1_data_8A4[boardIndex + 7], 5.0f);
++    fn_1_163C(&modelVector, ModSlotPos(boardIndex, TRUE), 5.0f);
+@@ -4109,3 +4323,3 @@
+-    LBL_1_BSS_288_ENTRY *entry = &lbl_1_bss_288[boardIndex + 11];
+-
+-    Hu3DModelPosSetV(entry->modelId, &lbl_1_data_8A4[boardIndex + 1]);
++    LBL_1_BSS_288_ENTRY *entry = &lbl_1_bss_288[ModSlotModel(boardIndex)];
++
++    Hu3DModelPosSetV(entry->modelId, ModSlotPos(boardIndex, FALSE));
+@@ -4129,4 +4343 @@
+-            lbl_1_bss_9F4.boardNo--;
+-            if (lbl_1_bss_9F4.boardNo < 0) {
+-                lbl_1_bss_9F4.boardNo += 6;
+-            }
++            ModSlotSet((modSlot + ModSlotNum() - 1) % ModSlotNum()); /* MOD */
+@@ -4152,4 +4363 @@
+-            lbl_1_bss_9F4.boardNo++;
+-            if (lbl_1_bss_9F4.boardNo >= 6) {
+-                lbl_1_bss_9F4.boardNo -= 6;
+-            }
++            ModSlotSet((modSlot + 1) % ModSlotNum()); /* MOD */
+@@ -4173,2 +4381,2 @@
+-    for (i = 0; i < 6; i++) {
+-        if (i == lbl_1_bss_9F4.boardNo) {
++    for (i = 0; i < ModSlotNum(); i++) {
++        if (i == modSlot) {
+@@ -4187,2 +4395,2 @@
+-    for (i = 0; i < 6; i++) {
+-        lbl_1_bss_288[i + 11].highlightSpinFrame = 0;
++    for (i = 0; i < ModSlotNum(); i++) {
++        lbl_1_bss_288[ModSlotModel(i)].highlightSpinFrame = 0;
+@@ -4206,3 +4414,3 @@
+-    for (i = 0; i < 6; i++) {
+-        lbl_1_bss_288[i + 11].highlightSpinFrame = 0;
+-        fn_1_D3E0(i + 11, 0.0f, obj->work[0], 10);
++    for (i = 0; i < ModSlotNum(); i++) {
++        lbl_1_bss_288[ModSlotModel(i)].highlightSpinFrame = 0;
++        fn_1_D3E0(ModSlotModel(i), 0.0f, obj->work[0], 10);
+@@ -4222 +4429,0 @@
+-    lbl_1_bss_9F4.boardNo = 0;
+@@ -4223,0 +4431,8 @@
++        modBoard = ModBoardFeaturedGet(); /* MOD */
++        ModSlotSet(0);
++        if (modBoard >= 0) {
++            lbl_1_bss_800[41] = mp6_menu_board_card(modBoard, &lbl_1_bss_800[12]);
++            fn_1_C200(25, 41);
++            fn_1_C158(25, 1, 41, 1);
++            fn_1_C158(25, 3, 41, 1);
++        }
+@@ -4234 +4449 @@
+-    for (i = 0; i < 6; i++) {
++    for (i = 0; i < ModSlotNum(); i++) {
+@@ -4236 +4451 @@
+-            i + 11, obj->work[0], 10, &lbl_1_data_8A4[i + 1], 1.25f);
++            ModSlotModel(i), obj->work[0], 10, ModSlotPos(i, FALSE), 1.25f);
+@@ -4273,3 +4488,3 @@
+-    for (i = 0; i < 6; i++) {
+-        if (i != lbl_1_bss_9F4.boardNo) {
+-            fn_1_C698(i + 11, obj->work[0], 10);
++    for (i = 0; i < ModSlotNum(); i++) {
++        if (i != modSlot) {
++            fn_1_C698(ModSlotModel(i), obj->work[0], 10);
+@@ -4280 +4495 @@
+-        fn_1_CA68(lbl_1_bss_9F4.boardNo + 11, frame, 10,
++        fn_1_CA68(ModSlotModel(modSlot), frame, 10,
+@@ -4283 +4498 @@
+-            lbl_1_bss_288[lbl_1_bss_9F4.boardNo + 11].modelId, &rot);
++            lbl_1_bss_288[ModSlotModel(modSlot)].modelId, &rot);
+@@ -4286 +4501 @@
+-            lbl_1_bss_288[lbl_1_bss_9F4.boardNo + 11].modelId, &rot);
++            lbl_1_bss_288[ModSlotModel(modSlot)].modelId, &rot);
+@@ -4294 +4509 @@
+-            lbl_1_bss_288[lbl_1_bss_9F4.boardNo + 11].modelId,
++            lbl_1_bss_288[ModSlotModel(modSlot)].modelId,
+@@ -4318 +4533 @@
+-    for (i = 0; i < 6; i++) {
++    for (i = 0; i < ModSlotNum(); i++) {
+@@ -4320 +4535 @@
+-        entry = &lbl_1_bss_288[(s16)(i + 11)];
++        entry = &lbl_1_bss_288[ModSlotModel(i)];
+@@ -5915,0 +6131,2 @@
 +    /* [MP6] Quick Party: skip the hosts' welcome lines. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -5920,0 +6079 @@
+@@ -5920,0 +6138 @@
 +    }
-@@ -5946,0 +6106 @@
+@@ -5946,0 +6165 @@
 +    return 0;
-@@ -6068,0 +6229,2 @@
+@@ -6068,0 +6288,2 @@
 +    /* [MP6] Quick Party: go straight to board selection. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -6070,0 +6233 @@
+@@ -6070,0 +6292 @@
 +    }
-@@ -6292,0 +6456,113 @@
+@@ -6292,0 +6515,113 @@
 +/* MOD: a costume's own portrait on the cards of the character it borrows. */
 +static void Mp6CardsDress(int loaded)
 +{
@@ -331,85 +475,40 @@
 +    return 0;
 +}
 +
-@@ -6302,0 +6579,3 @@
+@@ -6302,0 +6638,3 @@
 +    if (mp6CostumeSelectAvailable()) { /* MOD */
 +        result = Mp6CostumePhase();
 +    } else
-@@ -6433,0 +6713,3 @@
+@@ -6433,0 +6772,3 @@
 +    if (mp6CostumeSelectAvailable()) { /* MOD */
 +        result = Mp6CostumePhase();
 +    } else
-@@ -6630,0 +6913 @@
+@@ -6630,0 +6972 @@
 +    return 0;
-@@ -6634,0 +6918,50 @@
-+/* MOD: the custom board list, opened with Y on the board picker. Shows one board at a time in the
-+ * board-name window, and its card and sign in its base board's place; Up/Down changes it. Returns the chosen board (0-9), or -1 for B. */
-+static void ModBoardPickerShow(s16 cur)
-+{
-+    lbl_1_bss_9F4.boardNo = ModBoardBaseGet(ModBoardListBoard(cur));
-+    mp6_menu_board_dress(ModBoardListBoard(cur), &lbl_1_bss_800[12], lbl_1_bss_93C);
-+    fn_1_884C(lbl_1_bss_9F4.boardNo);
-+    fn_1_4020(2, ModBoardPickerMes(cur), 0);
-+}
-+
-+static s16 ModBoardPickerRun(void)
-+{
-+    s16 count = ModBoardScan();
-+    s16 cur = 0;
-+    s16 boardNo = lbl_1_bss_9F4.boardNo;
-+
-+    if (count <= 0) {
-+        HuAudFXPlay(MSM_SE_CMN_05);
-+        return -1;
-+    }
-+    HuAudFXPlay(MSM_SE_CMN_03);
-+    modPickF = TRUE;
-+    ModBoardPickerShow(cur);
-+    while (TRUE) {
-+        HuPrcVSleep();
-+        if (HuPadDStkRep[0] & PAD_BUTTON_UP) {
-+            cur = (cur + count - 1) % count;
-+            HuAudFXPlay(MSM_SE_CMN_01);
-+            ModBoardPickerShow(cur);
-+        } else if (HuPadDStkRep[0] & PAD_BUTTON_DOWN) {
-+            cur = (cur + 1) % count;
-+            HuAudFXPlay(MSM_SE_CMN_01);
-+            ModBoardPickerShow(cur);
-+        }
-+        if (HuPadBtnDown[0] & PAD_BUTTON_A) {
-+            HuAudFXPlay(MSM_SE_CMN_03);
-+            modPickF = FALSE;
-+            return ModBoardListBoard(cur);
-+        }
-+        if (HuPadBtnDown[0] & PAD_BUTTON_B) {
-+            HuAudFXPlay(MSM_SE_CMN_04);
-+            modPickF = FALSE;
-+            lbl_1_bss_9F4.boardNo = boardNo;
-+            mp6_menu_board_dress(-1, &lbl_1_bss_800[12], lbl_1_bss_93C);
-+            fn_1_884C(boardNo);
-+            return -1;
-+        }
-+    }
-+}
-+
-@@ -6638,0 +6972,2 @@
+@@ -6638,0 +6981 @@
 +    ModBoardPendingSet(-1); /* MOD */
-+    modPickF = FALSE;
-@@ -6641,0 +6977 @@
-+    mp6_menu_board_dress(-1, &lbl_1_bss_800[12], lbl_1_bss_93C); /* MOD: MP6's own cards again */
-@@ -6680,0 +7017,11 @@
-+            }
-+            if (HuPadBtnDown[0] & PAD_BUTTON_Y) { /* MOD: custom boards */
-+                s16 modBoard = ModBoardPickerRun();
-+
-+                if (modBoard >= 0) {
+@@ -6648,5 +6991 @@
+-        if (lbl_1_data_BEE[lbl_1_bss_9F4.boardNo] == 1) {
+-            fn_1_4020(2, lbl_1_bss_9F4.boardNo + MDPARTY_MSG_BOARD_NAME_BASE, 0);
+-        } else {
+-            fn_1_4020(2, MDPARTY_MSG_LOCKED_BOARD_MESSAGE, 0);
+-        }
++        ModSlotText();
+@@ -6655,5 +6994 @@
+-            if (lbl_1_data_BEE[lbl_1_bss_9F4.boardNo] == 1) {
+-                fn_1_4020(2, lbl_1_bss_9F4.boardNo + MDPARTY_MSG_BOARD_NAME_BASE, 0);
+-            } else {
+-                fn_1_4020(2, MDPARTY_MSG_LOCKED_BOARD_MESSAGE, 0);
+-            }
++            ModSlotText();
+@@ -6664 +6999 @@
+-                if (lbl_1_data_BEE[lbl_1_bss_9F4.boardNo] == 0) {
++                if (!ModSlotOpen(modSlot)) {
+@@ -6668,0 +7004,3 @@
++                if (modSlot == MOD_SLOT_CUSTOM) { /* MOD */
 +                    ModBoardPendingSet(modBoard);
-+                    lbl_1_bss_9F4.boardNo = ModBoardBaseGet(modBoard);
-+                    result = 0;
-+                    break;
 +                }
-+                lbl_1_data_DA8[0] = -1; /* show the board name again */
-@@ -6986 +7333,7 @@
+@@ -6986 +7324,7 @@
 -                result = fn_1_30B4C();
 +                /* [MP6] Quick Party: never offer the Party Mode lesson. Backing
 +                 * out of board selection asks the usual leave/stay question. */
@@ -418,7 +517,8 @@
 +                } else {
 +                    result = fn_1_30B4C();
 +                }
-@@ -7390 +7743 @@
--OMOBJMAN *lbl_1_bss_0;
-+OMOBJMAN *lbl_1_bss_0;
-\ No newline at end of file
+@@ -7364,2 +7708,2 @@
+-ANIMDATA *lbl_1_bss_800[41];
+-LBL_1_BSS_288_ENTRY lbl_1_bss_288[25];
++ANIMDATA *lbl_1_bss_800[42]; /* MOD: 41 is the custom board's card */
++LBL_1_BSS_288_ENTRY lbl_1_bss_288[26]; /* MOD: 25 is the custom board's card */
