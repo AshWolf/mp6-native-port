@@ -399,7 +399,7 @@ gfx::Range build_uniform(const ShaderInfo& info, u32 vtxStart, const BindGroupRa
   buf.append<f32>(g_gxState.logicalViewport.width);
   buf.append<f32>(g_gxState.logicalViewport.height);
   buf.append<u32>(world_bend_index()); // pad.x
-  buf.append_zeroes(4);
+  buf.append<u32>(world_bend_place());
   for (const auto& vaRange : ranges.vaRanges) {
     buf.append<u32>(vaRange.offset);
   }

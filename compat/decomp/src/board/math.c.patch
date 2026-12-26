@@ -2,7 +2,25 @@
 +++ b/src/board/math.c
 @@ -13,0 +14 @@
 +#include "mp6_world_bend.h" /* custom boards: the fold moves things after the cull test */
-@@ -1203,0 +1205,37 @@
+@@ -701 +702,6 @@
+-    MTXMultVec(lookAt, worldPos, &pos);
++    {
++        /* World bend: where the point is drawn. */
++        HuVecF drawn = *worldPos;
++        mp6_world_bend_point(&drawn.x, &drawn.y, &drawn.z);
++        MTXMultVec(lookAt, &drawn, &pos);
++    }
+@@ -728 +734,8 @@
+-    MTXMultVec(lookAt, worldPos, &pos);
++    {
++        /* World bend: where the point is drawn. */
++        HuVecF drawn = *worldPos;
++        if (cameraNo == 0) {
++            mp6_world_bend_point(&drawn.x, &drawn.y, &drawn.z);
++        }
++        MTXMultVec(lookAt, &drawn, &pos);
++    }
+@@ -1203,0 +1217,37 @@
 +/* World bend: a part the test above hid may still be drawn in view. Keeps it if a ball around its
 + * bounds, at the place the bend carries its centre to, touches the view. */
 +static void ObjectCullBent(HSF_OBJECT *object, Mtx mtx)
@@ -40,7 +58,7 @@
 +    }
 +}
 +
-@@ -1247,0 +1286,3 @@
+@@ -1247,0 +1298,3 @@
 +    if ((object->flags & HSF_MATERIAL_DISPOFF) && shadowModelDrawF == FALSE) {
 +        ObjectCullBent(object, *currMtx);
 +    }

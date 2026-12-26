@@ -15,6 +15,7 @@
 #include "mp7_board.h"
 #include "mp7_data.h"
 #include "msm_se.h"
+#include "mp6_world_bend.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -48,6 +49,7 @@ static void PanelCreate(PANEL *p, int a, int b)
     p->model = Hu3DModelCreateData(MP7_DATANUM(0x000F0055));
     Hu3DModelLayerSet(p->model, 7);
     Hu3DModelCameraSet(p->model, HU3D_CAM0);
+    mp6_world_bend_straight(p->model, 1); /* it belongs to the screen, not to a folded board */
     /* One read each: killing an animation frees its data. */
     data = HuDataSelHeapReadNum(MP7_DATANUM(0x000F0056), HU_MEMNUM_OVL, HEAP_MODEL);
     p->front = Hu3DAnimCreate(data, p->model, "s3_ev6601");

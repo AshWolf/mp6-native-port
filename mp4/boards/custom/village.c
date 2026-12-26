@@ -578,6 +578,28 @@ static BOOL FigureFace(HU3D_MODELID id, HSF_DATA *hsf, Mtx stand, float low, flo
     return TRUE;
 }
 
+/* Wings, a raised arm or a crouch can still lead that astray, so a figure's folder may say it itself:
+ * data/<character>_face.txt, "x y z half-width" (porting/mkchar.py). */
+extern int mp6_dvd_overlay_skin_read(int charNo, const char *rel, void *dst, int cap); /* src/dvd/dvd_overlay.c */
+
+static BOOL FaceRead(int charNo, HuVecF *at, float *size)
+{
+    static const char *const name[] = { "mario", "luigi", "peach", "yoshi", "wario", "daisy", "waluigi", "kinopio", "teresa", "minikoopa", "kinopiko" }; /* as in the files of their models */
+    char path[48], text[96];
+    int len;
+
+    if (charNo < 0 || charNo >= (int)(sizeof(name) / sizeof(name[0]))) {
+        return FALSE;
+    }
+    sprintf(path, "data/%s_face.txt", name[charNo]);
+    len = mp6_dvd_overlay_skin_read(charNo, path, text, sizeof(text) - 1);
+    if (len <= 0) {
+        return FALSE;
+    }
+    text[len] = 0;
+    return sscanf(text, "%f %f %f %f", &at->x, &at->y, &at->z, size) == 4;
+}
+
 /* Finds the face of a player who stands still, head up and looking straight ahead. */
 static void MaskMeasure(int p)
 {
@@ -633,6 +655,7 @@ static void MaskMeasure(int p)
     if (FigureFace(id, hsf, stand, lo.y, hi.y, &maskFace[p].at)) {
         maskFace[p].size = 0.12f * (hi.y - lo.y); /* their heads are no cartoon's */
     }
+    FaceRead(GwPlayer[p].charNo, &maskFace[p].at, &maskFace[p].size);
     maskFace[p].charNo = GwPlayer[p].charNo + 1;
     OSReport("[HAPPENING] mask of player %d (character %d): %s, at %.0f %.0f %.0f, half width %.0f; model %.0f..%.0f high\n", p,
         GwPlayer[p].charNo, maskFace[p].bodyF ? "body" : "head", maskFace[p].at.x, maskFace[p].at.y, maskFace[p].at.z,

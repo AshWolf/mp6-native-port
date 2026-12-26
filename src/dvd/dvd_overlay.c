@@ -398,6 +398,27 @@ int mp6_dvd_overlay_standin(int charNo, char *out, size_t cap)
     return 0;
 }
 
+/* Reads a small file the disc has none of from the folder of the skin over a character (a guest's
+ * first): its size, or -1. */
+int mp6_dvd_overlay_skin_read(int charNo, const char *rel, void *dst, int cap)
+{
+    const char *guest = mp6_dvd_overlay_guest_get(charNo);
+    int r;
+    dyn_poll();
+    for (r = guest != NULL ? -1 : 0; r < (guest != NULL ? 0 : g_dynRoots); r++) {
+        char path[OVERLAY_PATH_CAP];
+        FILE *f;
+        int got;
+        if (mp6_path_join_checked(path, sizeof(path), r < 0 ? guest : g_dynRoot[r], rel) != 0) continue;
+        f = mp6_fopen_utf8(path, "rb");
+        if (f == NULL) continue;
+        got = (int)fread(dst, 1, (size_t)cap, f);
+        fclose(f);
+        return got;
+    }
+    return -1;
+}
+
 /* The folder of the guest whose character a disc file belongs to, or NULL. */
 static const char *guest_for_file(const char *path)
 {

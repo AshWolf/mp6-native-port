@@ -6,7 +6,28 @@
 +#include "mp6_unlock_all.h"
 +#include "game/mgdata.h" /* STARLIT: MgDataTbl, MG_FLAG_PORTED */
 +#include "game/object.h" /* STARLIT: omcurovl */
-@@ -291,0 +297,29 @@
+@@ -226,0 +232,3 @@
++/* STARLIT: a custom board borrows one of MP6's for its number; its parties are not that board's records. */
++extern int ModBoardActiveGet(void); /* src/mp4/mod_board.c */
++
+@@ -229,0 +238,3 @@
++    if(ModBoardActiveGet() >= 0) {
++        return;
++    }
+@@ -246,0 +258,3 @@
++    if(ModBoardActiveGet() >= 0) {
++        return;
++    }
+@@ -258,0 +273,3 @@
++    if(ModBoardActiveGet() >= 0) {
++        return;
++    }
+@@ -272,0 +290,4 @@
++
++    if(ModBoardActiveGet() >= 0) {
++        return playCount - 1;
++    }
+@@ -291,0 +313,29 @@
 +/* STARLIT: whether MgDataTbl row idx is a minigame ported from another game. */
 +static BOOL MgPortedRow(int idx)
 +{
@@ -36,38 +57,38 @@
 +    }
 +}
 +
-@@ -296,0 +331,3 @@
+@@ -296,0 +347,3 @@
 +    if(mp6_unlock_all_enabled()) {
 +        return TRUE;
 +    }
-@@ -298,0 +336,6 @@
+@@ -298,0 +352,6 @@
 +    if(MgPortedRow(mgNo)) { /* STARLIT: ported games have no save bit and are always unlocked */
 +        return !MgPortedHiddenFrom(omcurovl);
 +    }
 +    if((mgNo >> 5) >= 4) {
 +        return FALSE;
 +    }
-@@ -312,0 +356,3 @@
+@@ -312,0 +372,3 @@
 +    if(mp6_unlock_all_enabled()) {
 +        return;
 +    }
-@@ -314,0 +361,3 @@
+@@ -314,0 +377,3 @@
 +    if(MgPortedRow(mgNo) || (mgNo >> 5) >= 4) { /* STARLIT: ported games have no save bit */
 +        return;
 +    }
-@@ -323 +372,2 @@
+@@ -323 +388,2 @@
 -
 +    (void)mgNo;
 +    return FALSE;
-@@ -434,0 +485,3 @@
+@@ -434,0 +501,3 @@
 +    }
 +    if(mp6_unlock_all_enabled()) {
 +        return TRUE;
-@@ -513,0 +567,3 @@
+@@ -513,0 +583,3 @@
 +    if(flag != MP6_UNLOCK_ALL_BANK_OPTION_FLAG && mp6_unlock_all_enabled()) {
 +        return;
 +    }
-@@ -531,0 +588,3 @@
+@@ -531,0 +604,3 @@
 +    }
 +    if(flag != MP6_UNLOCK_ALL_BANK_OPTION_FLAG && mp6_unlock_all_enabled()) {
 +        return TRUE;

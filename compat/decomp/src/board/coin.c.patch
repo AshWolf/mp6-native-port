@@ -3,7 +3,12 @@
 @@ -1 +1 @@
 -/* Board coin models, particles, and the floating coin-count display. */
 +#include <stdlib.h>
-@@ -167,0 +168,23 @@
+@@ -21,0 +22,2 @@
++#include "mp6_world_bend.h" /* custom boards: pictures on the screen stay out of the fold */
++void mbCoinObjStraightSet(s16 objId);
+@@ -33,0 +36 @@
++#define COIN_OBJ_ATTR_STRAIGHT (1 << 21) /* World bend: placed on the screen, the fold leaves it alone */
+@@ -167,0 +171,23 @@
 +
 +/* MP6_NATIVE_PORT retail-overread shim (board-opening coin-shower crash):
 + * mbCoinEffCreate indexes coinEffBankTbl[] (u8[16]) with mbRandMod(32).
@@ -27,3 +32,16 @@
 +    return mp6CoinEffBankJoined;
 +}
 +#define coinEffBankTbl (mp6CoinEffBankRetailTbl())
+@@ -400,0 +427 @@
++                        mp6_world_bend_hold((*attrP & COIN_OBJ_ATTR_STRAIGHT) != 0);
+@@ -402,0 +430 @@
++                        mp6_world_bend_hold(0);
+@@ -833,0 +862,6 @@
++}
++
++void mbCoinObjStraightSet(s16 objId)
++{
++    objId &= COIN_OBJ_ID_MASK;
++    coinObjData.bank[objId >> 6]->attr[objId & COIN_OBJ_SLOT_MASK] |= COIN_OBJ_ATTR_STRAIGHT;
+@@ -1205,0 +1240 @@
++        mbCoinObjStraightSet(displayObj->mdlId[modelIndex]);

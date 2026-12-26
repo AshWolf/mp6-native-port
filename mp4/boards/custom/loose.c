@@ -8,10 +8,16 @@
  * the world bend only says where the ground under it has gone and which way is up there. Bent point by point like
  * the rest, tall things are squeezed up the walls: on the late nights the wreath was pressed flat at the top.
  *
+ * "alive" lines stay where they are: they breathe, or look at whoever's turn it is. Those bend with the ground
+ * like any other part of the board.
+ *
  * Console: "wake <0..1>" holds them at a point of the month, "wake off" lets go. */
 #include "dolphin.h"
+#include "game/board/camera.h"
 #include "game/board/main.h"
 #include "game/board/object.h"
+#include "game/board/player.h"
+#include "game/gamework.h"
 #include "game/hu3d.h"
 #include "game/object.h"
 #include <math.h>
@@ -40,7 +46,7 @@ static BOOL heartF, heldF;
 static float wake, heldAt, seconds, spin;
 static Mtx heartAt;  /* how the ground under the heart lies */
 static s16 flakeMdl;
-static HuVecF posNow[MOD_BOARD_LOOSE_MAX], rotNow[MOD_BOARD_LOOSE_MAX];
+static HuVecF posNow[MOD_BOARD_LOOSE_MAX], rotNow[MOD_BOARD_LOOSE_MAX], sizeNow[MOD_BOARD_LOOSE_MAX];
 
 /* How the ground at a point of the flat board lies: takes flat places there to where they are drawn, without
  * bending or squeezing anything. */
@@ -92,6 +98,57 @@ static void LoosePose(int i, HuVecF *pos, HuVecF *rot)
     rot->x = l->turn[0] * k + deg * 0.1f * k * sinf(0.5f * t + 2.3f * (float)i);
     rot->y = l->turn[1] * k + deg * (0.1f * k * sinf(0.43f * t + 1.1f * (float)i) + (l->orbit != 0.0f ? 0.0f : spin * free));
     rot->z = l->turn[2] * k + deg * spin * l->orbit;
+}
+
+/* Whether the camera could have a thing in the picture: well inside of what it cannot see counts as unseen. */
+static BOOL Seen(const HuVecF *at)
+{
+    HuVecF eye, center, to = *at;
+    float d;
+
+    mp6_world_bend_point(&to.x, &to.y, &to.z);
+    mbCameraEyeGet(&eye);
+    mbCameraCenterGet(&center);
+    PSVECSubtract(&center, &eye, &center);
+    PSVECSubtract(&to, &eye, &to);
+    d = PSVECMag(&center) * PSVECMag(&to);
+    return d < 1.0f || PSVECDotProduct(&center, &to) / d > 0.62f; /* 52 degrees off the middle: beyond the corners of a wide picture */
+}
+
+static void AlivePose(int i)
+{
+    const MODBOARDLOOSE *l = &info->loose[i];
+    float k = wake < 1.0f ? wake : 1.0f, want, off;
+    HuVecF to;
+
+    posNow[i].x = l->at[0];
+    posNow[i].y = l->at[2];
+    posNow[i].z = -l->at[1];
+    if (l->life == MOD_LIFE_BREATHE) {
+        /* In a little faster than out, and it rests before the next. */
+        float t = fmodf(seconds / 5.2f, 1.0f), b = t < 0.36f ? t / 0.36f : t < 0.86f ? 1.0f - (t - 0.36f) / 0.5f : 0.0f;
+
+        b = k > 0.0f ? b * b * (3.0f - 2.0f * b) * l->much * (0.35f + 0.65f * k) : 0.0f;
+        sizeNow[i].x = sizeNow[i].z = 1.0f + b;
+        sizeNow[i].y = 1.0f + 0.3f * b;
+        return;
+    }
+    if (k <= 0.0f || GwSystem.turnPlayerNo < 0 || GwSystem.turnPlayerNo >= GW_PLAYER_MAX) {
+        rotNow[i].y = k <= 0.0f ? 0.0f : rotNow[i].y;
+        return;
+    }
+    mbPlayerPosGet(GwSystem.turnPlayerNo, &to);
+    want = atan2f(to.x - posNow[i].x, to.z - posNow[i].z) * 180.0f / LOOSE_PI - l->much;
+    want -= 360.0f * floorf(want / 360.0f + 0.5f);
+    if (l->life == MOD_LIFE_STARE) {
+        if (!Seen(&posNow[i])) {
+            rotNow[i].y = want;
+        }
+        return;
+    }
+    want = want < -55.0f ? -55.0f : want > 55.0f ? 55.0f : want; /* they hang on a wall */
+    off = (want * (k < 0.5f ? 0.4f + 1.2f * k : 1.0f) - rotNow[i].y) * 0.03f;
+    rotNow[i].y += off < -0.9f ? -0.9f : off > 0.9f ? 0.9f : off;
 }
 
 /* Snow going up: narrower the higher it is, until it is gone over the heart. */
@@ -153,7 +210,7 @@ static void LoosePlace(void)
     for (i = 0; i < info->looseNum; i++) {
         const MODBOARDLOOSE *l = &info->loose[i];
 
-        if (l->model < 0 || l->model >= modelMax) {
+        if (l->model < 0 || l->model >= modelMax || l->life != 0) {
             continue;
         }
         if (l->orbit != 0.0f && heartF) {
@@ -185,6 +242,13 @@ static void LooseExec(OMOBJ *obj)
         if (m >= 0 && m < modelMax) {
             HuVecF pos, rot;
 
+            if (info->loose[i].life != 0) {
+                AlivePose(i);
+                mbObjPosSetV(models[m], &posNow[i]);
+                mbObjRotSet(models[m], 0.0f, rotNow[i].y, 0.0f);
+                mbObjScaleSet(models[m], sizeNow[i].x, sizeNow[i].y, sizeNow[i].z);
+                continue;
+            }
             LoosePose(i, &pos, &rot);
             posNow[i] = pos;
             rotNow[i] = rot;
@@ -216,6 +280,7 @@ void LooseCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNu
     modelMax = modelNum;
     heldF = FALSE;
     wake = spin = 0.0f;
+    memset(rotNow, 0, sizeof(rotNow));
     if (info->looseNum == 0) {
         return;
     }
@@ -228,7 +293,8 @@ void LooseCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNu
         PSMTXIdentity(heartAt);
     }
     for (i = 0; i < info->looseNum; i++) {
-        if (info->loose[i].model >= 0 && info->loose[i].model < modelMax) {
+        sizeNow[i].x = sizeNow[i].y = sizeNow[i].z = 1.0f;
+        if (info->loose[i].model >= 0 && info->loose[i].model < modelMax && info->loose[i].life == 0) {
             mp6_world_bend_level(mbObjModelIDGet(models[info->loose[i].model]));
         }
     }

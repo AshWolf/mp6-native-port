@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <vector>
 
 namespace aurora::gx::fifo {
 static Module Log("aurora::gx::fifo");
@@ -2223,14 +2224,36 @@ void handle_aurora(const u8* data, u32& pos, u32 size, bool bigEndian) {
     CHECK(count <= GX_WORLD_BEND_HEADER + 8 * GX_WORLD_BEND_ISLANDS && pos + count * 4 <= size,
           "GX_AURORA_LOAD_WORLD_BEND read overrun");
     g_gxState.worldBend = 0;
+    g_gxState.worldBendPlace = 0;
     if (count >= GX_WORLD_BEND_HEADER) {
       std::array<f32, GX_WORLD_BEND_HEADER + 8 * GX_WORLD_BEND_ISLANDS> values;
       for (u32 i = 0; i < count; ++i) values[i] = read_f32(data + pos + i * 4, bigEndian);
+      if (values[60] > 0.f && g_gxState.worldBendGrid == 0) values[60] = 0.f;
+      std::memcpy(&values[56], &g_gxState.worldBendGrid, 4);
       const auto range = gfx::push_verts(reinterpret_cast<const uint8_t*>(values.data()), count * 4, 4);
       if (range.size != 0) g_gxState.worldBend = range.offset / 4 + 1;
     }
     pos += count * 4;
     g_gxState.stateDirty = true;
+  } else if (subCmd == GX_AURORA_SET_WORLD_BEND_PLACE) {
+    CHECK(pos + 4 <= size, "GX_AURORA_SET_WORLD_BEND_PLACE read overrun");
+    g_gxState.worldBendPlace = read_u32(data + pos, bigEndian);
+    pos += 4;
+    g_gxState.stateDirty = true;
+  } else if (subCmd == GX_AURORA_LOAD_WORLD_BEND_GRID) {
+    CHECK(pos + 4 <= size, "GX_AURORA_LOAD_WORLD_BEND_GRID read overrun");
+    const u32 count = read_u32(data + pos, bigEndian);
+    pos += 4;
+    CHECK(count <= 0x10000 && pos + count * 4 <= size, "GX_AURORA_LOAD_WORLD_BEND_GRID read overrun");
+    g_gxState.worldBendGrid = 0;
+    if (count != 0) {
+      static std::vector<u32> cells;
+      cells.resize(count);
+      for (u32 i = 0; i < count; ++i) cells[i] = read_u32(data + pos + i * 4, bigEndian);
+      const auto range = gfx::push_verts(reinterpret_cast<const uint8_t*>(cells.data()), count * 4, 4);
+      if (range.size != 0) g_gxState.worldBendGrid = range.offset / 4 + 1;
+    }
+    pos += count * 4;
   } else if (subCmd == GX_AURORA_DESTROY_FRAMEBUFFER_CACHE) {
     gfx::clear_offscreen_cache();
   } else if (subCmd == GX_AURORA_REPLAY_COPY_CLEAR) {

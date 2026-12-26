@@ -110,11 +110,21 @@ extern "C" {
  *   32 what the islands add to the focus xyz, 35 largest bowl angle (radians),
  *   36 the page: crease x, signed angle, half its closed height, ground height, 40 turn: angle about z, then shift xyz,
  *   44 3x4 applied after the bowl (a bowl that stays put: the turn that levels the focus; else identity),
- *   56 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
+ *   56 set here, 57 the grid: corner x z, cell, cells a row (0 = none: every point goes with the nearest centre), rows,
+ *   64 islands, 8 each: centre x z, shift x z y, cos and sin of the tilt, unused.
  */
 #define GX_AURORA_LOAD_WORLD_BEND 0x003E
-#define GX_WORLD_BEND_HEADER 56
+#define GX_WORLD_BEND_HEADER 64
 #define GX_WORLD_BEND_ISLANDS 32
+
+/** The grid of a world bend: a u32 count of u32 cells, each three island numbers of 5 bits and how much the ground there
+ *  belongs to the second and the third, 8 bits each. Blended between cells. Once a frame, before the bend. */
+#define GX_AURORA_LOAD_WORLD_BEND_GRID 0x003F
+
+/** What the next draws belong to: a u32, 0 = each vertex goes its own way, else (x + 32768) << 16 | (z + 32768): all of it is
+ *  one piece that stands there; GX_WORLD_BEND_OFF = not bent. Sticky, back to 0 with every GX_AURORA_LOAD_WORLD_BEND. */
+#define GX_AURORA_SET_WORLD_BEND_PLACE 0x0045
+#define GX_WORLD_BEND_OFF 0xFFFFFFFF
 
 /**
  * Draw primitives with the vertex count derived from a byte length, as written by
@@ -138,6 +148,8 @@ extern "C" {
 
 /** Sends a world bend block (see GX_AURORA_LOAD_WORLD_BEND); count 0 turns the bend off. */
 void GXSetWorldBend(const f32* values, u32 count);
+void GXSetWorldBendGrid(const u32* cells, u32 count);
+void GXSetWorldBendPlace(u32 place);
 
 /*
  * Debug marker stuff

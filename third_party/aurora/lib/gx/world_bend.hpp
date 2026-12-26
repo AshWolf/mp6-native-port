@@ -9,18 +9,42 @@ inline constexpr std::string_view WorldBendWgsl = R"""(
 fn bend_f(i: u32) -> f32 { return bitcast<f32>(vbuf[ubuf.pad.x - 1u + i]); }
 fn bend_v(i: u32) -> vec4f { return vec4f(bend_f(i), bend_f(i + 1u), bend_f(i + 2u), bend_f(i + 3u)); }
 fn bend_carry(i: u32, p: vec3f) -> vec3f {
-  let a = bend_v(56u + i * 8u);
-  let b = bend_v(60u + i * 8u);
+  let a = bend_v(64u + i * 8u);
+  let b = bend_v(68u + i * 8u);
   let x = p.x - a.x;
   return vec3f(a.x + a.z + x * b.y - p.y * b.z, b.x + x * b.z + p.y * b.y, p.z + a.w);
 }
+// One cell of the grid: up to three islands and how much the point belongs to the second and the third.
+fn bend_mix(w: u32, p: vec3f) -> vec3f {
+  let b = f32((w >> 15u) & 255u) / 255.0;
+  let c = f32((w >> 23u) & 255u) / 255.0;
+  var o = bend_carry(w & 31u, p) * (1.0 - b - c);
+  if (b > 0.0) { o += bend_carry((w >> 5u) & 31u, p) * b; }
+  if (c > 0.0) { o += bend_carry((w >> 10u) & 31u, p) * c; }
+  return o;
+}
+fn bend_grid(p: vec3f) -> vec3f {
+  let grid = bend_v(57u);  // corner x z, cell, cells a row; then rows
+  var at = p.xz;           // things that move in one piece are asked about at their own place
+  if (ubuf.pad.y != 0u) { at = vec2f(f32(ubuf.pad.y >> 16u), f32(ubuf.pad.y & 0xffffu)) - 32768.0; }
+  let size = vec2f(grid.w, bend_f(61u));
+  let q = clamp((at - grid.xy) / grid.z - 0.5, vec2f(0.0), size - 1.001);
+  let c = vec2u(floor(q));
+  let f = fract(q);
+  let row = u32(grid.w);
+  let i = vbuf[ubuf.pad.x - 1u + 56u] - 1u + c.x + c.y * row;
+  let w = vec4u(vbuf[i], vbuf[i + 1u], vbuf[i + row], vbuf[i + row + 1u]);
+  if (all(w == w.xxxx)) { return bend_mix(w.x, p); }
+  return mix(mix(bend_mix(w.x, p), bend_mix(w.y, p), f.x), mix(bend_mix(w.z, p), bend_mix(w.w, p), f.x), f.y);
+}
 fn bend_drift(p: vec3f, count: u32, gap: f32) -> vec3f {
+  if (bend_f(60u) > 0.0) { return bend_grid(p); }
   var d0 = 1e30;
   var d1 = 1e30;
   var i0 = 0u;
   var i1 = 0u;
   for (var i = 0u; i < count; i++) {
-    let c = vec2f(bend_f(56u + i * 8u), bend_f(57u + i * 8u));
+    let c = vec2f(bend_f(64u + i * 8u), bend_f(65u + i * 8u));
     let d = distance(p.xz, c);
     if (d < d0) { d1 = d0; i1 = i0; d0 = d; i0 = i; } else if (d < d1) { d1 = d; i1 = i; }
   }

@@ -76,6 +76,10 @@
  *   loose = 11 | 170 1372 536 | 0 9 140 | 5 -12 3 | 0 1 225
  *                                       ; a model that comes loose by night: its number, place, drift, turn in
  *                                       ; degrees, then the stages' wake= it starts at, orbit and lift
+ *   alive = 35 | -1080 -760 86 | breathe 0.03
+ *                                       ; a model that stirs by night where it stands: its number, place, then
+ *                                       ; breathe and how far, or watch / stare and the way it looks as built
+ *                                       ; (degrees): after the player, stare only while it is out of sight
  *   orb = flutter | 30 50 20 | 0 0 0 0 | 0 3 5 8 | 0 4 6 10
  *                                       ; an orb the board offers; any of these replace the base board's
  *                                       ; list. Prices: day, night 1st, night 3rd-4th. Then the odds for
@@ -406,6 +410,27 @@ static void LooseRead(MODBOARDINFO *info, const char *value)
     info->looseNum++;
 }
 
+static void AliveRead(MODBOARDINFO *info, const char *value)
+{
+    static const char *const life[] = { "", "breathe", "watch", "stare" };
+    MODBOARDLOOSE *l = &info->loose[info->looseNum];
+    char how[16];
+
+    if (info->looseNum >= MOD_BOARD_LOOSE_MAX) {
+        return;
+    }
+    memset(l, 0, sizeof(*l));
+    if (sscanf(value, "%d | %f %f %f | %15s %f", &l->model, &l->at[0], &l->at[1], &l->at[2], how, &l->much) == 6) {
+        for (l->life = MOD_LIFE_STARE; l->life > 0 && strcmp(how, life[l->life]) != 0; l->life--) {
+        }
+    }
+    if (l->life == 0) {
+        OSReport("[CUSTOM] %s.ini: cannot use alive \"%s\"\n", info->id, value);
+        return;
+    }
+    info->looseNum++;
+}
+
 static void OrbRead(MODBOARDINFO *info, char *value)
 {
     static const struct { const char *name; int id; } orbTbl[] = {
@@ -610,6 +635,8 @@ static void IniRead(MODBOARDINFO *info)
             ArmRead(info, value);
         } else if (strcmp(key, "loose") == 0) {
             LooseRead(info, value);
+        } else if (strcmp(key, "alive") == 0) {
+            AliveRead(info, value);
         } else if (strcmp(key, "orb") == 0) {
             OrbRead(info, value);
         } else if (strcmp(key, "level_models") == 0) {

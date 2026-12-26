@@ -82,6 +82,19 @@ void GXSetWorldBend(const f32* values, u32 count) {
   }
 }
 
+void GXSetWorldBendGrid(const u32* cells, u32 count) {
+  GX_WRITE_AURORA(GX_AURORA_LOAD_WORLD_BEND_GRID);
+  GX_WRITE_U32(count);
+  for (u32 i = 0; i < count; ++i) {
+    GX_WRITE_U32(cells[i]);
+  }
+}
+
+void GXSetWorldBendPlace(u32 place) {
+  GX_WRITE_AURORA(GX_AURORA_SET_WORLD_BEND_PLACE);
+  GX_WRITE_U32(place);
+}
+
 void GX2SetPolygonOffset(f32 mFrontOffset, f32 mFrontScale, f32 mBackOffset, f32 mBackScale, f32 mClamp) {
   GX_WRITE_AURORA(GX2_SET_POLYGON_OFFSET);
   GX_WRITE_F32(mFrontOffset);

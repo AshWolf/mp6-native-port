@@ -1868,7 +1868,7 @@ static void CustomCreate(void)
             GwSystem.curTime = GwSystem.nextTime = 1; /* test lever: the party starts at night */
             OSReport("[CUSTOM] test: the party starts at night\n");
         }
-        if (getenv("MP6_MOD_TEST_START") != NULL && atoi(getenv("MP6_MOD_TEST_START")) > 1) {
+        if (getenv("MP6_MOD_TEST_START") != NULL && atoi(getenv("MP6_MOD_TEST_START")) > 0) {
             int phase; /* test lever: the party starts at this turn of 25 */
 
             GwSystem.turnMax = 25;

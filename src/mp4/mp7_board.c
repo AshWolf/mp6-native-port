@@ -215,6 +215,25 @@ void mp7_board_orbs_clear(int player)
     g_orbs[player][0] = g_orbs[player][1] = -1;
 }
 
+/* The save's side of them (src/os/save_endian.c). */
+extern void (*mp6_save_orbs_hook)(const GW_PLAYER *player, u8 *bytes, int saveF);
+
+static void OrbsSave(const GW_PLAYER *player, u8 *bytes, int saveF)
+{
+    int p = (int)(player - GwPlayer), i;
+
+    if (p < 0 || p >= GW_PLAYER_MAX) return;
+    for (i = 0; i < 2; i++) {
+        if (saveF) bytes[i] = (u8)(g_orbs[p][i] + 1);
+        else g_orbs[p][i] = (s8)(bytes[i] - 1);
+    }
+}
+
+__attribute__((constructor)) static void OrbsSaveHook(void)
+{
+    mp6_save_orbs_hook = OrbsSave;
+}
+
 int mp7_board_team_dice(int type)
 {
     /* Not for the turn-order roll before the game starts. */
@@ -314,12 +333,43 @@ static int Taken(void)
     return used;
 }
 
+/* The partners go into the party's save with the board state, in two bytes only Solo Mode's story would use (MP6 never
+ * reads or writes them), so that a party that is resumed does not ask again. */
+extern BOOL mbSaveNewF; /* board/board.c */
+
+static void PartnersKeep(void)
+{
+    GwSystem.storyCharBit = (u8)(g_partner[0] | g_partner[1] << 4);
+    GwSystem.storyChar = (s8)(g_partner[2] | g_partner[3] << 4);
+}
+
+static int PartnersBack(void)
+{
+    int kept[4] = { GwSystem.storyCharBit & 15, GwSystem.storyCharBit >> 4, GwSystem.storyChar & 15, (GwSystem.storyChar >> 4) & 15 };
+    int i, used = 0;
+
+    for (i = 0; i < 4; i++) used |= 1 << GwPlayer[i].charNo;
+    for (i = 0; i < 4; i++) {
+        if (kept[i] > 7 || (used & (1 << kept[i]))) return 0; /* saved with four players, or by an older version */
+        used |= 1 << kept[i];
+    }
+    for (i = 0; i < 4; i++) g_partner[i] = kept[i];
+    return 1;
+}
+
 void mp7_board_pick(void)
 {
     static char text[256];
     int i, j, len;
 
     if (!mp7_board_active() || g_picked) return;
+    if (!mbSaveNewF && PartnersBack()) {
+        OSReport("[MP7] partners from the save: %d %d %d %d\n", g_partner[0], g_partner[1], g_partner[2], g_partner[3]);
+        g_picked = 1;
+        mp7_board_follow_create();
+        for (i = 0; i < 4; i++) mbStatusPartnerSet(i, g_partner[i]);
+        return;
+    }
     for (i = 0; i < 4; i++) g_partner[i] = -1;
     /* Nothing has faded the board in yet (the turn does that): do it to show the windows, and put
      * it back after. */
@@ -338,6 +388,7 @@ void mp7_board_pick(void)
         OSReport("[MP7] team %d: character %d with %d\n", i, GwPlayer[i].charNo, g_partner[i]);
     }
     g_picked = 1;
+    PartnersKeep();
     mp7_board_follow_create();
     for (i = 0; i < 4; i++) mbStatusPartnerSet(i, g_partner[i]);
 

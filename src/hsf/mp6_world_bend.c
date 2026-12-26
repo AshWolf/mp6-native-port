@@ -9,20 +9,27 @@
 #include "mp6_world_bend.h"
 
 /* third_party/aurora/include/dolphin/gx/GXAurora.h (game code sees the decomp's GX headers). */
-#define GX_WORLD_BEND_HEADER 56
+#define GX_WORLD_BEND_HEADER 64
+#define GX_WORLD_BEND_OFF 0xFFFFFFFFu
+#define DEFER_MAX 520 /* hsfdraw.c DRAW_OBJ_MAX and a little */
 extern void GXSetWorldBend(const float *values, unsigned int count);
+extern void GXSetWorldBendGrid(const unsigned int *cells, unsigned int count);
+extern void GXSetWorldBendPlace(unsigned int place);
 
 static MP6_WORLD_BEND bend;
 static int bendOn;
 static int bendSent;
-static unsigned char levelF[HU3D_MODEL_MAX];
+static unsigned char levelF[HU3D_MODEL_MAX]; /* 1 level, 2 straight: neither is bent */
 static float block[GX_WORLD_BEND_HEADER + 8 * MP6_BEND_ISLAND_MAX]; /* as last sent */
 static int blockNum;
+static int gridSent;
+static unsigned int placeNow, placeOf[DEFER_MAX];
 static float focus[3]; /* the board camera's target when it was last set */
 static float lean[2];  /* a fixed bowl: how far the ground under the target leans, radians, east and north */
 static float level[12]; /* the turn that levels it */
 
 #define LEAN_GLIDE 0.07f /* a tick */
+#define GLIDE_FAR 200.0f
 #define LEAN_NORTH 0.5f  /* a slope that faces the camera only needs half of it taken out */
 
 static void Bowl(float *p);
@@ -117,7 +124,7 @@ void mp6_world_bend_set(const MP6_WORLD_BEND *b)
     if (bendOn) {
         static float last[3];
         float want[2];
-        int glide = wasOn && bend.fixed && b->fixed && hypotf(focus[0] - last[0], focus[2] - last[2]) < 200.0f; /* not over a cut */
+        int glide = wasOn && bend.fixed && b->fixed && hypotf(focus[0] - last[0], focus[2] - last[2]) < GLIDE_FAR; /* not over a cut */
         int i;
 
         bend = *b;
@@ -127,9 +134,6 @@ void mp6_world_bend_set(const MP6_WORLD_BEND *b)
             lean[i] += (want[i] - lean[i]) * (glide ? LEAN_GLIDE : 1.0f);
         }
         LevelGet();
-    }
-    if (b == NULL) {
-        memset(levelF, 0, sizeof(levelF));
     }
 }
 
@@ -143,11 +147,47 @@ static void Carry(const MP6_BEND_ISLAND *i, const float *p, float *out)
     out[2] = p[2] + i->dz;
 }
 
+/* The grid, as the shader reads it: a mix of the four cells around. */
+static void GridDrift(const float *p, float *out)
+{
+    float u = (p[0] - bend.gridX) / bend.gridCell - 0.5f, v = (p[2] - bend.gridZ) / bend.gridCell - 0.5f;
+    int c, r, i, j, k;
+
+    u = u < 0.0f ? 0.0f : u > bend.gridW - 1.001f ? bend.gridW - 1.001f : u;
+    v = v < 0.0f ? 0.0f : v > bend.gridH - 1.001f ? bend.gridH - 1.001f : v;
+    c = (int)u;
+    r = (int)v;
+    u -= c;
+    v -= r;
+    out[0] = out[1] = out[2] = 0.0f;
+    for (i = 0; i < 4; i++) {
+        unsigned int w = bend.grid[c + (i & 1) + (r + (i >> 1)) * bend.gridW];
+        float much = (i & 1 ? u : 1.0f - u) * (i >> 1 ? v : 1.0f - v);
+        float part[3];
+
+        part[1] = (w >> 15 & 255) / 255.0f;
+        part[2] = (w >> 23 & 255) / 255.0f;
+        part[0] = 1.0f - part[1] - part[2];
+        for (j = 0; j < 3; j++) {
+            float a[3];
+
+            Carry(&bend.island[w >> (5 * j) & 31], p, a);
+            for (k = 0; k < 3; k++) {
+                out[k] += a[k] * part[j] * much;
+            }
+        }
+    }
+}
+
 static void Drift(const float *p, float *out)
 {
     float d0 = 1e30f, d1 = 1e30f, u, t, a[3], b[3];
     int i0 = 0, i1 = 0, i;
 
+    if (bend.grid != NULL) {
+        GridDrift(p, out);
+        return;
+    }
     for (i = 0; i < bend.islandNum; i++) {
         float d = hypotf(p[0] - bend.island[i].x, p[2] - bend.island[i].z);
 
@@ -308,6 +348,7 @@ void mp6_world_bend_place(void (*func)(void))
 
 static void CameraSend(int camera, float (*view)[4])
 {
+    static float sent[2];
     float *v = block;
     Mtx inv;
     int i, n;
@@ -321,6 +362,11 @@ static void CameraSend(int camera, float (*view)[4])
     if (bend.anchorOn) {
         memcpy(focus, bend.anchor, sizeof(focus));
     }
+    if (hypotf(focus[0] - sent[0], focus[2] - sent[1]) > GLIDE_FAR) {
+        LeanWanted(lean); /* a cut: the first picture is already right */
+    }
+    sent[0] = focus[0];
+    sent[1] = focus[2];
     LevelGet();
     memset(block, 0, sizeof(block));
     PSMTXInverse(view, inv);
@@ -344,6 +390,17 @@ static void CameraSend(int camera, float (*view)[4])
     memcpy(&v[41], bend.shift, sizeof(bend.shift));
     memcpy(&v[44], level, sizeof(level));
     n = v[29] > 0.0f ? bend.islandNum : 0;
+    if (n > 0 && bend.grid != NULL) {
+        if (!gridSent) {
+            GXSetWorldBendGrid(bend.grid, (unsigned int)(bend.gridW * bend.gridH));
+            gridSent = 1;
+        }
+        v[57] = bend.gridX;
+        v[58] = bend.gridZ;
+        v[59] = bend.gridCell;
+        v[60] = (float)bend.gridW;
+        v[61] = (float)bend.gridH;
+    }
     for (i = 0; i < n; i++) {
         const MP6_BEND_ISLAND *s = &bend.island[i];
         float *o = &v[GX_WORLD_BEND_HEADER + 8 * i];
@@ -358,6 +415,7 @@ static void CameraSend(int camera, float (*view)[4])
     }
     blockNum = GX_WORLD_BEND_HEADER + 8 * n;
     GXSetWorldBend(v, blockNum);
+    placeNow = 0;
     bendSent = 1;
 }
 
@@ -367,7 +425,7 @@ int mp6_world_bend_view(float *x, float *y, float *z)
     float w[3];
     int i;
 
-    if (!bendSent) {
+    if (!bendSent || placeNow == GX_WORLD_BEND_OFF) {
         return 0;
     }
     for (i = 0; i < 3; i++) {
@@ -383,16 +441,76 @@ int mp6_world_bend_view(float *x, float *y, float *z)
 void mp6_world_bend_level(int model)
 {
     if (model >= 0 && model < HU3D_MODEL_MAX) {
-        levelF[model] = 1;
+        levelF[model] |= 1;
+    }
+}
+
+void mp6_world_bend_straight(int model, int on)
+{
+    if (model >= 0 && model < HU3D_MODEL_MAX) {
+        levelF[model] = on ? levelF[model] | 2 : 0;
+    }
+}
+
+/* What is drawn next: 0 = each vertex goes with the ground it stands on, else all of it is one piece (GXAurora.h). */
+static void PlaceSet(unsigned int place)
+{
+    if (bendSent && place != placeNow) {
+        placeNow = place;
+        GXSetWorldBendPlace(place);
+    }
+}
+
+static unsigned int PlaceOf(float x, float z)
+{
+    if (bend.amount <= 0.0f || bend.islandNum == 0 || fabsf(x) > 32000.0f || fabsf(z) > 32000.0f) {
+        return 0;
+    }
+    return (unsigned int)(int)(x + 32768.5f) << 16 | (unsigned int)(int)(z + 32768.5f);
+}
+
+void mp6_world_bend_hold(int on)
+{
+    static unsigned int was;
+
+    if (on && placeNow != GX_WORLD_BEND_OFF) {
+        was = placeNow;
+        PlaceSet(GX_WORLD_BEND_OFF);
+    } else if (!on && placeNow == GX_WORLD_BEND_OFF) {
+        PlaceSet(was);
+    }
+}
+
+void mp6_world_bend_piece(float x, float z)
+{
+    if (placeNow != GX_WORLD_BEND_OFF) {
+        PlaceSet(PlaceOf(x, z));
     }
 }
 
 void mp6_world_bend_model(int model, int begin)
 {
-    if (bendSent && levelF[model]) {
-        /* Transparent parts are queued and drawn at the end of the layer: such models must be opaque. */
-        GXSetWorldBend(begin ? NULL : block, begin ? 0 : blockNum);
+    const HU3D_MODEL *m = &Hu3DData[model];
+    unsigned int place = 0;
+
+    if (begin && levelF[model]) {
+        place = GX_WORLD_BEND_OFF;
+    } else if (begin && !(m->attr & HU3D_ATTR_HOOKFUNC) && (m->pos.x != 0.0f || m->pos.z != 0.0f)) {
+        place = PlaceOf(m->pos.x, m->pos.z);
     }
+    PlaceSet(place);
+}
+
+void mp6_world_bend_defer(int slot)
+{
+    if (slot >= 0 && slot < DEFER_MAX) {
+        placeOf[slot] = placeNow;
+    }
+}
+
+void mp6_world_bend_deferred(int slot, int begin)
+{
+    PlaceSet(begin && slot >= 0 && slot < DEFER_MAX ? placeOf[slot] : 0);
 }
 
 void mp6_world_bend_camera(int camera, float (*view)[4])
@@ -406,7 +524,8 @@ void mp6_world_bend_camera(int camera, float (*view)[4])
 
 void mp6_world_bend_end(void)
 {
-    placed = 0;
+    placed = gridSent = 0;
+    placeNow = 0;
     if (bendSent) {
         GXSetWorldBend(NULL, 0);
         bendSent = 0;

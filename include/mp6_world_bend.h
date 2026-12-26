@@ -40,6 +40,12 @@ typedef struct {
     int anchorOn;     /* the point that stays put (bowl middle, home island); 0 = the camera's target */
     float anchor[3];
     MP6_BEND_ISLAND island[MP6_BEND_ISLAND_MAX];
+    /* A point goes with the island whose centre is nearest, or as a grid over the board says (x and z of its corner, cell
+     * size, cells a row, rows): in each cell three island numbers of 5 bits and how much the second and the third have of
+     * the ground there, 8 bits each. So what stands on the land can stay whole while the ground between it stretches. */
+    const unsigned int *grid;
+    float gridX, gridZ, gridCell;
+    int gridW, gridH;
 } MP6_WORLD_BEND;
 
 void mp6_world_bend_set(const MP6_WORLD_BEND *bend); /* NULL = off */
@@ -50,9 +56,20 @@ void mp6_world_bend_end(void);
  * on the bent ground (NULL = nothing). Not a layer hook: each camera's layer 0 already has one of the game's own
  * (board/camera.c: lights, depth), and Hu3DLayerHookSet would replace all of them. */
 void mp6_world_bend_place(void (*func)(void));
-/* A model that stays level (skies, things beyond the board), by HU3D model id; cleared by set(NULL).
- * Hu3DExec calls _model before (1) and after (0) each model it draws. */
+/* A model that stays level (skies, things beyond the board), by HU3D model id, until it is killed.
+ * Hu3DExec and Hu3DDrawPost call _model before (1) and after (0) each model they draw. */
 void mp6_world_bend_level(int model);
+/* A model the game places by where it should be on the screen (Hu3D2Dto3D, mbPos2Dto3D: result numbers, portraits):
+ * not bent either, until it is killed. Points on the screen are looked up where they are drawn, so such a
+ * model still stands over whatever it belongs to. _hold does the same for part of a hook's drawing. */
+void mp6_world_bend_straight(int model, int on);
+void mp6_world_bend_hold(int on);
+/* Models with a place of their own (players, orbs, people) move in one piece, the board's own ones vertex by vertex. A hook
+ * that draws many things (the spaces): what it draws from here on is one piece that stands at x, z. */
+void mp6_world_bend_piece(float x, float z);
+/* The draw queue: which piece a queued object belongs to, to be asked again when it is drawn. */
+void mp6_world_bend_defer(int slot);
+void mp6_world_bend_deferred(int slot, int begin);
 void mp6_world_bend_model(int model, int begin);
 /* How much further apart the islands carry two points. */
 void mp6_world_bend_drift(const float *from, const float *to, float *out);

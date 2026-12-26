@@ -31,6 +31,7 @@
 
 #include "awaken.h"
 #include "loose.h"
+#include "mp4_data.h" /* mod_file_read */
 #include "mp6_console.h"
 #include "mp6_events.h"
 #include "mp6_world_bend.h"
@@ -73,6 +74,13 @@ static int mdlNum;
 static LOOK from, to, now, foldLook;
 static STAGEFOLD page; /* an event's fold (StagesFoldSet) */
 static BOOL pageF;
+#define PIECE_CELL_MAX 40000
+static struct {
+    int num; /* 0 none: every point goes with the nearest island */
+    float x, z, size;
+    int w, h;
+    unsigned int cell[PIECE_CELL_MAX];
+} pieces;
 static float ease; /* 0..1 from -> to */
 static int lineNow; /* timeline line, -1 none */
 static int nightNow;
@@ -334,6 +342,14 @@ static void LookApply(void)
     bend.amount = sceneLine >= 0 ? 0.0f : s->islands;
     bend.gap = info->islandGap;
     bend.islandNum = info->islandNum;
+    if (pieces.num > 0) {
+        bend.grid = pieces.cell;
+        bend.gridX = pieces.x;
+        bend.gridZ = pieces.z;
+        bend.gridCell = pieces.size;
+        bend.gridW = pieces.w;
+        bend.gridH = pieces.h;
+    }
     for (i = 0; i < bend.islandNum; i++) {
         const float *v = info->island[i];
         MP6_BEND_ISLAND *o = &bend.island[i];
@@ -449,6 +465,46 @@ static void FoldCmd(int argc, const char *const *argv)
     }
 }
 
+static u32 Big32(const u8 *p)
+{
+    return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
+}
+
+/* data/<board>_pieces.bin (porting/village/island_pieces.py): which island the ground goes with, cell by cell, so that
+ * what stands on it stays whole. */
+static void PiecesRead(void)
+{
+    static u8 file[20 + 4 * PIECE_CELL_MAX];
+    char path[48];
+    union { u32 u; float f; } v[3];
+    int len, i;
+
+    pieces.num = 0;
+    if (info->islandNum == 0) {
+        return;
+    }
+    sprintf(path, "data/%s_pieces.bin", info->id);
+    len = mod_file_read(path, file, sizeof(file));
+    if (len < 20 || memcmp(file, "PIEC", 4) != 0) {
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        v[i].u = Big32(&file[4 + 4 * i]);
+    }
+    pieces.x = v[0].f;
+    pieces.z = v[1].f;
+    pieces.size = v[2].f;
+    pieces.w = file[16] << 8 | file[17];
+    pieces.h = file[18] << 8 | file[19];
+    if (pieces.w * pieces.h > PIECE_CELL_MAX || len < 20 + 4 * pieces.w * pieces.h || !(pieces.size > 1.0f)) {
+        return;
+    }
+    for (i = 0; i < pieces.w * pieces.h; i++) {
+        pieces.cell[i] = Big32(&file[20 + 4 * i]);
+    }
+    pieces.num = pieces.w * pieces.h;
+}
+
 void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
 {
     int i, start;
@@ -473,11 +529,14 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     turnMade = GwSystem.turnNo;
     memset(&scene, 0, sizeof(scene));
     sceneLine = SceneLineGet(start);
+    PiecesRead();
     if (sceneLine >= 0 && AwakenTest()) {
         start = LineGet(21, 25);
         nightNow = TRUE;
     } else if (sceneLine < 0 && AwakenHas(info) && LineNow(0) >= 0 && info->stage[LineNow(0)].when == MOD_STAGE_LAST_NIGHT) {
         start = LineNow(0); /* it has been seen: back from a duel, or a loaded game */
+    } else if (sceneLine < 0 && GwSystem.curTime != GwSystem.nextTime) {
+        start = LineNow(0); /* "Nighttime!" comes next: the new shape is there when the picture comes up, it does not bend into place under it */
     }
     lineNow = start;
     LookGet(start, nightNow, &now);

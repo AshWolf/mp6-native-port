@@ -488,6 +488,12 @@ void mp6_save_system_to_be(void *dstv, const GW_SYSTEM *src)
 /* =================================================================== *
  *  GW_PLAYER                                                          *
  * =================================================================== */
+/* Eight-player boards let a pair hold five orbs and the struct has room for three: the other two go in
+ * the two bytes the disc's layout skips before mgScore, as number + 1 (0, as in any other save: none).
+ * A hook, so that tools/save_endian_selftest.c builds without the board (src/mp4/mp7_board.c). */
+void (*mp6_save_orbs_hook)(const GW_PLAYER *player, u8 *bytes, int saveF);
+#define GWP_MOREORBS_OFS 0x2A
+
 void mp6_save_player_from_be(GW_PLAYER *dst, const void *srcv)
 {
     const u8 *s = (const u8 *)srcv;
@@ -512,6 +518,7 @@ void mp6_save_player_from_be(GW_PLAYER *dst, const void *srcv)
     dst->handicap = (s8)s[GWP_HANDICAP_OFS];
     dst->padNo = (s8)s[GWP_PADNO_OFS];
     memcpy(dst->capsule, s + GWP_CAPSULE_OFS, sizeof(dst->capsule));
+    if (mp6_save_orbs_hook != NULL) mp6_save_orbs_hook(dst, (u8 *)(s + GWP_MOREORBS_OFS), 0);
     v = rd16(s + GWP_STAT2_OFS);
     dst->statusColor = (v >> 13) & 0x7; /* 0x08 bits 7-5 */
     dst->moveF = (v >> 12) & 1;         /* 0x08 bit 4    */
@@ -594,6 +601,7 @@ void mp6_save_player_to_be(void *dstv, const GW_PLAYER *src)
     wr16(d + GWP_COINBATTLE_OFS, (u16)src->coinBattle);
     wr16(d + GWP_MGCOIN_OFS, (u16)src->mgCoin);
     wr16(d + GWP_MGCOINBONUS_OFS, (u16)src->mgCoinBonus);
+    if (mp6_save_orbs_hook != NULL) mp6_save_orbs_hook(src, d + GWP_MOREORBS_OFS, 1);
     wr32(d + GWP_MGSCORE_OFS, (u32)src->mgScore);
     wr16(d + GWP_STAR_OFS, (u16)src->star);
     wr16(d + GWP_STARMAX_OFS, (u16)src->starMax);

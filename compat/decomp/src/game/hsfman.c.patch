@@ -203,9 +203,10 @@
 +    mp6_fi_model_identity_new(modelId);
 @@ -718,0 +839 @@
 +    mp6_fi_model_identity_new(modelId);
-@@ -729,0 +851 @@
+@@ -729,0 +851,2 @@
 +    mp6_widescreen_forget_model(modelId);
-@@ -1001 +1123,24 @@
++    mp6_world_bend_straight(modelId, 0);
+@@ -1001 +1124,24 @@
 -/* Model and effect setup uses the normalized HSF object name to find its object record. */
 +/* Shared "not found" sink for Hu3DModelObjPtrGet. HISTORY / corrected
 + * premise (docs/research/hsf_stub_audit.md D6, D7): this dummy was
@@ -231,29 +232,29 @@
 +static char mp6_dummyObjName[HSF_OBJNAME_MAX_LEN];
 +static HSF_OBJECT mp6_dummyObj;
 +
-@@ -1018 +1163,4 @@
+@@ -1018 +1164,4 @@
 -    return NULL;
 +    if (mp6_dummyObj.name == NULL) {
 +        mp6_dummyObj.name = mp6_dummyObjName;
 +    }
 +    return &mp6_dummyObj;
-@@ -1376,0 +1525 @@
+@@ -1376,0 +1526 @@
 +    defCamera.aspect = HU_DISP_ASPECT;
-@@ -1383,0 +1533 @@
+@@ -1383,0 +1534 @@
 +    mp6_widescreen_camera_created(cameraBit);
-@@ -1397 +1547 @@
+@@ -1397 +1548 @@
 -            cameraP->aspect = aspect;
 +            mp6_widescreen_camera_perspective(i, aspect);
-@@ -1417,0 +1568 @@
+@@ -1417,0 +1569 @@
 +            mp6_widescreen_camera_viewport(i, vpX, vpW);
-@@ -1437,0 +1589 @@
+@@ -1437,0 +1590 @@
 +            mp6_widescreen_camera_scissor(i, scissorX, scissorW);
-@@ -1513,0 +1666 @@
+@@ -1513,0 +1667 @@
 +    mp6_widescreen_camera_forget(cameraBit);
-@@ -2263 +2416 @@
+@@ -2263 +2417 @@
 -        HuMemDirectFree(reflectAnim[0]);
 +        HuSprAnimKill(reflectAnim[0]);
-@@ -2321 +2474,11 @@
+@@ -2321 +2475,11 @@
 -            /* Reset the map size to 192 even when reusing an existing texture buffer. */
 +            /* MP6 native port -- Mods-page Shadow Quality (include/
 +             * mp6_shadow_quality.h has the full contract). shadowP->size
@@ -266,24 +267,24 @@
 +             * GXInitTexObj sites -- so the map covers the SAME light
 +             * frustum at any setting. The buffer holds the scaled dst
 +             * texels (I8, 1 byte per texel). */
-@@ -2324,2 +2487,3 @@
+@@ -2324,2 +2488,3 @@
 -                shadowP->buf =
 -                    HuMemDirectMalloc(HEAP_MODEL, SHADOW_DEFAULT_SIZE * SHADOW_DEFAULT_SIZE);
 +                s32 allocSide = mp6_shadow_effective_size(SHADOW_DEFAULT_SIZE);
 +                shadowP->buf = HuMemDirectMalloc(HEAP_MODEL, allocSide*allocSide);
 +                mp6_shadow_latch_size(shadowP->buf, allocSide); /* latch effective size for this buffer's lifetime */
-@@ -2393,0 +2558,4 @@
+@@ -2393,0 +2559,4 @@
 +            /* MP6 native port -- Shadow Quality, same native-size +
 +             * scaled-alloc treatment as Hu3DShadowMultiCreate above.
 +             * Dormant in the shipped game (no caller). */
 +            s32 allocSide = mp6_shadow_effective_size(size);
-@@ -2395,0 +2564 @@
+@@ -2395,0 +2565 @@
 +                mp6_shadow_release_buffer(shadowP->buf); /* retire old quality's renderer allocations */
-@@ -2398 +2567,2 @@
+@@ -2398 +2568,2 @@
 -            shadowP->buf = HuMemDirectMalloc(HEAP_MODEL, size*size);
 +            shadowP->buf = HuMemDirectMalloc(HEAP_MODEL, allocSide*allocSide);
 +            mp6_shadow_latch_size(shadowP->buf, allocSide); /* latch effective size for this buffer's lifetime */
-@@ -2438,0 +2609,10 @@
+@@ -2438,0 +2610,10 @@
 +    /* [MP6 Shadow Quality] (include/mp6_shadow_quality.h): mp6OffPx
 +     * arms the offscreen bracket only when the effective scale exceeds 2
 +     * (i.e. never at native/2x -- those keep the pristine in-EFB pass and
@@ -294,10 +295,10 @@
 +     * lookAt, so world coverage is byte-identical by construction. */
 +    s32 mp6EffDst;
 +    s32 mp6OffPx;
-@@ -2442,0 +2623,2 @@
+@@ -2442,0 +2624,2 @@
 +    mp6EffDst = mp6_shadow_latched_size(Hu3DShadow->buf, Hu3DShadow->size); /* create-time size, not live config */
 +    mp6OffPx = (mp6EffDst > Hu3DShadow->size*2) ? mp6EffDst*2 : 0;
-@@ -2444,2 +2626,16 @@
+@@ -2444,2 +2627,16 @@
 -        GXSetScissor(2, 2, (Hu3DShadow->size*2)-4, (Hu3DShadow->size*2)-4);
 -        GXSetViewport(0, 0, (Hu3DShadow->size*2), (Hu3DShadow->size*2), 0, 1);
 +        if(mp6OffPx != 0) {
@@ -316,9 +317,9 @@
 +            GXSetScissor(2, 2, (Hu3DShadow->size*2)-4, (Hu3DShadow->size*2)-4);
 +            GXSetViewport(0, 0, (Hu3DShadow->size*2), (Hu3DShadow->size*2), 0, 1);
 +        }
-@@ -2506,0 +2703 @@
+@@ -2506,0 +2704 @@
 +                        mp6_fi_note_deformed(modelP->hsf); /* final deformed vertices for Unlocked FPS replays */
-@@ -2523,2 +2720,14 @@
+@@ -2523,2 +2721,14 @@
 -        GXSetTexCopySrc(0, 0, Hu3DShadow->size*2, Hu3DShadow->size*2);
 -        GXSetTexCopyDst(Hu3DShadow->size, Hu3DShadow->size, GX_CTF_R8, GX_TRUE);
 +        /* Scaled DESTINATION (mp6EffDst, == pristine size at native -- the
@@ -335,16 +336,16 @@
 +            GXSetTexCopySrc(0, 0, Hu3DShadow->size*2, Hu3DShadow->size*2);
 +        }
 +        GXSetTexCopyDst((u16)mp6EffDst, (u16)mp6EffDst, GX_CTF_R8, GX_TRUE);
-@@ -2529,0 +2739,6 @@
+@@ -2529,0 +2740,6 @@
 +    if(mp6OffPx != 0) {
 +        /* Closes the offscreen bracket AFTER the copy resolved from it;
 +         * the pristine full-screen viewport/scissor restore right below
 +         * then applies to the resumed EFB pass. */
 +        mp6_shadow_offscreen_end();
 +    }
-@@ -2610,0 +2826 @@
+@@ -2610,0 +2827 @@
 +        mp6_fi_note_deformed(modelP->hsf); /* final deformed vertices for Unlocked FPS replays */
-@@ -2777,0 +2994,25 @@
+@@ -2777,0 +2995,25 @@
 +void mp6_widescreen_copy_view(int x, int y, int w, int h, int texFmt, int mipmapF, void *buf)
 +{
 +    HU3D_CAMERA *cameraP = &Hu3DCamera[Hu3DCameraNo];
@@ -370,12 +371,12 @@
 +    GXCopyTex(buf, GX_FALSE);
 +}
 +
-@@ -2801 +3042 @@
+@@ -2801 +3043 @@
 -    Hu3DFbCopyExec(copyLayerP->sourceX, copyLayerP->sourceY, copyLayerP->width, copyLayerP->height,
 +    mp6_widescreen_copy_view(copyLayerP->sourceX, copyLayerP->sourceY, copyLayerP->width, copyLayerP->height,
-@@ -2807,0 +3049 @@
+@@ -2807,0 +3050 @@
 +    mp6_ao_depth_about_to_clear(Hu3DCameraNo);
-@@ -2849,0 +3092,19 @@
+@@ -2849,0 +3093,19 @@
 +    /* Explicit GXEnd() -- a pure no-op on real hardware (this function's
 +     * own 4-vertex GXBegin count already exactly matches the 4
 +     * GXPosition3f32 calls above; real GX hardware ends a primitive by

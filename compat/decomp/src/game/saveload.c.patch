@@ -104,11 +104,14 @@
 @@ -644 +668 @@
 -    if(*storedChecksum == calculatedChecksum) {
 +    if((u16)((storedChecksum[0] << 8) | storedChecksum[1]) == calculatedChecksum) {
-@@ -1101,0 +1126 @@
+@@ -1055,0 +1080,2 @@
++    extern void mp6_test_party_save(void); /* src/os/dll_bridge.c */
++    mp6_test_party_save();
+@@ -1101,0 +1128 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);
-@@ -1121,0 +1147 @@
+@@ -1121,0 +1149 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);
-@@ -1189,0 +1216 @@
+@@ -1189,0 +1218 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);
-@@ -1207,0 +1235 @@
+@@ -1207,0 +1237 @@
 +        espAttrSet(backdropSpriteId, MP6_HUSPR_ATTR_WIDE_BACKDROP);

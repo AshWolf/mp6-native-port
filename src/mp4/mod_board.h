@@ -80,7 +80,12 @@ typedef struct {
     float turn[3];      /* degrees about the game's x, y and z by then */
     float from;         /* the wake= at which it first stirs */
     float orbit, lift;  /* orbit 1 or -1: turns round the place "heart", which rises by lift */
+    int life;           /* MOD_LIFE_*: an "alive" line instead; it stays where it is */
+    float much;         /* breathe: how far it swells; the others: the way it looks as built, in degrees */
 } MODBOARDLOOSE;
+#define MOD_LIFE_BREATHE 1 /* swells and sinks, slowly */
+#define MOD_LIFE_WATCH 2   /* turns after the player whose turn it is */
+#define MOD_LIFE_STARE 3   /* the same, but only while nobody sees it */
 /* An "orb" line: an orb the board offers, in place of the "base" board's list. The layout of
  * capsule.c's CAPSULE_LIST. */
 #define MOD_BOARD_ORB_MAX 32

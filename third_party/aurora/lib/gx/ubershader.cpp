@@ -1225,7 +1225,7 @@ gfx::Range build_uber_uniform(const ShaderConfig& config, const ShaderInfo& info
   buf.append<f32>(g_gxState.logicalViewport.width);
   buf.append<f32>(g_gxState.logicalViewport.height);
   buf.append<u32>(world_bend_index());
-  buf.append_zeroes(4);
+  buf.append<u32>(world_bend_place());
   for (const auto& vaRange : ranges.vaRanges) {
     buf.append<u32>(vaRange.offset);
   }

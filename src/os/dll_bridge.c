@@ -62,6 +62,7 @@
 extern void aurora_set_pipeline_scene(uint32_t scene);
 
 #include <string.h>
+#include "mp6_save_endian.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -1126,6 +1127,8 @@ static void mp6_dll_bridge_selftest_teams(OMOVL overlay)
     }
 }
 
+static void PartyLoad(void);
+
 /* A forced board load skips Party Mode's setup, and the board quits straight
  * to the results screen without it. Set up a computer-only party on that board
  * first (the native-coverage probe's recipe), so tools that visit every
@@ -1197,6 +1200,46 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
         coins = strchr(coins, ',');
         if (coins) ++coins;
     }
+    PartyLoad();
+}
+
+/* MP6_TEST_PARTY_SAVE=file keeps a copy of what the game saves after each turn (game/saveload.c);
+ * MP6_TEST_PARTY_LOAD=file starts the board from one, as "Continue" does: what a party looks like
+ * after the game was closed, without the way through the menus. */
+#define PARTY_BYTES (sizeof(GW_SYSTEM) + GW_PLAYER_MAX * sizeof(GW_PLAYER))
+
+void mp6_test_party_save(void)
+{
+    static unsigned char data[PARTY_BYTES];
+    const char *path = getenv("MP6_TEST_PARTY_SAVE");
+    FILE *f = path != NULL && *path ? fopen(path, "wb") : NULL;
+    if (f == NULL) return;
+    mp6_save_system_to_be(data, &GwSystem);
+    for (int player = 0; player < GW_PLAYER_MAX; ++player)
+        mp6_save_player_to_be(data + sizeof(GW_SYSTEM) + player * sizeof(GW_PLAYER), &GwPlayer[player]);
+    fwrite(data, 1, sizeof(data), f);
+    fclose(f);
+    printf("[TEST] party saved after turn %d\n", GwSystem.turnNo);
+}
+
+static void PartyLoad(void)
+{
+    static unsigned char data[PARTY_BYTES];
+    const char *path = getenv("MP6_TEST_PARTY_LOAD");
+    FILE *f = path != NULL && *path ? fopen(path, "rb") : NULL;
+    size_t size = f != NULL ? fread(data, 1, sizeof(data), f) : 0;
+    if (f != NULL) fclose(f);
+    if (size != sizeof(data)) return;
+    mp6_save_system_from_be(&GwSystem, data);
+    for (int player = 0; player < GW_PLAYER_MAX; ++player) {
+        mp6_save_player_from_be(&GwPlayer[player], data + sizeof(GW_SYSTEM) + player * sizeof(GW_PLAYER));
+        GwPlayerConf[player].charNo = GwPlayer[player].charNo;
+        GwPlayerConf[player].padNo = GwPlayer[player].padNo;
+        GwPlayerConf[player].comDif = GwPlayer[player].comDif;
+        GwPlayerConf[player].type = GwPlayer[player].comF ? GW_PLAYER_TYPE_COM : GW_PLAYER_TYPE_MAN;
+    }
+    _SetFlag(FLAGNUM(FLAG_GROUP_COMMON, 35));
+    printf("[TEST] party loaded: turn %d of %d\n", GwSystem.turnNo, GwSystem.turnMax);
 }
 
 int mp6_test_masu_type(int type)

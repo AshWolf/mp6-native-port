@@ -2,12 +2,21 @@
 +++ b/src/board/star.c
 @@ -1,0 +2 @@
 +#include <stdlib.h>
-@@ -182,2 +183,2 @@
+@@ -24,0 +26 @@
++#include "mp6_world_bend.h" /* custom boards: pictures on the screen stay out of the fold */
+@@ -182,2 +184,2 @@
 -/* This owner consumes the target's signed 16-bit guide-model return view. */
 -MBMODELID mbGuideModelGet(OMOBJ *obj);
 +/* Native declarations must match the recovered provider's full int return. */
 +int mbGuideModelGet(OMOBJ *obj);
-@@ -718,3 +719,4 @@
+@@ -253,0 +256,6 @@
++}
++
++/* The model that draws a Star object. */
++int mbStarObjModelGet(int objNo)
++{
++    return mbObjModelIDGet(starOMObj[objNo]->mdlId[0]);
+@@ -718,3 +726,4 @@
 -        /* This passes &pos (a pointer-to-pointer), not pos; StarPlayerCreate interprets the pointer
 -         * bytes as vector coordinates. */
 -        objNo = StarPlayerCreate(playerNo, (HuVecF *)&pos);
@@ -15,7 +24,7 @@
 +         * A host pointer object is not a HuVecF; retain the port's explicit
 +         * position input rather than interpreting pointer/adjacent stack bytes. */
 +        objNo = StarPlayerCreate(playerNo, pos);
-@@ -1103 +1105,13 @@
+@@ -1103 +1112,13 @@
 -            dataP->color.a = 255.0f * (1.0f - weight);
 +            /* MP6_NATIVE_PORT: the SIXTH site of the trap class in
 +             * include/mp6_hwcast.h, and the one the extended board drive
@@ -30,14 +39,18 @@
 +             * byte is 0 -- an invisible particle, which is exactly what the
 +             * console showed. */
 +            dataP->color.a = (u8)MP6_FCTIWZ_S32(255.0f * (1.0f - weight));
-@@ -2371,3 +2385,3 @@
+@@ -1617,0 +1639,3 @@
++    }
++    for (i = 0; i < 4; i++) {
++        mp6_world_bend_straight(mbObjModelIDGet(work->modelId[i]), 1); /* on the screen: the fold leaves it alone */
+@@ -2371,3 +2395,3 @@
 -        /* This passes &pos (a pointer-to-pointer), not pos; ZtarPlayerCreate interprets the pointer
 -         * bytes as vector coordinates. */
 -        objNo = ZtarPlayerCreate(playerNo, (HuVecF *)&pos);
 +        /* Native: as above, use the supplied vector, not host pointer bytes.
 +         * The previous port already used this input for positioned awards. */
 +        objNo = ZtarPlayerCreate(playerNo, pos);
-@@ -2591,0 +2606,28 @@
+@@ -2591,0 +2616,28 @@
 +
 +/* STARLIT: a board that moves a space (Aurora Lane Galaxy's turning station) keeps the Star or Ztar
 + * over it: their objects follow the space's position across the board (height unchanged). */
