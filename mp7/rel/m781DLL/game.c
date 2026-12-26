@@ -2334,11 +2334,11 @@ void fn_1_6DFC(M781_TREENODE *x, M781_TREENODE **root)
         y->left->parentColor = (u32)x | (y->left->parentColor & 1);
     }
     y->parentColor = (x->parentColor & ~1) | (y->parentColor & 1);
-    if (x == M781_TREE_PARENT(x)->right) {
-        M781_TREE_PARENT(x)->right = y;
+    if (x == M781_TREE_PARENT(x)->left) {
+        M781_TREE_PARENT(x)->left = y;
     }
     else {
-        M781_TREE_PARENT(x)->left = y;
+        M781_TREE_PARENT(x)->right = y;
     }
     y->left = x;
     x->parentColor = (u32)y | (x->parentColor & 1);

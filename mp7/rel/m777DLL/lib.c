@@ -806,7 +806,7 @@ void *fn_1_E8A8(M777_MEMMAN *man, M777_MEMBLOCK *block, s32 size)
         return NULL;
     }
     restSize = block->size - size;
-    if (restSize < 32) {
+    if (restSize < (s32)sizeof(*rest)) {
         block->size = -block->size;
         return block + 1;
     }

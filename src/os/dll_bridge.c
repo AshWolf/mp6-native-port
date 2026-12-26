@@ -391,7 +391,9 @@ extern void modw30_reset(void);
     X(mp7m704, "dll/mp7m704dll.rel", mp7m704_prolog, mp7m704_epilog, "mp7m704dll", MP7M704, MP7_CTORS) \
     X(mp7m706, "dll/mp7m706dll.rel", mp7m706_prolog, mp7m706_epilog, "mp7m706dll", MP7M706, MP7_CTORS) \
     X(mp7m707, "dll/mp7m707dll.rel", mp7m707_prolog, mp7m707_epilog, "mp7m707dll", MP7M707, MP7_CTORS) \
+    X(mp7m708, "dll/mp7m708dll.rel", mp7m708_prolog, mp7m708_epilog, "mp7m708dll", MP7M708, MP7_CTORS) \
     X(mp7m710, "dll/mp7m710dll.rel", mp7m710_prolog, mp7m710_epilog, "mp7m710dll", MP7M710, MP7_CTORS) \
+    X(mp7m711, "dll/mp7m711dll.rel", mp7m711_prolog, mp7m711_epilog, "mp7m711dll", MP7M711, MP7_CTORS) \
     X(mp7m712, "dll/mp7m712dll.rel", mp7m712_prolog, mp7m712_epilog, "mp7m712dll", MP7M712, MP7_CTORS) \
     X(mp7m713, "dll/mp7m713dll.rel", mp7m713_prolog, mp7m713_epilog, "mp7m713dll", MP7M713, MP7_CTORS) \
     X(mp7m714, "dll/mp7m714dll.rel", mp7m714_prolog, mp7m714_epilog, "mp7m714dll", MP7M714, MP7_CTORS) \

@@ -1118,7 +1118,7 @@ void *fn_1_14C54(M783_MEMMAN *man, M783_MEMBLOCK *block, s32 size)
         return NULL;
     }
     restSize = block->size - size;
-    if (restSize < 32) {
+    if (restSize < (s32)sizeof(*rest)) {
         block->size = -block->size;
         return block + 1;
     }
