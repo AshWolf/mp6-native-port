@@ -52,6 +52,7 @@
 #define AWAKEN_PI 3.14159265f
 #define TICKS 1140      /* 19 seconds */
 #define PARTS 8
+#define ARMS 4
 #define DEEP 6400.0f    /* he comes from this far down */
 #define FALL 7000.0f    /* gone */
 
@@ -106,6 +107,7 @@ static PART part[PARTS];
 static int partNum;
 static HSF_OBJECT *arm[PARTS];
 static int armNum;
+static HSF_OBJECT *hat;                  /* his Christmas hat: from the stage after the last night on */
 static s16 eyeMdl = -1, darkMdl = -1, mistMdl = -1, iceMdl = -1;
 static float iceT;                       /* ticks since the first crack */
 static BOOL iceF;                        /* it has been cut to plates */
@@ -910,12 +912,32 @@ static void AwakenTestTurn(void)
     }
 }
 
+static void HatPut(void)
+{
+    const char *now = StageNameGet();
+    BOOL on = FALSE;
+    int i;
+
+    if (hat == NULL || hat->constData == NULL) {
+        return;
+    }
+    for (i = 0; i < info->stageNum; i++) {
+        on |= info->stage[i].when == MOD_STAGE_AFTER && strcmp(info->stage[i].name, now) == 0;
+    }
+    if (on) {
+        ((HSF_CONSTDATA *)hat->constData)->attr &= ~HU3D_CONST_DISPOFF;
+    } else {
+        ((HSF_CONSTDATA *)hat->constData)->attr |= HU3D_CONST_DISPOFF;
+    }
+}
+
 /* He breathes. */
 static void AwakenExec(OMOBJ *obj)
 {
     int k;
 
     (void)obj;
+    HatPut();
     if (sceneF) {
         return;
     }
@@ -946,6 +968,7 @@ void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     modelMax = modelNum;
     cameraF = sceneF = FALSE;
     partNum = armNum = 0;
+    hat = NULL;
     eyeMdl = darkMdl = mistMdl = iceMdl = -1;
     if (!Cast(info, &god, &sky, &stage) || god >= modelNum || (hsf = Hu3DData[mbObjModelIDGet(modelMdl[god])].hsf) == NULL) {
         return;
@@ -961,14 +984,19 @@ void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
         memcpy(part[partNum].lit, m->litColor, 3);
         partNum++;
     }
-    for (i = 0; i < hsf->objectNum && armNum < PARTS; i++) { /* mask, hood, robe, arms: in that order */
+    for (i = 0; i < hsf->objectNum && armNum < PARTS; i++) { /* mask, hood, robe, four arms, hat: in that order */
         HSF_OBJECT *o = &hsf->object[i];
 
         if (o->type == HSF_OBJ_MESH && o->name != NULL && atoi(o->name + strcspn(o->name, "0123456789")) > 3) {
-            arm[armNum++] = o;
+            if (atoi(o->name + strcspn(o->name, "0123456789")) > 3 + ARMS) {
+                hat = o;
+            } else {
+                arm[armNum++] = o;
+            }
         }
     }
     seconds = 0.0f;
+    HatPut();
     omAddObjEx(mbObjMan, 0x101, 0, 0, -1, AwakenExec);
     if (StagesSceneLine() >= 0) {
         mistMdl = Hook(MistDraw, 1);

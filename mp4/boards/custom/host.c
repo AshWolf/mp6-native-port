@@ -19,14 +19,15 @@
 #include "awaken.h"
 #include "host.h"
 
-#define SCALE 0.17f
-#define STAND_X -150.0f     /* both his eyes in the gap between the stage's clouds */
-#define STAND_Y 235.0f
+#define SCALE 0.15f
+#define STAND_X -85.0f      /* both his eyes in the gap between the stage's clouds */
+#define STAND_Y 172.0f
+#define ALONE_Y 136.0f     /* the stage gone: lower, with room for all of his hat */
 #define STAND_Z -1300.0f    /* his mask: behind the clouds */
 #define DOWN 1500.0f       /* below that he is out of sight */
 #define HOST_OUT 760.0f    /* the hosts make room: this far to the sides */
 #define ARMS 4
-#define ARM_FIRST 3        /* mask, hood, robe, then the arms (village/awaken.py) */
+#define ARM_FIRST 3        /* mask, hood, robe, then the arms; last his hat, which stays on here (village/awaken.py) */
 
 extern BOOL shadowModelDrawF;
 
@@ -37,7 +38,7 @@ static int armNum;
 static HU3D_MODELID hostMdl[2];
 static BOOL hostF, cheerF;
 static float up, upTo, aside, asideTo;     /* 0..1: risen; the hosts gone */
-static float standX;
+static float standX, standY;
 static float lookTo, liftTo, smileTo, openTo;
 static int mode;                           /* 0 looks ahead, 1 from one to the next, 2 at somebody, 3 follows the winner */
 static float seconds;
@@ -78,8 +79,9 @@ static void HostProc(void)
                 Hu3DModelPosSetV(hostMdl[k], &pos);
             }
         }
-        y = STAND_Y - DOWN * (1.0f - up) * (1.0f - up) + 9.0f * sinf(0.9f * seconds);
+        y = standY - DOWN * (1.0f - up) * (1.0f - up) + 9.0f * sinf(0.9f * seconds);
         standX = Near(standX, mode == 3 || cheerF ? -GOD_FACE_X * SCALE : STAND_X, 0.02f); /* the stage gone: in the middle */
+        standY = Near(standY, mode == 3 || cheerF ? ALONE_Y : STAND_Y, 0.02f);
         Hu3DModelPosSet(mdl, standX, y, STAND_Z - GOD_FACE_Z * SCALE);
         Hu3DModelPosSet(eyes, standX, y, STAND_Z - GOD_FACE_Z * SCALE);
         for (k = 0; k < armNum; k++) {
@@ -164,6 +166,7 @@ void mp6_ceremony_open(void *parent)
     proc = NULL;
     hostF = cheerF = FALSE;
     standX = STAND_X;
+    standY = STAND_Y;
     if (info == NULL || !AwakenHas(info) || (model = GodModel(info)) < 0) {
         return;
     }
