@@ -15,6 +15,9 @@
  *       turn are also posted as game events (board.masu, board.turn) so a capture
  *       or a control-channel "until" can wait on them.
  *
+ * Console "boardcam <x> <y> <z> [zoom] [pitch]" holds the view on a point of any MP6 board, for a look at how
+ * the game's own boards are made; "boardcam off" lets go. (Custom boards have "wrapcam".)
+ *
  * Host statics only (the output file and the last values seen, to detect
  * changes); tools/build.py's HOST_STATE_SECTION_SOURCES lists this file. */
 #include "dolphin.h"
@@ -22,6 +25,7 @@
 #include "game/board/camera.h"
 #include "game/board/masu.h"
 #include "game/board/player.h"
+#include "mp6_console.h"
 #include "mp6_events.h"
 
 #include <math.h>
@@ -41,6 +45,37 @@ static int s_lastStar[GW_PLAYER_MAX];
 static int s_lastTurn = -1, s_lastCur = -1;
 static int s_primed;
 
+static int s_camHold;
+static float s_cam[5]; /* x, y, z, zoom, pitch */
+static MBCAMERALOOKATFUNC s_lookAt;
+
+static void bt_look_at(MBCAMERA *cam)
+{
+    if (s_camHold) {
+        cam->center.x = s_cam[0];
+        cam->center.y = s_cam[1];
+        cam->center.z = s_cam[2];
+        cam->zoom = s_cam[3];
+        cam->rot.x = s_cam[4];
+    }
+    if (s_lookAt != NULL) s_lookAt(cam);
+}
+
+static void bt_cam_cmd(int argc, const char *const *argv)
+{
+    int i;
+
+    s_camHold = argc >= 4;
+    if (!s_camHold) return;
+    s_cam[3] = 1200.0f;
+    s_cam[4] = -35.0f;
+    for (i = 1; i < argc && i <= 5; i++) s_cam[i - 1] = (float)atof(argv[i]);
+    if (mbCameraGet()->lookAtFunc != bt_look_at) {
+        s_lookAt = mbCameraGet()->lookAtFunc;
+        mbCameraLookAtFuncSet(bt_look_at);
+    }
+}
+
 static void bt_parse(void)
 {
     const char *path = getenv("MP6_BOARD_LOG");
@@ -54,6 +89,7 @@ static void bt_parse(void)
     }
     if (every != NULL && atoi(every) > 0) s_every = atoi(every);
     s_state = 1;
+    mp6_console_register("boardcam", "boardcam <x> <y> <z> [zoom] [pitch] | off -- hold the view on a point of any board", bt_cam_cmd);
     printf("[BOARDLOG] writing board state to '%s' every %d ticks\n", path, s_every);
     fflush(stdout);
 }
