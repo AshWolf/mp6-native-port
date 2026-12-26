@@ -318,6 +318,7 @@ static uint32_t cv_be32(const unsigned char *p)
 void (*mp6_costume_sync_hook)(void);
 
 void mp6_mg_faces_patch(int dataNum, void *data); /* src/mp4/mg_faces.c */
+void mp6_board_logo_patch(int dataNum, void *data); /* src/mp4/board_pictures.c */
 
 /* game/data.c calls this with every file it has just unpacked, still as it is on disc (an ANIM's
  * header holds big-endian offsets: its first bitmap's at 16, then size at +8 and pixels at +16). */
@@ -326,6 +327,7 @@ void mp6_costume_icons_patch(int dataNum, void *data)
     unsigned char *anim = data;
     int set;
     mp6_mg_faces_patch(dataNum, data); /* MP4's and MP7's minigames */
+    mp6_board_logo_patch(dataNum, data); /* custom boards */
     for (set = 0; set < CV_ICON_SETS; set++) {
         int dir = dataNum & ~0xFFFF, charNo = (dataNum & 0xFFFF) - kIconSet[set].first;
         uint32_t bmp, fmt, bytes, colours;

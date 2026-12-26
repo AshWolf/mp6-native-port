@@ -2074,6 +2074,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/dvd/dvd_overlay.c",  # mod folders over the MP6 disc (MP6_MOD_LIST)
     "src/mp4/mp4_dvd.c",  # MP4: second disc (mp4: paths, MP4_DVD_ENTRY_BASE entries)
     "src/mp4/mp4_probe.c",  # MP4: MP6_TEST_MP4_PROBE data/model probe (no-op unless set)
+    "src/mp4/board_pictures.c",  # custom boards: their own card, splash, sign and logo in MP6's menus
     "src/mp4/result_picture.c",  # custom boards: their own picture behind the minigame results
     "src/hsf/hsf_load_native.c",  # real HSF (3D scene) deserializer
     "src/hsf/mp6_hsf_dl_dump.c",  # MP6_DL_DUMP diagnostics for game/hsfdraw.c DL builds

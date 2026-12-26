@@ -873,21 +873,6 @@ void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, in
 #endif
 }
 
-/* Party Mode's menu, on the way to "Continue": the sign with the saved party's board. */
-void mp6_menu_board_name(void *bmpData, int width, int height, int dataFmt)
-{
-#ifndef MP6_HEADLESS_BUILD
-    extern int mp6_board_sign_paint(void *sign, int w, int h, const char *name);
-    const MODBOARDINFO *info = ModBoardInfoGet(ModBoardActiveGet());
-
-    if (info != NULL && (dataFmt & 0xF) == 2 && mp6_board_sign_paint(bmpData, width, height, info->name)) {
-        OSReport("[CUSTOM] menu sign: \"%s\"\n", info->name);
-    }
-#else
-    (void)bmpData; (void)width; (void)height; (void)dataFmt;
-#endif
-}
-
 int ModBoardDataDirGet(void)
 {
     int n = ModBoardActiveGet();

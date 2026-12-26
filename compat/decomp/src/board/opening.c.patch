@@ -132,78 +132,80 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 1, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 +    OpeningHostMotion(1, HU3D_MOTATTR_LOOP);
-@@ -386 +496,3 @@
+@@ -386 +496,5 @@
 -        mbTelopCreate(-1, boardNo + 16, FALSE);
-+        if (!OpeningWelcomeCustomF()) { /* MOD */
++        extern int mp6_board_logo_has(void); /* src/mp4/board_pictures.c */
++
++        if (!OpeningWelcomeCustomF() || mp6_board_logo_has()) { /* MOD */
 +            mbTelopCreate(-1, boardNo + 16, FALSE);
 +        }
-@@ -413,3 +525,2 @@
+@@ -413,3 +527,2 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 12, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 -    mbAudGuidePlay(950);
 +    OpeningHostMotion(12, HU3D_MOTATTR_LOOP);
 +    OpeningHostVoice(950);
-@@ -419 +530,2 @@
+@@ -419 +532,2 @@
 -        mbWinCreate(2, welcomeMesTbl[boardNo], 6);
 +        mbWinCreate(2, OpeningWelcomeCustomF() ? openingWelcomeMes /* MOD */
 +                                               : welcomeMesTbl[boardNo], 6);
-@@ -423 +535 @@
+@@ -423 +537 @@
 -    mbAudGuidePlay(952);
 +    OpeningHostVoice(952);
-@@ -434,3 +546,2 @@
+@@ -434,3 +548,2 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 12, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 -    mbAudGuidePlay(952);
 +    OpeningHostMotion(12, HU3D_MOTATTR_LOOP);
 +    OpeningHostVoice(952);
-@@ -439,2 +550 @@
+@@ -439,2 +552 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 1, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 +    OpeningHostMotion(1, HU3D_MOTATTR_LOOP);
-@@ -474,0 +585 @@
+@@ -474,0 +587 @@
 +    OpeningTurnOrderReport("dice", orderTbl);
-@@ -475,0 +587 @@
+@@ -475,0 +589 @@
 +    OpeningTurnOrderReport("seated", NULL);
-@@ -478 +590 @@
+@@ -478 +592 @@
 -        mbAudGuidePlay(952);
 +        OpeningHostVoice(952);
-@@ -517,3 +629,2 @@
+@@ -517,3 +631,2 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 12, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 -    mbAudGuidePlay(952);
 +    OpeningHostMotion(12, HU3D_MOTATTR_LOOP);
 +    OpeningHostVoice(952);
-@@ -522,2 +633 @@
+@@ -522,2 +635 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 6, 0.0f, 8.0f,
 -        HU3D_MOTATTR_NONE);
 +    OpeningHostMotion(6, HU3D_MOTATTR_NONE);
-@@ -527,2 +637 @@
+@@ -527,2 +639 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 1, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 +    OpeningHostMotion(1, HU3D_MOTATTR_LOOP);
-@@ -548,3 +657,2 @@
+@@ -548,3 +659,2 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 12, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 -    mbAudGuidePlay(950);
 +    OpeningHostMotion(12, HU3D_MOTATTR_LOOP);
 +    OpeningHostVoice(950);
-@@ -553,2 +661 @@
+@@ -553,2 +663 @@
 -    mbObjMotionShiftSet(openingGuideObjId, 1, 0.0f, 8.0f,
 -        HU3D_MOTATTR_LOOP);
 +    OpeningHostMotion(1, HU3D_MOTATTR_LOOP);
-@@ -804 +911,2 @@
+@@ -804 +913,2 @@
 -                if (!GwPlayer[playerNo].comF
 +                /* [MP6] Quick Party: skip the solo board guide as START would. */
 +                if (mp6_quick_play_scene() || (!GwPlayer[playerNo].comF
-@@ -806 +914 @@
+@@ -806 +916 @@
 -                        & PAD_BUTTON_START)) {
 +                        & PAD_BUTTON_START))) {
-@@ -887 +995 @@
+@@ -887 +997 @@
 -    s16 masuList[256];
 +    static s16 masuList[MASU_MAX]; /* STARLIT: was 256; static, too big for a process stack */
-@@ -980 +1088 @@
+@@ -980 +1090 @@
 -            distance = OpeningCurveLength((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            distance = OpeningCurveLength(OpeningCurveEval,
-@@ -992 +1100 @@
+@@ -992 +1102 @@
 -            t = OpeningCurveNewton((OPENINGCURVEEVALFUNC)(u32)OpeningCurveEval,
 +            t = OpeningCurveNewton(OpeningCurveEval,
