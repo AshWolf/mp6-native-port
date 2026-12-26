@@ -54,6 +54,8 @@ static HuVecF overAt, overWay; /* the second lamp, and the way up to it */
 static float color[3];
 static BOOL heldF;
 static HuVecF held;
+static HuVecF sceneAt; /* BeamPoint */
+static float sceneK;
 
 static float Wrap(float a)
 {
@@ -215,6 +217,11 @@ static void LightAim(void)
     at.z = spotAt.z + up.z * LAMP_UP;
     overAt = at;
     overWay = up;
+    if (sceneK > 0.0f) {
+        spotAt.x += (sceneAt.x - spotAt.x) * sceneK;
+        spotAt.y += (sceneAt.y - spotAt.y) * sceneK;
+        spotAt.z += (sceneAt.z - spotAt.z) * sceneK;
+    }
     /* From a warm lamp to something else's light. */
     color[0] = 255.0f + (150.0f - 255.0f) * knows;
     color[1] = 224.0f + (255.0f - 224.0f) * knows;
@@ -229,6 +236,12 @@ static void LightAim(void)
     }
     Hu3DGLightPosAimSetV(light, &at, &spotAt);
     Hu3DGLightColorSet(light, (u8)(color[0] * lit), (u8)(color[1] * lit), (u8)(color[2] * lit), 255);
+}
+
+void BeamPoint(const HuVecF *at, float k)
+{
+    sceneAt = *at;
+    sceneK = k;
 }
 
 void BeamOn(const HuVecF *at, float *rgb, HuVecF *toLamp)
@@ -383,6 +396,7 @@ static void BeamDraw(HU3D_MODEL *modelP, Mtx *mtx)
     q.y = u.z * p.x - u.x * p.z;
     q.z = u.x * p.y - u.y * p.x;
 
+    mp6_world_bend_model(mdl, 1); /* here: hooks are drawn after their models' turn */
     GXLoadPosMtxImm(*mtx, GX_PNMTX0);
     GXSetCurrentMtx(GX_PNMTX0);
     GXSetNumChans(1);
@@ -403,6 +417,7 @@ static void BeamDraw(HU3D_MODEL *modelP, Mtx *mtx)
     Shell(&u, &p, &q, len, 46.0f, POOL * 0.8f, 0.34f * power);
     Shell(&u, &p, &q, len, 24.0f, POOL * 0.42f, 0.3f * power);
     Glare(&u);
+    mp6_world_bend_model(mdl, 0);
 }
 
 static void BeamCmd(int argc, const char *const *argv)
@@ -417,6 +432,7 @@ static void BeamCmd(int argc, const char *const *argv)
 void BeamCreate(void)
 {
     heldF = FALSE;
+    sceneK = 0.0f;
     mdl = -1;
     light = -1; /* the last board's went with it */
     if (!HappeningPlace("beam", &lamp)) {

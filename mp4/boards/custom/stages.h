@@ -28,6 +28,16 @@ void StagesFoldSet(const STAGEFOLD *fold);
 void StagesLevelSet(float level);              /* 0..1: how much of the bowl is let down, nothing else; 0 when done */
 BOOL StagesMapViewIs(void);                    /* the whole-board map (Y) is open */
 void StagesLookAround(BOOL enterF);            /* mbScrollHookSet: the look-around view (X) opens, closes */
+/* A scene of its own brings in the party's last night (awaken.c): until it is over the board stays as it was. */
+typedef struct {
+    float fold;    /* 0..1 from last turn's look to the last night's: the bowl, the sky */
+    float islands; /* the same for the islands; above 1 further apart */
+    float wake;    /* what the altar's loose things do, 0..1, above 1 wilder */
+    float sag;     /* the islands hang this much too low, the further from the camera's target the more */
+    float rock;    /* and lean this many degrees more */
+} STAGESCENE;
+int StagesSceneLine(void);                     /* the stage it brings in, -1 none is due */
+void StagesSceneSet(const STAGESCENE *scene);  /* every tick; NULL: over, the stage is there */
 const char *StageNameGet(void);                /* for scripts: the current point of the party, "" none */
 
 #endif

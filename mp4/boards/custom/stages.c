@@ -13,6 +13,8 @@
  * The whole-board map (Y) is always level, since its paths and icons are drawn flat. The look-around view
  * (X) is closer than the walking camera, so a stage's extra distance counts for more there.
  *
+ * The change to the last night can be left to a scene (awaken.c): StagesSceneLine, StagesSceneSet.
+ *
  * Test levers: MP6_MOD_TEST_TURN=n shows every turn as turn n of 25 (MP6_MOD_TEST_NIGHT=1 starts at
  * night); console "stage <number or name>" and "fold <radius> [islands 0-1] [level zone] [pitch]
  * [zoom]" hold one, "off" lets go. */
@@ -27,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "awaken.h"
 #include "mp6_console.h"
 #include "mp6_world_bend.h"
 #include "stages.h"
@@ -64,6 +67,9 @@ static int nightNow;
 static int lineHeld;
 static BOOL foldHeldF, bendF, cameraF, skyF, lookAroundF;
 static u32 tick;
+static int sceneLine; /* the stage a scene is about to bring in, -1 none */
+static STAGESCENE scene;
+static int turnMade;  /* the turn the board was built in */
 
 static BOOL TimelineLine(const MODBOARDSTAGE *s)
 {
@@ -221,6 +227,36 @@ static float Mix(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+/* The night that is starting is the party's last. curTime and nextTime only differ until the change of
+ * time has been shown (board/board.c mbMain), so a loaded game does not see it again. */
+static int SceneLineGet(int was)
+{
+    int line = LineNow(0);
+
+    if (line < 0 || info->stage[line].when != MOD_STAGE_LAST_NIGHT || !AwakenHas(info)) {
+        return -1;
+    }
+    if (AwakenTest()) {
+        return line;
+    }
+    return line != was && GwSystem.curTime != FALSE && GwSystem.curTime != GwSystem.nextTime ? line : -1;
+}
+
+static void SceneLook(void)
+{
+    int k;
+
+    now.curl = Mix(from.curl, to.curl, scene.fold);
+    now.level = Mix(from.level, to.level, scene.fold);
+    now.wobble = 0.0f;
+    now.islands = scene.islands;
+    now.wake = scene.wake;
+    now.eye = Mix(from.eye, to.eye, scene.fold);
+    for (k = 0; k < 3; k++) {
+        now.sky[k] = Mix(from.sky[k], to.sky[k], scene.fold);
+    }
+}
+
 static float levelled;
 
 /* The look in force: the stage's, or the console's, with an event's fold mixed in. */
@@ -295,6 +331,16 @@ static void LookApply(void)
         o->dz = -v[3];
         o->dy = v[4] + 14.0f * sinf(tick * 0.017f + i * 1.7f);
         o->tilt = v[5];
+        if (scene.sag != 0.0f || scene.rock != 0.0f) {
+            HuVecF at;
+            float far;
+
+            mbCameraCenterGet(&at);
+            far = hypotf(o->x - at.x, o->z - at.z) / 1100.0f;
+            far = far > 1.0f ? 1.0f : far;
+            o->dy -= scene.sag * far * (0.75f + 0.25f * sinf(i * 2.4f));
+            o->tilt += scene.rock * far * sinf(i * 4.1f + 0.6f);
+        }
     }
     mp6_world_bend_set(&bend);
 }
@@ -306,6 +352,16 @@ static void StagesExec(OMOBJ *obj)
 
     (void)obj;
     tick++;
+    if (sceneLine >= 0) {
+        SceneLook();
+        LookApply();
+        return;
+    }
+    if (line != lineNow && lineHeld == STAGE_HELD_NONE && GwSystem.turnNo != turnMade && GwSystem.timeTurn >= GwSystem.timeTurnMax) {
+        /* The turn number goes up before the round's minigame. Day or night is about to change, for which the
+         * board is built again: the new stage comes with that. */
+        line = lineNow;
+    }
     if (line != lineNow || night != nightNow) {
         from = now;
         LookGet(line, night, &to);
@@ -398,9 +454,22 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     /* The board is rebuilt after every minigame: start from last turn's stage and ease into this one. */
     nightNow = GwSystem.curTime != FALSE;
     start = LineNow(GwSystem.turnNo > 1 ? 1 : 0);
+    turnMade = GwSystem.turnNo;
+    memset(&scene, 0, sizeof(scene));
+    sceneLine = SceneLineGet(start);
+    if (sceneLine >= 0 && AwakenTest()) {
+        start = LineGet(21, 25);
+        nightNow = TRUE;
+    } else if (sceneLine < 0 && AwakenHas(info) && LineNow(0) >= 0 && info->stage[LineNow(0)].when == MOD_STAGE_LAST_NIGHT) {
+        start = LineNow(0); /* it has been seen: back from a duel, or a loaded game */
+    }
     lineNow = start;
     LookGet(start, nightNow, &now);
     from = to = now;
+    if (sceneLine >= 0) {
+        LookGet(sceneLine, TRUE, &to);
+        scene.wake = now.wake;
+    }
     ease = 1.0f;
     ModelsShow(start, nightNow);
     for (i = 0; i < mdlNum && i < 64; i++) {
@@ -414,6 +483,29 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
         mp6_console_register("fold", "fold <radius> [islands 0-1] [level] [pitch] [zoom] | off -- hold the board's fold", FoldCmd);
         LookApply();
     }
+    AwakenCreate(info, mdl, mdlNum);
+}
+
+int StagesSceneLine(void)
+{
+    return sceneLine;
+}
+
+void StagesSceneSet(const STAGESCENE *s)
+{
+    if (s != NULL) {
+        scene = *s;
+        return;
+    }
+    memset(&scene, 0, sizeof(scene));
+    lineNow = sceneLine;
+    nightNow = GwSystem.curTime != FALSE;
+    sceneLine = -1;
+    LookGet(lineNow, nightNow, &now);
+    from = to = now;
+    ease = 1.0f;
+    ModelsShow(lineNow, nightNow);
+    LookApply();
 }
 
 void StagesKill(void)
@@ -433,6 +525,9 @@ void StagesCamera(float *pitch, float *zoom)
 {
     LOOK s = LookNow();
 
+    if (AwakenCamera()) {
+        return; /* the scene's own */
+    }
     *pitch += s.pitch;
     *zoom *= lookAroundF && s.zoom > 1.0f && !foldHeldF ? 1.0f + (s.zoom - 1.0f) * LOOK_AROUND_ZOOM : s.zoom;
 }

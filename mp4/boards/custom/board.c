@@ -1834,6 +1834,16 @@ static void CustomCreate(void)
             GwSystem.curTime = GwSystem.nextTime = 1; /* test lever: the party starts at night */
             OSReport("[CUSTOM] test: the party starts at night\n");
         }
+        if (getenv("MP6_MOD_TEST_START") != NULL && atoi(getenv("MP6_MOD_TEST_START")) > 1) {
+            int phase; /* test lever: the party starts at this turn of 25 */
+
+            GwSystem.turnMax = 25;
+            GwSystem.turnNo = atoi(getenv("MP6_MOD_TEST_START"));
+            phase = (GwSystem.turnNo - 1) / 3;
+            GwSystem.timeTurn = (GwSystem.turnNo - 1) % 3;
+            GwSystem.curTime = GwSystem.nextTime = phase & 1;
+            OSReport("[CUSTOM] test: the party starts at turn %d\n", GwSystem.turnNo);
+        }
     }
     if (mbSaveNewF || roomStore.board != boardIndex) {
         RoomStoreReset();
