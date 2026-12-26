@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <system_error>
 #include <memory>
@@ -26,7 +27,8 @@ namespace {
 
 /* Dolphin pad bits (dolphin/pad.h); this file does not include game headers. */
 constexpr unsigned short kLeft = 0x0001, kRight = 0x0002, kDown = 0x0004, kUp = 0x0008;
-constexpr unsigned short kTrigZ = 0x0010, kTrigR = 0x0020, kTrigL = 0x0040, kA = 0x0100, kB = 0x0200, kX = 0x0400;
+constexpr unsigned short kTrigZ = 0x0010, kTrigR = 0x0020, kTrigL = 0x0040, kA = 0x0100, kB = 0x0200, kX = 0x0400,
+                         kY = 0x0800;
 
 constexpr int kColumns = 6;
 constexpr int kRows = 3; /* a page of the roster: more entries than this go on further pages */
@@ -45,15 +47,20 @@ enum class Stage { Pick, Difficulty, Ready };
 struct Player {
     bool com = false;
     int pad = 0;
-    int cursor = 0;
-    bool placed = false; /* a CPU cursor has been moved off a taken character */
-    int base = 0; /* the base taken once stage != Pick */
+    /* What is picked: the character, or a pair's lead and then its partner. */
+    struct Choice {
+        int cursor = 0;
+        bool placed = false; /* a cursor that must not start on a taken character has been moved off it */
+        int base = -1;       /* the base taken, once it is */
+    } choice[2];
+    int now = 0; /* the one being picked, or picked last */
     int difficulty = 1;
     Stage stage = Stage::Pick;
 };
 
 std::vector<Entry> g_entries;
 Player g_players[4];
+int g_each = 1; /* characters a player picks: 2 in an eight-player party */
 bool g_toadetteLocked;
 int g_page; /* the page shown: that of the cursor moved last */
 int g_maxDifficulty = 2;
@@ -80,24 +87,25 @@ std::string escape(const std::string &s)
 }
 
 /* The player holding this base, or -1. */
-int holder(int base, int except)
+int holder(int base)
 {
     for (int i = 0; i < 4; ++i)
-        if (i != except && g_players[i].stage != Stage::Pick && g_players[i].base == base) return i;
+        for (const auto &c : g_players[i].choice)
+            if (c.base == base) return i;
     return -1;
 }
 
 bool base_allowed(int base) { return !(g_toadetteLocked && base == kToadette); }
 
-bool base_free(int base, int player) { return base_allowed(base) && holder(base, player) < 0; }
+bool base_free(int base) { return base_allowed(base) && holder(base) < 0; }
 
 /* Steps a costume's base to the next free one. */
-bool cycle_base(Entry &e, int player, int step)
+bool cycle_base(Entry &e, int step)
 {
     const int count = mp6::skins::slot_count();
     for (int i = 1; i < count; ++i) {
         const int b = (e.base + step * i + count * i) % count;
-        if (base_free(b, player)) {
+        if (base_free(b)) {
             e.base = b;
             return true;
         }
@@ -208,23 +216,41 @@ private:
         const int com = active_com();
         std::string out;
 
-        /* the four players along the top */
+        /* the four players along the top, a pair side by side with its one controller's tag */
         for (int p = 0; p < 4; ++p) {
             const Player &pl = g_players[p];
-            const Entry &e = g_entries[pl.cursor];
-            const float cx = 176.0f + 96.0f * p;
-            const bool choosing = pl.stage == Stage::Pick && (!pl.com || p == com);
-            const bool picked = pl.stage != Stage::Pick;
-            out += image(picked || choosing ? face(e, picked) : g_ui + (pl.com ? "/cpu_face.png" : "/man_face.png"),
-                         cx - 30, 6, 60, 60);
-            out += image(g_ui + "/tag_" + (pl.com ? "cpu" : kSeat[p]) + ".png", cx - 22, 57, 44, 22);
-            if (choosing || picked) {
-                out += text(escape(e.name), cx, 78, 12);
-                if (pl.com && picked) {
-                    out += image(g_ui + "/tag_" + kDifficulty[pl.difficulty] + ".png", cx - 22, 92, 44, 22);
-                    if (pl.stage == Stage::Difficulty) out += text("&lt;", cx - 34, 95, 14) + text("&gt;", cx + 34, 95, 14);
-                } else if (e.model >= 0) {
-                    out += text(std::string("as ") + base_name(e.base), cx, 93, 10);
+            const float cx = g_each > 1 ? 119.0f + 134.0f * p : 176.0f + 96.0f * p;
+            const bool turn = !pl.com || p == com;
+            std::string names, bases;
+            bool costume = false, shown = true;
+            for (int k = 0; k < g_each; ++k) {
+                const auto &ch = pl.choice[k];
+                const Entry &e = g_entries[ch.cursor];
+                const bool picked = ch.base >= 0;
+                const bool choosing = !picked && turn && k == pl.now;
+                const float fx = g_each > 1 ? cx + 58.0f * k - 29.0f : cx;
+                const float size = g_each > 1 ? 54.0f : 60.0f;
+                if (picked || choosing) {
+                    out += image(face(e, picked), fx - size / 2, 6, size, size);
+                    names += (k ? " &amp; " : "") + escape(e.name);
+                    bases += std::string(k ? " &amp; " : "") + base_name(picked ? ch.base : e.base);
+                    costume = costume || e.model >= 0;
+                } else {
+                    out += image(g_ui + (pl.com ? "/cpu_face.png" : "/man_face.png"), fx - size / 2, 6, size, size);
+                    shown = shown && k > 0;
+                }
+            }
+            out += image(g_ui + "/tag_" + (pl.com ? "cpu" : kSeat[p]) + ".png", cx - 22, g_each > 1 ? 52 : 57, 44, 22);
+            if (shown) {
+                /* two costumes' names can be long: shrink them to the pair's width */
+                const float size = g_each > 1 ? std::min(12.0f, 250.0f / float(names.size())) : 12.0f;
+                out += text(names, cx, g_each > 1 ? 75 : 78, size);
+                if (pl.com && pl.stage != Stage::Pick) {
+                    const float y = g_each > 1 ? 88.0f : 92.0f;
+                    out += image(g_ui + "/tag_" + kDifficulty[pl.difficulty] + ".png", cx - 22, y, 44, 22);
+                    if (pl.stage == Stage::Difficulty) out += text("&lt;", cx - 34, y + 3, 14) + text("&gt;", cx + 34, y + 3, 14);
+                } else if (costume) {
+                    out += text("as " + bases, cx, g_each > 1 ? 90 : 93, g_each > 1 ? 9 : 10);
                 }
             }
         }
@@ -240,11 +266,13 @@ private:
             bool mine = false;
             std::string marks;
             int here = 0;
-            for (int p = 0; p < 4; ++p) {
+            for (int n = 0; n < 4 * g_each; ++n) {
+                const int p = n / g_each;
                 const Player &pl = g_players[p];
-                const bool choosing = pl.stage == Stage::Pick && (!pl.com || p == com);
-                if ((!choosing && pl.stage == Stage::Pick) || pl.cursor != int(i)) continue;
-                mine = mine || pl.stage != Stage::Pick;
+                const auto &ch = pl.choice[n % g_each];
+                const bool choosing = ch.base < 0 && n % g_each == pl.now && (!pl.com || p == com);
+                if ((!choosing && ch.base < 0) || ch.cursor != int(i)) continue;
+                mine = mine || ch.base >= 0;
                 const char *seat = pl.com ? "cpu" : kSeat[p];
                 const float grow = choosing ? 6.0f : 2.0f;
                 marks += image(g_ui + "/ring_" + seat + ".png", cx - size / 2 - grow, y - grow, size + 2 * grow,
@@ -252,22 +280,30 @@ private:
                 marks += image(g_ui + "/tag_" + seat + ".png", cx - size / 2 - 8 + 26.0f * here, y - 8, 34, 17);
                 ++here;
             }
-            const bool taken = !mine && (holder(e.base, -1) >= 0 || !base_allowed(e.base));
+            const bool taken = !mine && !base_free(e.base);
             out += image(face(e, mine), cx - size / 2, y, size, size, taken ? "taken" : "");
             out += marks;
         }
         bool costume = false; /* someone choosing is on a model: say what L / R do */
         for (int p = 0; p < 4; ++p) {
             const Player &pl = g_players[p];
-            if (pl.stage == Stage::Pick && (!pl.com || p == com) && g_entries[pl.cursor].model >= 0) costume = true;
+            if (pl.stage == Stage::Pick && (!pl.com || p == com) && g_entries[pl.choice[pl.now].cursor].model >= 0) costume = true;
         }
         std::string hint = g_status;
         if (hint.empty()) {
             if (pages > 1) hint = "Page " + std::to_string(page + 1) + " / " + std::to_string(pages) + "  (Z: next)";
             if (costume) hint += std::string(hint.empty() ? "" : " | ") + "L / R: change who it plays as";
+            if (g_each > 1 && com >= 0) hint += std::string(hint.empty() ? "" : " | ") + "Y: pick the rest at random";
         }
         if (!hint.empty()) out += text(hint, 320, 324, 11);
         if (auto *s = mDocument->GetElementById("stage")) s->SetInnerRML(out);
+        if (const char *dump = std::getenv("MP6_TEST_COSTUME_DUMP")) { /* tests: frame grabs lack the UI */
+            static int number;
+            if (FILE *f = std::fopen((std::string(dump) + std::to_string(number++) + ".rml").c_str(), "wb")) {
+                std::fwrite(out.data(), 1, out.size(), f);
+                std::fclose(f);
+            }
+        }
     }
 };
 
@@ -288,7 +324,8 @@ bool apply()
 {
     int wanted[16];
     std::fill(std::begin(wanted), std::end(wanted), -1);
-    for (const Player &p : g_players) wanted[p.base] = g_entries[p.cursor].model;
+    for (const Player &p : g_players)
+        for (int k = 0; k < g_each; ++k) wanted[p.choice[k].base] = g_entries[p.choice[k].cursor].model;
     if (mp6::skins::building()) return false;
     for (int slot = 0; slot < mp6::skins::slot_count(); ++slot) {
         const int model = wanted[slot];
@@ -307,29 +344,80 @@ bool apply()
     return true;
 }
 
+/* Moves a cursor off a taken character, to the first free one. */
+void place_free(Player::Choice &c)
+{
+    c.placed = true;
+    for (size_t e = 0; !base_free(g_entries[c.cursor].base) && e < g_entries.size(); ++e)
+        if (base_free(g_entries[e].base)) c.cursor = int(e);
+}
+
+/* The character under the cursor is the player's: on to the partner, or done. */
+void take(Player &p)
+{
+    auto &c = p.choice[p.now];
+    c.base = g_entries[c.cursor].base;
+    if (p.now + 1 < g_each) ++p.now;
+    else p.stage = p.com ? Stage::Difficulty : Stage::Ready;
+}
+
+/* Back to picking the last character. */
+void untake(Player &p)
+{
+    p.choice[p.now].base = -1;
+    p.stage = Stage::Pick;
+}
+
+/* The computers' characters not picked yet, any free ones; their difficulty as it stands. */
+void pick_rest()
+{
+    static bool seeded = false;
+    if (!seeded) std::srand(unsigned(std::time(nullptr)));
+    seeded = true;
+    for (Player &p : g_players) {
+        if (!p.com) continue;
+        while (p.stage == Stage::Pick) {
+            std::vector<int> open;
+            for (size_t e = 0; e < g_entries.size(); ++e)
+                if (g_entries[e].model < 0 && base_free(g_entries[e].base)) open.push_back(int(e));
+            p.choice[p.now].cursor = open[size_t(std::rand()) % open.size()];
+            p.choice[p.now].placed = true;
+            take(p);
+        }
+        p.stage = Stage::Ready;
+    }
+}
+
+bool screen_up()
+{
+    const char *env = std::getenv("MP6_COSTUME_SELECT");
+    if (env != nullptr && std::strcmp(env, "0") == 0) return false;
+    if (!aurora::rmlui::is_initialized()) return false;
+    /* without the art porting/menu_art.py extracts, the retail cards stay */
+    std::error_code error;
+    return std::filesystem::exists(std::filesystem::path(mp6::skins::menu_art()) / "face0_0.png", error);
+}
+
 } // namespace
 
 extern "C" int mp6CostumeSelectAvailable(void)
 {
-    const char *env = std::getenv("MP6_COSTUME_SELECT");
-    if (env != nullptr && std::strcmp(env, "0") == 0) return 0;
-    if (!aurora::rmlui::is_initialized() || mp6::skins::model_count() == 0) return 0;
-    /* without the art porting/menu_art.py extracts, the retail cards stay */
-    const std::filesystem::path preview(mp6::skins::model_preview(0));
-    std::error_code error;
-    return std::filesystem::exists(preview.parent_path().parent_path().parent_path() / "ui" / "face0_0.png", error);
+    return screen_up() && mp6::skins::model_count() != 0;
 }
 
-extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toadetteLocked, int maxDifficulty)
+extern "C" int mp6CostumeSelectPairsAvailable(void)
+{
+    return screen_up();
+}
+
+extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int pairs, int toadetteLocked, int maxDifficulty)
 {
     mp6::skins::poll();
     g_entries.clear();
+    g_ui = mp6::skins::menu_art();
     for (int s = 0; s < mp6::skins::slot_count(); ++s) g_entries.push_back({ mp6::skins::slot(s).label, "", -1, s });
-    for (int m = 0; m < mp6::skins::model_count(); ++m)
-        {
+    for (int m = 0; m < mp6::skins::model_count(); ++m) {
         const std::filesystem::path preview(mp6::skins::model_preview(m));
-        /* <library>/models/<id>/preview.png: the retail art is <library>/ui */
-        if (!preview.empty()) g_ui = (preview.parent_path().parent_path().parent_path() / "ui").generic_string();
         g_entries.push_back({ mp6::skins::model_name(m), preview.parent_path().generic_string(), m, mp6::skins::model_base(m) });
     }
     g_toadetteLocked = toadetteLocked != 0;
@@ -340,23 +428,25 @@ extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toad
         p.com = players[i].isCom != 0;
         p.pad = players[i].padNo & 3;
         p.difficulty = std::clamp(players[i].difficulty, 0, maxDifficulty);
-        p.cursor = i;
         /* Start on last time's pick: its costume if one is on, else the character itself. */
-        const int c = players[i].character;
-        if (c >= 0 && c < mp6::skins::slot_count()) {
-            p.cursor = c;
-            const int model = mp6::skins::selected(c);
+        const int last[2] = { players[i].character, players[i].partner };
+        for (int k = 0; k < 2; ++k) {
+            p.choice[k].cursor = i + 4 * k;
+            if (last[k] < 0 || last[k] >= mp6::skins::slot_count()) continue;
+            p.choice[k].cursor = last[k];
+            const int model = mp6::skins::selected(last[k]);
             for (size_t e = 0; e < g_entries.size(); ++e)
                 if (model >= 0 && g_entries[e].model == model) {
-                    p.cursor = int(e);
-                    g_entries[e].base = c;
+                    p.choice[k].cursor = int(e);
+                    g_entries[e].base = last[k];
                 }
         }
     }
+    g_each = pairs ? 2 : 1;
     g_page = 0;
     for (const Player &p : g_players)
         if (!p.com) {
-            g_page = p.cursor / kPerPage;
+            g_page = p.choice[0].cursor / kPerPage;
             break;
         }
     g_done = 0;
@@ -418,45 +508,53 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
         const unsigned short btn = btnDown[pad];
         const unsigned short dir = dirRep[pad] | (btn & (kLeft | kRight | kDown | kUp)); /* stick or d-pad */
         if (p.stage == Stage::Pick) {
-            /* a CPU whose turn starts on a taken character jumps to the first free one */
-            if (p.com && !p.placed) {
-                p.placed = true;
-                g_page = -1; /* its page, set below */
-                for (int e = 0; !base_free(g_entries[p.cursor].base, i) && e < count; ++e)
-                    if (base_free(g_entries[e].base, i)) p.cursor = e;
+            auto &ch = p.choice[p.now];
+            /* a CPU's cursor, and a partner's, starts on a free character */
+            if ((p.com || p.now > 0) && !ch.placed) {
+                place_free(ch);
+                if (p.com) g_page = -1; /* its page, set below */
                 g_dirty = true;
             }
-            if (g_page < 0) g_page = p.cursor / kPerPage;
-            int c = move_cursor(p.cursor, dir);
+            if (g_page < 0) g_page = ch.cursor / kPerPage;
+            int c = move_cursor(ch.cursor, dir);
             if ((btn & kTrigZ) && page_count() > 1)
                 c = std::min((c / kPerPage + 1) % page_count() * kPerPage + c % kPerPage, count - 1);
             if (dir || btn) g_page = c / kPerPage; /* show the page of whoever is acting */
-            if (c != p.cursor) {
-                p.cursor = c;
+            if (c != ch.cursor) {
+                ch.cursor = c;
                 *sound = MP6_COSTUME_SE_MOVE;
                 g_dirty = true;
             }
-            Entry &e = g_entries[p.cursor];
+            Entry &e = g_entries[ch.cursor];
             if (btn & (kTrigL | kTrigR)) {
-                const bool ok = e.model >= 0 && cycle_base(e, i, (btn & kTrigR) ? 1 : -1);
+                const bool ok = e.model >= 0 && cycle_base(e, (btn & kTrigR) ? 1 : -1);
                 *sound = ok ? MP6_COSTUME_SE_MOVE : MP6_COSTUME_SE_NO;
                 g_dirty = true;
             }
             if (btn & kA) {
                 /* a costume whose character is taken moves to the next free one, shown before a second A */
-                if (base_free(e.base, i)) {
-                    p.base = e.base;
-                    p.stage = p.com ? Stage::Difficulty : Stage::Ready;
+                if (base_free(e.base)) {
+                    take(p);
+                    if (p.stage == Stage::Pick) p.choice[p.now].placed = false; /* someone may have taken it since */
                     *sound = MP6_COSTUME_SE_PICK;
-                    *voice = p.base;
-                    mp6::skins::preview_voice(p.base, e.model);
+                    *voice = ch.base;
+                    mp6::skins::preview_voice(ch.base, e.model);
                 } else {
-                    if (e.model >= 0) cycle_base(e, i, 1);
+                    if (e.model >= 0) cycle_base(e, 1);
                     *sound = MP6_COSTUME_SE_NO;
                 }
                 g_dirty = true;
+            } else if ((btn & kY) && p.com && g_each > 1) {
+                pick_rest();
+                *sound = MP6_COSTUME_SE_PICK;
+                g_dirty = true;
             } else if (btn & kB) {
-                if (p.com) { /* back to the previous CPU, or to the last human */
+                if (p.now > 0) { /* the partner's turn: back to the lead */
+                    --p.now;
+                    untake(p);
+                    *sound = MP6_COSTUME_SE_BACK;
+                    g_dirty = true;
+                } else if (p.com) { /* back to the previous CPU, or to the last human */
                     int prev = -1;
                     for (int j = i - 1; j >= 0 && prev < 0; --j)
                         if (g_players[j].com) prev = j;
@@ -464,7 +562,7 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
                     else {
                         for (int j = 3; j >= 0; --j)
                             if (!g_players[j].com) {
-                                g_players[j].stage = Stage::Pick;
+                                untake(g_players[j]);
                                 prev = j;
                                 break;
                             }
@@ -488,12 +586,12 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
                 *sound = MP6_COSTUME_SE_PICK;
                 g_dirty = true;
             } else if (btn & kB) {
-                p.stage = Stage::Pick;
+                untake(p);
                 *sound = MP6_COSTUME_SE_BACK;
                 g_dirty = true;
             }
         } else if ((btn & kB) && !p.com) {
-            p.stage = Stage::Pick;
+            untake(p);
             g_done = 0;
             *sound = MP6_COSTUME_SE_BACK;
             g_dirty = true;
@@ -503,12 +601,14 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
     {   /* test scripts: each player's cursor and stage as they change */
         static int seen[4] = { -1, -1, -1, -1 };
         for (int i = 0; i < 4; ++i) {
-            const int now = g_players[i].cursor * 10 + int(g_players[i].stage);
+            const Player &p = g_players[i];
+            const int cursor = p.choice[p.now].cursor;
+            const int now = (cursor * 10 + p.now) * 10 + int(p.stage);
             if (now == seen[i]) continue;
             seen[i] = now;
             char value[24];
-            std::snprintf(value, sizeof(value), "p%d%s_%d_%d", i + 1, g_players[i].com ? "com" : "", g_players[i].cursor,
-                          int(g_players[i].stage));
+            std::snprintf(value, sizeof(value), "p%d%s%s_%d_%d", i + 1, p.com ? "com" : "", p.now ? "b" : "", cursor,
+                          int(p.stage));
             mp6_event_post("costume.cursor", g_page, value);
         }
     }
@@ -527,7 +627,8 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
         return MP6_COSTUME_RUNNING;
     }
     for (int i = 0; i < 4; ++i) {
-        players[i].character = g_players[i].base;
+        players[i].character = g_players[i].choice[0].base;
+        players[i].partner = g_each > 1 ? g_players[i].choice[1].base : -1;
         if (g_players[i].com) players[i].difficulty = g_players[i].difficulty;
     }
     close_view();

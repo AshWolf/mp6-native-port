@@ -447,25 +447,58 @@ int mp6_enh_ambient_occlusion(void)
     return ab >= 0 ? ab : enh_configured_ambient_occlusion();
 }
 
-/* "8-Player Teams" (include/mp6_eight_player.h). */
-static int g_eightPlayer;
+/* Eight-player parties (include/mp6_eight_player.h). */
+static int g_eightRemembered; /* game.eight_player */
+static int g_eightPublished;  /* the launcher's config is in use: a normal start, not a scripted one */
+static int g_eightParty = -1; /* what the menus said about this party; -1: they have not */
+void (*mp6_eight_player_save_hook)(int on);
+int (*mp6_eight_player_files_hook)(void);
 
-int mp6_eight_player_env_override(void)
+/* MP7_8P: 1, 0, or -1 when not set. */
+static int eight_env(void)
 {
     const char *value = getenv("MP7_8P");
-    return value != NULL && value[0] != '\0';
+    if (value == NULL || value[0] == '\0') return -1;
+    return !(value[0] == '0' && value[1] == '\0');
+}
+
+int mp6_eight_player_off(void)
+{
+    return eight_env() == 0;
+}
+
+int mp6_eight_player_remembered(void)
+{
+    const int env = eight_env();
+    return env >= 0 ? env : g_eightRemembered;
 }
 
 int mp6_eight_player_enabled(void)
 {
-    const char *value = getenv("MP7_8P");
-    if (value != NULL && value[0] != '\0') return !(value[0] == '0' && value[1] == '\0');
-    return g_eightPlayer;
+    if (mp6_eight_player_off()) return 0;
+    return g_eightParty >= 0 ? g_eightParty : mp6_eight_player_remembered();
+}
+
+void mp6_eight_player_party_set(int on)
+{
+    g_eightParty = on ? 1 : 0;
 }
 
 void mp6_eight_player_set_enabled(int enabled)
 {
-    g_eightPlayer = enabled ? 1 : 0;
+    g_eightRemembered = enabled ? 1 : 0;
+    g_eightPublished = 1;
+}
+
+void mp6_eight_player_remember(int on)
+{
+    g_eightRemembered = on ? 1 : 0;
+    if (mp6_eight_player_save_hook != NULL) mp6_eight_player_save_hook(g_eightRemembered);
+}
+
+int mp6_eight_player_files(void)
+{
+    return mp6_eight_player_files_hook != NULL && mp6_eight_player_files_hook();
 }
 
 int mp6_enh_heap_scale(void)
@@ -482,8 +515,12 @@ int mp6_enh_heap_scale(void)
     enh_base(&v);
     (void)enh_env_int("MP6_ENH_HEAP_SCALE", &v.heapScale);
     mp6_enh_values_sanitize(&v);
-    /* MP7 eight-player games overflow the DVD heap below x4. */
-    if (mp6_eight_player_enabled() && v.heapScale < 4) return 4;
+    /* MP7's eight-player games overflow the DVD heap below x4, and it is sized once, at boot: with the
+     * files there, size it for them, so that the menu's choice needs no restart. */
+    if (v.heapScale < 4 && !mp6_eight_player_off()) {
+        if (eight_env() == 1) return 4;
+        if (g_eightPublished && getenv("MP6_ENH_HEAP_SCALE") == NULL && mp6_eight_player_files()) return 4;
+    }
     return v.heapScale;
 }
 

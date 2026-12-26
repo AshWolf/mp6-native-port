@@ -157,6 +157,16 @@ static void mp6_launcher_enh_store(const Mp6EnhValues *v)
     g_cfg.ambientOcclusion = v->ambientOcclusion;
 }
 
+static void mp6_launcher_config_save(void);
+
+/* Party Mode's rules were confirmed: the next party's menu starts on the same mode. */
+static void mp6_launcher_note_eight_player(int on)
+{
+    if (!g_launcherMode || g_cfg.eightPlayer == on) return;
+    g_cfg.eightPlayer = on;
+    mp6_launcher_config_save();
+}
+
 /* Publish the user's six settings to the seam every consumer reads. Called
  * after a config load and after every settings change. NEVER called in
  * automation mode -- that is what keeps mp6_enh_*() answering retail there,
@@ -173,6 +183,7 @@ static void mp6_launcher_publish_enh(void)
     mp6_shop_odds_set_enabled(g_cfg.fixShopOdds);
     mp6_quick_match_set_enabled(g_cfg.quickMatch);
     mp6_eight_player_set_enabled(g_cfg.eightPlayer);
+    mp6_eight_player_save_hook = mp6_launcher_note_eight_player;
     mp6_quick_play_set_speed(g_cfg.quickPlay);
     mp6_mg_mode_set(g_cfg.minigames);
     mp6_mic_set_enabled(g_cfg.microphone);

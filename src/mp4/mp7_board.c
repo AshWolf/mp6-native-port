@@ -44,16 +44,34 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
     X(m783, 82, 0x51, 0x19f)
 
 static int g_first = -1, g_num;
-static int g_partner[4] = { -1, -1, -1, -1 };
+/* The four pairs, by character: the turn-order roll renumbers the players. */
+static int g_lead[4] = { -1, -1, -1, -1 }, g_mate[4] = { -1, -1, -1, -1 };
 static int g_home[4] = { -1, -1, -1, -1 }; /* the board's character while the partner plays */
 static int g_draw8, g_since; /* minigames since the last eight-player one */
 
 int32_t mp7_dvd_path_to_entrynum(const char *path); /* src/mp4/mp4_dvd.c */
-int mp6_enh_heap_scale(void);                       /* src/enh/mp6_enhancements.c */
+unsigned int mp6_heap_scale_active(void);           /* src/os/heap_scale.c */
 /* board/player.c (patch): a board model of any character, with the board's motion list. */
 MBMODELID mbPlayerCharModelCreate(int charNo);
 
-static int g_picked;
+static int g_paired; /* g_lead and g_mate are this party's */
+
+static int FilesPresent(void)
+{
+    static int found = -1;
+    if (found < 0) found = mp7_dvd_path_to_entrynum("dll/m780dll.rel") >= 0;
+    return found;
+}
+
+__attribute__((constructor)) static void FilesHook(void)
+{
+    mp6_eight_player_files_hook = FilesPresent;
+}
+
+int mp6_eight_player_available(void)
+{
+    return !mp6_eight_player_off() && mp6_heap_scale_active() >= 4 && FilesPresent();
+}
 
 /* MP7's English text. Kept in the image: a window takes a message as a 32-bit address. */
 static u8 g_mess[0x30000];
@@ -154,12 +172,11 @@ void mp7_board_init(void)
     };
     int count, i, j;
 
-    for (i = 0; i < 4; i++) g_partner[i] = -1; /* a new party */
-    g_picked = 0;
+    g_paired = 0; /* a new party, or one resumed: mp7_board_restore reads its pairs */
     g_since = 0;
-    for (i = 0; i < 4; i++) g_home[i] = -1;
+    for (i = 0; i < 4; i++) g_home[i] = g_lead[i] = -1;
     if (g_first >= 0 || !mp6_eight_player_enabled()) return;
-    if (mp7_dvd_path_to_entrynum("dll/m780dll.rel") < 0) {
+    if (!FilesPresent()) {
         OSReport("[MP7] eight-player: no Mario Party 7 disc files (mp7-disc), playing as usual\n");
         return;
     }
@@ -247,8 +264,7 @@ int mp7_board_drew8(void)
 
 int mp7_board_active(void)
 {
-    /* The heap was sized at boot: turning the setting on takes a restart. */
-    return g_num > 0 && mp6_eight_player_enabled() && mp6_enh_heap_scale() >= 4 && GWPartyGet() != FALSE
+    return g_num > 0 && mp6_eight_player_enabled() && mp6_heap_scale_active() >= 4 && GWPartyGet() != FALSE
            && !GWTeamFGet();
 }
 
@@ -258,151 +274,117 @@ int mp7_board_offers(int type, int no)
     return !mp7_board_row(no);
 }
 
-int mp7_board_partner(int player)
+/* ---- the pairs ---------------------------------------------------------------------------- */
+
+#define CHAR_NUM 11 /* Mario to Toadette */
+
+/* The board's character of a player, also while the partner plays a minigame. */
+static int LeadOf(int player)
+{
+    return g_home[player] >= 0 ? g_home[player] : GwPlayerConf[player].charNo;
+}
+
+/* Which pair a board player leads, or -1. */
+static int PairOf(int player)
+{
+    int lead, i, k;
+
+    for (k = 0; k < 2; k++) {
+        lead = k == 0 ? LeadOf(player) : GwPlayer[player].charNo;
+        for (i = 0; i < 4; i++) {
+            if (g_lead[i] == lead) return i;
+        }
+    }
+    return -1;
+}
+
+/* Starts that skip the menus: MP7_PARTNERS=a,b,c,d, else the first characters nobody has. */
+static void PairsFill(void)
 {
     const char *want = getenv("MP7_PARTNERS");
     int used = 0, i, c;
 
-    if (g_partner[player] >= 0) return g_partner[player];
     for (i = 0; i < 4; i++) {
-        used |= 1 << GwPlayerConf[i].charNo;
-        if (g_partner[i] >= 0) used |= 1 << g_partner[i]; /* a later team may have chosen already */
+        g_lead[i] = LeadOf(i);
+        used |= 1 << g_lead[i];
     }
-    for (i = 0; i <= player; i++) {
+    for (i = 0; i < 4; i++) {
         c = -1;
         if (want != NULL && *want) {
             c = atoi(want);
             want = strchr(want, ',');
             if (want != NULL) want++;
         }
-        if (g_partner[i] >= 0) continue;
-        if (c < 0 || c > 7 || (used & (1 << c))) {
+        if (c < 0 || c >= CHAR_NUM || (used & (1 << c))) {
             for (c = 0; used & (1 << c); c++) {}
         }
         used |= 1 << c;
-        g_partner[i] = c;
+        g_mate[i] = c;
     }
-    return g_partner[player];
+    g_paired = 1;
 }
 
-/* ---- the partner picker ------------------------------------------------------------------- */
-
-static const char *const kNames[8] = { "Mario", "Luigi", "Peach", "Yoshi", "Wario", "Daisy", "Waluigi", "Toad" };
-
-static const char *NameOf(int charNo)
+int mp7_board_partner(int player)
 {
-    static const char *const more[3] = { "Boo", "Koopa\020Kid", "Toadette" };
-    if (charNo >= 0 && charNo < 8) return kNames[charNo];
-    return charNo >= 8 && charNo < 11 ? more[charNo - 8] : "?";
-}
+    int pair = PairOf(player);
 
-/* A choice window for board player `player`; `used` characters are not offered. The message codes:
- * \n new line, \017 a choice, \020 a space, \202 a comma, \302 "!". */
-static int Ask(int player, int used)
-{
-    static char text[256];
-    int chars[8], n = 0, len, c, choice;
-    int turn = GwSystem.turnPlayerNo;
-
-    /* By name: the turn order has renumbered the players by now. */
-    len = snprintf(text, sizeof(text), "%s\202\020pick\020your\020partner\302\n", NameOf(GwPlayer[player].charNo));
-    for (c = 0; c < 8; c++) {
-        if (used & (1 << c)) continue;
-        len += snprintf(text + len, sizeof(text) - (size_t)len, "\017%s%s", kNames[c],
-                        (n % 4) == 3 ? "\n" : "\020\020");
-        chars[n++] = c;
+    if (pair < 0) {
+        PairsFill();
+        pair = PairOf(player);
     }
-    GwSystem.turnPlayerNo = player; /* the window answers to this player's controller */
-    do {
-        mbWinCreateChoice(MBWIN_TYPE_EVENT, (u32)(uintptr_t)text, -1, 0); /* title + 2 rows */
-        mbWinTopWait();
-        choice = mbWinTopChoiceGet();
-    } while (choice < 0 || choice >= n);
-    GwSystem.turnPlayerNo = turn;
-    return chars[choice];
+    return g_mate[pair];
 }
 
-/* The characters already leading or partnered, as bits. */
-static int Taken(void)
+/* The partners go into the party's save with the board state, in the players' order: two bytes only Solo Mode's story
+ * would use (MP6 never reads or writes them). A four-player party has zeros there, which are no pairs. */
+static void PairsKeep(const int mate[4])
 {
-    int i, used = 0;
+    GwSystem.storyCharBit = (u8)(mate[0] | mate[1] << 4);
+    GwSystem.storyChar = (s8)(mate[2] | mate[3] << 4);
+}
+
+static int PairsKept(int lead[4], int mate[4])
+{
+    int bits = GwSystem.storyCharBit | (u8)GwSystem.storyChar << 8, used = 0, i;
+
     for (i = 0; i < 4; i++) {
-        used |= 1 << GwPlayer[i].charNo;
-        if (g_partner[i] >= 0) used |= 1 << g_partner[i];
+        lead[i] = GwPlayer[i].charNo;
+        used |= 1 << lead[i];
     }
-    return used;
-}
-
-/* The partners go into the party's save with the board state, in two bytes only Solo Mode's story would use (MP6 never
- * reads or writes them), so that a party that is resumed does not ask again. */
-extern BOOL mbSaveNewF; /* board/board.c */
-
-static void PartnersKeep(void)
-{
-    GwSystem.storyCharBit = (u8)(g_partner[0] | g_partner[1] << 4);
-    GwSystem.storyChar = (s8)(g_partner[2] | g_partner[3] << 4);
-}
-
-static int PartnersBack(void)
-{
-    int kept[4] = { GwSystem.storyCharBit & 15, GwSystem.storyCharBit >> 4, GwSystem.storyChar & 15, (GwSystem.storyChar >> 4) & 15 };
-    int i, used = 0;
-
-    for (i = 0; i < 4; i++) used |= 1 << GwPlayer[i].charNo;
     for (i = 0; i < 4; i++) {
-        if (kept[i] > 7 || (used & (1 << kept[i]))) return 0; /* saved with four players, or by an older version */
-        used |= 1 << kept[i];
+        mate[i] = bits >> (4 * i) & 15;
+        if (mate[i] >= CHAR_NUM || (used & (1 << mate[i]))) return 0;
+        used |= 1 << mate[i];
     }
-    for (i = 0; i < 4; i++) g_partner[i] = kept[i];
     return 1;
+}
+
+int mp7_board_pairs_saved(void)
+{
+    int lead[4], mate[4];
+    return PairsKept(lead, mate);
+}
+
+void mp7_board_pairs_set(const int *mates)
+{
+    static const int none[4];
+    PairsKeep(mates != NULL ? mates : none); /* the board reads them back (mp7_board_restore) */
 }
 
 void mp7_board_pick(void)
 {
-    static char text[256];
-    int i, j, len;
+    int mate[4], i;
 
-    if (!mp7_board_active() || g_picked) return;
-    if (!mbSaveNewF && PartnersBack()) {
-        OSReport("[MP7] partners from the save: %d %d %d %d\n", g_partner[0], g_partner[1], g_partner[2], g_partner[3]);
-        g_picked = 1;
-        mp7_board_follow_create();
-        for (i = 0; i < 4; i++) mbStatusPartnerSet(i, g_partner[i]);
-        return;
-    }
-    for (i = 0; i < 4; i++) g_partner[i] = -1;
-    /* Nothing has faded the board in yet (the turn does that): do it to show the windows, and put
-     * it back after. */
-    mbCameraFocusPlayerSet(0);
-    mbWipeFadeIn();
-    mbWipeWait();
-    /* People choose first, then the computers take from who is left. */
-    for (j = 0; j < 4; j++) {
-        i = j;
-        if (GwPlayer[i].comF || getenv("MP7_PARTNERS") != NULL) continue;
-        mbCameraFocusPlayerSet(i);
-        g_partner[i] = Ask(i, Taken());
-    }
-    for (i = 0; i < 4; i++) {
-        if (g_partner[i] < 0) (void)mp7_board_partner(i);
-        OSReport("[MP7] team %d: character %d with %d\n", i, GwPlayer[i].charNo, g_partner[i]);
-    }
-    g_picked = 1;
-    PartnersKeep();
-    mp7_board_follow_create();
-    for (i = 0; i < 4; i++) mbStatusPartnerSet(i, g_partner[i]);
+    if (!mp7_board_active() || !g_paired) return;
+    for (i = 0; i < 4; i++) mate[i] = mp7_board_partner(i);
+    PairsKeep(mate);
+}
 
-    len = 0;
-    for (i = 0; i < 4; i++) {
-        len += snprintf(text + len, sizeof(text) - (size_t)len, "%s\020and\020%s%s", NameOf(GwPlayer[i].charNo),
-                        NameOf(g_partner[i]), i < 3 ? "\n" : "");
-    }
-    /* Closes itself once A is pressed (a computer's window does that alone). Never mbWinKill a
-     * window that may have closed: it drops another window from the board's stack. */
-    mbWinCreate(4, (u32)(uintptr_t)text, -1); /* four rows: the teams */
-    mbWinTopWait();
-    mbWipeFadeOut();
-    mbWipeWait();
+static const char *NameOf(int charNo)
+{
+    static const char *const names[CHAR_NUM] = { "Mario", "Luigi", "Peach", "Yoshi", "Wario", "Daisy", "Waluigi",
+                                                 "Toad", "Boo", "Koopa\020Kid", "Toadette" };
+    return charNo >= 0 && charNo < CHAR_NUM ? names[charNo] : "?";
 }
 
 /* ---- who plays an ordinary minigame ------------------------------------------------------- */
@@ -477,7 +459,7 @@ void mp7_board_played(int no)
 
 int mp7_board_wants_pick(int no)
 {
-    return mp7_board_active() && g_picked && !mp7_board_row(no);
+    return mp7_board_active() && g_paired && !mp7_board_row(no);
 }
 
 void mp7_board_restore(void)
@@ -488,16 +470,20 @@ void mp7_board_restore(void)
         GwPlayerConf[i].charNo = (s16)g_home[i];
         g_home[i] = -1;
     }
+    if (g_paired || !mp7_board_active()) return;
+    if (PairsKept(g_lead, g_mate)) g_paired = 1; /* the menu's choice, or the save's */
+    else PairsFill();
+    for (i = 0; i < 4; i++) OSReport("[MP7] pair %d: character %d with %d\n", i, g_lead[i], g_mate[i]);
 }
 
 int mp7_board_shown_partner(int player)
 {
-    return g_picked && player >= 0 && player < 4 && mp7_board_active() ? g_partner[player] : -1;
+    return g_paired && player >= 0 && player < 4 && mp7_board_active() ? mp7_board_partner(player) : -1;
 }
 
 /* ---- the partners on the board ------------------------------------------------------------ */
 
-static MBMODELID g_follow[4];
+static MBMODELID g_follow[4]; /* by pair, as g_mate */
 static int g_followMot[4];
 
 void mbObjOffsetGet(MBMODELID modelId, HuVecF *offset);
@@ -505,16 +491,17 @@ void mbObjOffsetSet(MBMODELID modelId, float x, float y, float z);
 
 static void FollowExec(OMOBJ *obj)
 {
-    int i;
+    int player;
     (void)obj;
-    for (i = 0; i < 4; i++) {
-        MBMODELID lead = mbPlayerObjIDGet(i);
+    for (player = 0; player < 4; player++) {
+        MBMODELID lead = mbPlayerObjIDGet(player);
+        int i = PairOf(player);
         HuVecF pos, rot, off;
         float a;
         int mot, show;
 
-        if (g_follow[i] == MB_MODEL_NONE || lead == MB_MODEL_NONE) continue;
-        show = mbPlayerDispGet(i) && mbObjDispGet(lead);
+        if (i < 0 || g_follow[i] == MB_MODEL_NONE || lead == MB_MODEL_NONE) continue;
+        show = mbPlayerDispGet(player) && mbObjDispGet(lead);
         mbObjDispSet(g_follow[i], show);
         if (!show) continue;
         mbObjPosGet(lead, &pos);
@@ -541,9 +528,9 @@ void mp7_board_follow_create(void)
 {
     int i;
 
-    if (!mp7_board_active() || !g_picked) return; /* the picker makes them the first time */
+    if (!mp7_board_active() || !g_paired) return;
     for (i = 0; i < 4; i++) {
-        g_follow[i] = mbPlayerCharModelCreate(g_partner[i]);
+        g_follow[i] = mbPlayerCharModelCreate(g_mate[i]);
         g_followMot[i] = 1;
         if (g_follow[i] != MB_MODEL_NONE) mbObjMotionSet(g_follow[i], 1, HU3D_MOTATTR_LOOP);
     }
