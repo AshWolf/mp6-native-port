@@ -26,9 +26,11 @@ namespace {
 
 /* Dolphin pad bits (dolphin/pad.h); this file does not include game headers. */
 constexpr unsigned short kLeft = 0x0001, kRight = 0x0002, kDown = 0x0004, kUp = 0x0008;
-constexpr unsigned short kTrigR = 0x0020, kTrigL = 0x0040, kA = 0x0100, kB = 0x0200, kX = 0x0400;
+constexpr unsigned short kTrigZ = 0x0010, kTrigR = 0x0020, kTrigL = 0x0040, kA = 0x0100, kB = 0x0200, kX = 0x0400;
 
 constexpr int kColumns = 6;
+constexpr int kRows = 3; /* a page of the roster: more entries than this go on further pages */
+constexpr int kPerPage = kColumns * kRows;
 constexpr int kToadette = 10;
 constexpr int kDoneDelay = 45; /* frames the finished line-up stays up */
 
@@ -53,6 +55,7 @@ struct Player {
 std::vector<Entry> g_entries;
 Player g_players[4];
 bool g_toadetteLocked;
+int g_page; /* the page shown: that of the cursor moved last */
 int g_maxDifficulty = 2;
 int g_done;        /* frames since everyone was ready */
 int g_frame;       /* frames since open, so the press that got here isn't read again */
@@ -100,6 +103,25 @@ bool cycle_base(Entry &e, int player, int step)
         }
     }
     return false;
+}
+
+int page_count() { return (int(g_entries.size()) + kPerPage - 1) / kPerPage; }
+
+/* The cursor after one direction: left / right off the grid's side turns the page. */
+int move_cursor(int c, unsigned short dir)
+{
+    const int count = int(g_entries.size()), pages = page_count();
+    const int page = c / kPerPage, row = c % kPerPage / kColumns, col = c % kColumns;
+    if (dir & kLeft)
+        c = col > 0 ? c - 1 : std::min((page + pages - 1) % pages * kPerPage + row * kColumns + kColumns - 1, count - 1);
+    if (dir & kRight) {
+        if (col < kColumns - 1 && c + 1 < count) c = c + 1;
+        else c = std::min((page + 1) % pages * kPerPage + row * kColumns, count - 1);
+    }
+    if ((dir & kUp) && c % kPerPage >= kColumns) c -= kColumns;
+    if ((dir & kDown) && c % kPerPage < kPerPage - kColumns && c / kColumns < (count - 1) / kColumns)
+        c = std::min(c + kColumns, count - 1);
+    return c;
 }
 
 /* Who is choosing CPU costumes: the first CPU not ready, once every human is. */
@@ -208,12 +230,13 @@ private:
         }
 
         /* the roster */
-        const int rows = int(g_entries.size() + kColumns - 1) / kColumns;
-        const float pitch = std::min(72.0f, 218.0f / rows), size = pitch - 4;
-        for (size_t i = 0; i < g_entries.size(); ++i) {
+        const int pages = page_count();
+        const int page = std::clamp(g_page, 0, pages - 1);
+        const float pitch = 70.0f, size = pitch - 4;
+        for (size_t i = size_t(page) * kPerPage; i < g_entries.size() && i < size_t(page + 1) * kPerPage; ++i) {
             const Entry &e = g_entries[i];
             const float cx = 320.0f + 74.0f * (float(i % kColumns) - (kColumns - 1) / 2.0f);
-            const float y = 112.0f + pitch * float(i / kColumns);
+            const float y = 112.0f + pitch * float(i % kPerPage / kColumns);
             bool mine = false;
             std::string marks;
             int here = 0;
@@ -238,8 +261,12 @@ private:
             const Player &pl = g_players[p];
             if (pl.stage == Stage::Pick && (!pl.com || p == com) && g_entries[pl.cursor].model >= 0) costume = true;
         }
-        if (!g_status.empty()) out += text(g_status, 320, 326, 11);
-        else if (costume) out += text("L / R: change who it plays as", 320, 326, 11);
+        std::string hint = g_status;
+        if (hint.empty()) {
+            if (pages > 1) hint = "Page " + std::to_string(page + 1) + " / " + std::to_string(pages) + "  (Z: next)";
+            if (costume) hint += std::string(hint.empty() ? "" : " | ") + "L / R: change who it plays as";
+        }
+        if (!hint.empty()) out += text(hint, 320, 324, 11);
         if (auto *s = mDocument->GetElementById("stage")) s->SetInnerRML(out);
     }
 };
@@ -326,6 +353,12 @@ extern "C" void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toad
                 }
         }
     }
+    g_page = 0;
+    for (const Player &p : g_players)
+        if (!p.com) {
+            g_page = p.cursor / kPerPage;
+            break;
+        }
     g_done = 0;
     g_frame = 0;
     g_status.clear();
@@ -388,15 +421,16 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
             /* a CPU whose turn starts on a taken character jumps to the first free one */
             if (p.com && !p.placed) {
                 p.placed = true;
+                g_page = -1; /* its page, set below */
                 for (int e = 0; !base_free(g_entries[p.cursor].base, i) && e < count; ++e)
                     if (base_free(g_entries[e].base, i)) p.cursor = e;
                 g_dirty = true;
             }
-            int c = p.cursor;
-            if (dir & kLeft) c = (c + count - 1) % count;
-            if (dir & kRight) c = (c + 1) % count;
-            if (dir & kUp) c = c >= kColumns ? c - kColumns : c;
-            if (dir & kDown) c = std::min(c + kColumns, count - 1);
+            if (g_page < 0) g_page = p.cursor / kPerPage;
+            int c = move_cursor(p.cursor, dir);
+            if ((btn & kTrigZ) && page_count() > 1)
+                c = std::min((c / kPerPage + 1) % page_count() * kPerPage + c % kPerPage, count - 1);
+            if (dir || btn) g_page = c / kPerPage; /* show the page of whoever is acting */
             if (c != p.cursor) {
                 p.cursor = c;
                 *sound = MP6_COSTUME_SE_MOVE;
