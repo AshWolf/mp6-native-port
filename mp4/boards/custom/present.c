@@ -4,7 +4,7 @@
  *
  * You choose one wrapped orb, two or three, as many as you have room for, on MP6's own shop screen (board/shopevent.c
  * ev_ShopSelect). Then what you give for them: coins (as many as you like up to 60, on the counter of MP6's duels), an
- * orb, one of the traps you have on the board, picked at random, a Star, or for a single one your soul (village.c). An
+ * orb, one of the traps you have on the board, picked at random, a Star, or once a party your soul (village.c). An
  * orb counts as its price, a trap as 5 coins, and what you gave is shared out over what you take. With full hands it is
  * one of them for one of your orbs. Nobody is told what may be in them, or what becomes of a soul. The odds are in
  * present_odds.h: spoilers.
@@ -874,12 +874,9 @@ static int PersonAsk(int p, s16 trap, int *give, int *paid, int *orbAt)
     int room = Room(p), num = 0;
 
     for (;;) {
-        int can = CanGive(p, trap), most = can == CAN(GIVE_SOUL) || room < 1 ? 1 : room > NUM ? NUM : room; /* a soul buys one */
+        int can = CanGive(p, trap), most = room < 1 ? 1 : room > NUM ? NUM : room;
 
         num = ShopAsk(p, most, num);
-        if (num > 1) {
-            can &= ~CAN(GIVE_SOUL);
-        }
         while (num > 0) {
             *give = GiveAsk(can);
             if (*give == GIVE_NONE) {
@@ -955,12 +952,12 @@ static void Visit(int p, int give, s16 trap)
         } else if (give == GIVE_SOUL) {
             paid = PRESENT_SOUL;
         }
-        num = give == GIVE_SOUL ? 1 : give == GIVE_STAR && Room(p) >= NUM ? NUM : ComStack(paid, Room(p) + (give == GIVE_ORB));
+        num = give == GIVE_STAR && Room(p) >= NUM ? NUM : ComStack(paid, Room(p) + (give == GIVE_ORB));
     } else {
         num = PersonAsk(p, trap, &give, &paid, &orbAt);
     }
     if (num > 0) {
-        int what[3], rank = GwPlayer[p].rank;
+        int what[3], rank = GwPlayer[p].rank, sure = mbRandMod(num); /* a soul: this one is no coal */
 
         mbObjMotionShiftSet(keeper, 3, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
         if (give == GIVE_COINS) {
@@ -983,7 +980,7 @@ static void Visit(int p, int give, s16 trap)
             TrapGive(trap);
         }
         for (k = 0; k < num; k++) {
-            what[k] = PresentRoll(info, paid, num, rank, give != GIVE_STAR && give != GIVE_SOUL);
+            what[k] = PresentRoll(info, paid, num, rank, give != GIVE_STAR && (give != GIVE_SOUL || k != sure));
         }
         if (give == GIVE_STAR && rank > 0) {
             what[mbRandMod(num)] = PRESENT_FLUTTER;

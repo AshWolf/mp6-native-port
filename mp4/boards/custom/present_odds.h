@@ -40,7 +40,7 @@
 #define PRESENT_GIFT 8  /* what the god returns a soul with */
 
 /* What one of num presents bought for paid coins holds: an orb's number or PRESENT_COAL. rank: 0 for 1st place. coalF: FALSE for
- * what is given for a Star or a soul. */
+ * what is given for a Star, and for one of those given for a soul. */
 static int PresentRoll(const MODBOARDINFO *info, int paid, int num, int rank, BOOL coalF)
 {
     static const float place[4] = { 0.85f, 0.9f, 0.95f, 1.0f }, flutter[4] = { 0.0f, 0.8f, 0.9f, 1.0f };
