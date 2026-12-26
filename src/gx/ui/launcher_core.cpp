@@ -853,6 +853,8 @@ extern "C" int mp6_launcher_decide_mode(int hasNumericArg, int hasInputScript, i
      *
      *   MP6_LAUNCHER=0                        -> automation mode (no config, no menu)
      *   MP6_LAUNCHER=1                        -> launcher mode + menu, always
+     *   MP6_LAUNCHER=2                        -> launcher mode without the menu, also for scripted
+     *                                            runs: tests with the player's own settings
      *   (unset) numeric tick-budget argv      -> automation mode
      *   (unset) --input-script present        -> automation mode
      *   (unset) MP6_AUTO_START_TICKS nonempty -> automation mode
@@ -871,6 +873,8 @@ extern "C" int mp6_launcher_decide_mode(int hasNumericArg, int hasInputScript, i
     } else if (ovr != NULL && ovr[0] == '1') {
         g_launcherMode = 1;
         forceMenu = 1;
+    } else if (ovr != NULL && ovr[0] == '2') {
+        g_launcherMode = 1;
     } else {
         g_launcherMode = !automation;
     }
@@ -910,7 +914,7 @@ extern "C" int mp6_launcher_decide_mode(int hasNumericArg, int hasInputScript, i
         mp6_launcher_publish_enh();
         /* Record backend and legacy-backend AA startup selections. */
         mp6_launcher_capture_initials();
-        *outShowMenu = forceMenu ? 1 : !g_cfg.skipLauncher;
+        *outShowMenu = forceMenu ? 1 : (ovr != NULL && ovr[0] == '2') ? 0 : !g_cfg.skipLauncher;
     } else {
         *outShowMenu = 0;
     }
