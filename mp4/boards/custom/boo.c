@@ -16,6 +16,7 @@
 #include "game/process.h"
 #include "datadir_enum.h"
 #include "msm_se.h"
+#include <stdlib.h>
 #include <math.h>
 
 #include "boo.h"
@@ -35,6 +36,7 @@
 extern int mbBGRead(int dataNum);
 extern void mbBGReadWait(int readId);
 extern void mbev_CapCallTeresa(int playerNo, int masuId);
+extern void mbWipeDissolveFadeIn(void);
 extern void mbWipeDissolveFadeOutTime(int ticks);
 extern HuVecF *mp6_boo_at; /* board/capspecial.c patch: where the scene puts Boo; NULL: MP6's own way */
 
@@ -142,11 +144,9 @@ void BooMeet(int playerNo, s16 masuId)
     mp6_boo_at = NULL;
     size = 0.0f; /* back in the doorway it grows out of nothing */
     awayF = FALSE;
-    for (i = 1; i <= BOO_LEVEL; i++) {
-        StagesLevelSet(1.0f - HappeningEase(i, BOO_LEVEL));
-        HuPrcVSleep();
-    }
+    StagesLevelSet(0.0f); /* unseen: the scene ends on a still picture of itself */
     mbMoveNumDispSet(playerNo, TRUE);
+    mbWipeDissolveFadeIn(); /* or the still picture stays over the board while the player walks on */
 }
 
 /* mbev_MasuMoveEndSet: after each step, the last one included. */
@@ -187,6 +187,9 @@ void BooCreate(const MODBOARDINFO *info)
             best = d;
             booSpace = (s16)i;
         }
+    }
+    if (getenv("MP6_MOD_TEST_BOO") != NULL) { /* test lever: met on this space instead, one on the way */
+        booSpace = (s16)atoi(getenv("MP6_MOD_TEST_BOO"));
     }
     OSReport("[BOO] met on space %d\n", booSpace);
     if (booSpace != 0) {
