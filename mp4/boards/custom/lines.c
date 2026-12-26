@@ -50,7 +50,7 @@ typedef struct {
     int flags;
 } LINEDEF;
 
-static const LINEDEF lineTbl[] = {
+static const LINEDEF lineTbl[] = { /* a name may come again, for more of MP6's own words */
     { "welcome", 0, 0, L_WAIT },
     { "tour_offer", MES(DIR_OPENING, 9), 0, L_CHOICE | L_SHY },
     { "tour", 0, 0, L_WAIT },
@@ -70,7 +70,13 @@ static const LINEDEF lineTbl[] = {
     { "shop_closed", MES(DIR_SHOP, 11), MES(DIR_SHOP, 25), L_WAIT },
     { "shop_sale", MES(DIR_SHOP, 13), MES(DIR_SHOP, 27), L_WAIT },
     { "ceremony_presents", MES(DIR_RESULTS, 5), 0, L_WAIT | L_PLAIN | L_REST },
-    { "ceremony_nobody", MES(DIR_RESULTS, 13), 0, L_PLAIN },
+    { "ceremony_nobody", MES(DIR_RESULTS, 12), MES(DIR_RESULTS, 13), L_PLAIN },
+    { "ceremony_nobody", MES(DIR_RESULTS, 14), 0, L_PLAIN },
+    { "ceremony_nobody", MES(DIR_RESULTS, 32), MES(DIR_RESULTS, 33), L_PLAIN },
+    { "ceremony_no_coins", MES(DIR_RESULTS, 18), MES(DIR_RESULTS, 36), L_PLAIN },
+    { "ceremony_no_games", MES(DIR_RESULTS, 34), 0, L_PLAIN },
+    { "ceremony_no_spaces", MES(DIR_RESULTS, 22), MES(DIR_RESULTS, 38), L_PLAIN },
+    { "ceremony_no_orbs", MES(DIR_RESULTS, 58), MES(DIR_RESULTS, 60), L_PLAIN },
     { "ceremony_winner", MES(DIR_RESULTS, 23), 0, L_WAIT | L_PLAIN },
 };
 #define DEF_MAX ((int)(sizeof(lineTbl) / sizeof(lineTbl[0])))
@@ -207,7 +213,7 @@ static int DayGet(void)
 {
     int turn = GwSystem.turnNo < 1 ? 1 : GwSystem.turnNo, max = GwSystem.turnMax;
 
-    return max == 25 || max < 2 ? turn : turn >= max ? 25 : 1 + (turn - 1) * 24 / (max - 1);
+    return turn >= max ? 25 : max == 25 ? turn : 1 + (turn - 1) * 24 / (max - 1);
 }
 
 static const char *WordsGet(int def)
@@ -215,7 +221,7 @@ static const char *WordsGet(int def)
     int day = DayGet(), i;
 
     for (i = 0; i < lineNum; i++) {
-        if (line[i].def == def && day >= line[i].from && day <= line[i].to) {
+        if (strcmp(lineTbl[line[i].def].name, lineTbl[def].name) == 0 && day >= line[i].from && day <= line[i].to) {
             return line[i].words;
         }
     }

@@ -1,19 +1,30 @@
 --- a/src/REL/resultDll/team_results.c
 +++ b/src/REL/resultDll/team_results.c
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,6 @@
 +#include "mp6_board_compat.h"
 +#include "mp6_widescreen.h"
++extern int mp6_result_picture_show(int nightF); /* src/mp4/result_picture.c */
++extern void mp6_result_picture_kill(void);
 +#include "game/hsfex.h"
 +#include "game/esprite.h"
-@@ -304,0 +309 @@
+@@ -304,0 +311 @@
 +        mp6_widescreen_esp_scroll_update(&lbl_1_bss_950[0][0]);
-@@ -483,0 +489,3 @@
+@@ -483,0 +491,11 @@
 +    /* The wrap spans 697 units of 576: repeat that span into the wide
 +     * margins, at native density and phase. */
-+    mp6_widescreen_esp_scroll_begin(&lbl_1_bss_950[0][0], 9 * 10, 697.0f);
-@@ -511,0 +520 @@
++    /* A custom board's own picture, if it has one, in place of the checker. */
++    if (mp6_result_picture_show(ResultNightModeGet())) {
++        int tile;
++        for (tile = 0; tile < 9 * 10; tile++) {
++            espAttrSet((&lbl_1_bss_950[0][0])[tile], 4); /* hidden */
++        }
++    } else {
++        mp6_widescreen_esp_scroll_begin(&lbl_1_bss_950[0][0], 9 * 10, 697.0f);
++    }
+@@ -511,0 +530,2 @@
 +    mp6_widescreen_esp_scroll_forget(&lbl_1_bss_950[0][0]);
-@@ -870,0 +880,3 @@
++    mp6_result_picture_kill();
+@@ -870,0 +891,3 @@
 +
 +/* Native overlay storage is restored only at the REL load boundary. */
 +
