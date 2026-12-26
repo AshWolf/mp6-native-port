@@ -367,6 +367,9 @@ int mp7_board_draw(void)
     return g_draw8;
 }
 
+/* The one of the pair a custom board's Extra Player stands in for, or -1 (mp4/boards/custom/village.c): nobody to ask, he plays. */
+int mp6_extra_player_char(int player);
+
 /* "Mario or Toad: who plays?" for board player `i`; returns the one chosen. */
 static int AskWho(int i, int a, int b)
 {
@@ -389,28 +392,32 @@ static int AskWho(int i, int a, int b)
  * takes the pieces down with it. mp7_board_restore puts it back. */
 void mp7_board_played(int no)
 {
-    int i, first[4], second[4], chosen[4], plays[4], art = 1;
+    int i, first[4], second[4], chosen[4], plays[4], set[4], asks[4], art = 1, ask = 0;
 
     if (!mp7_board_wants_pick(no)) return;
     for (i = 0; i < 4; i++) {
         first[i] = GwPlayer[i].charNo;
         second[i] = mp7_board_partner(i);
+        set[i] = mp6_extra_player_char(i);
+        if (set[i] != first[i] && set[i] != second[i]) set[i] = -1;
         /* A duel is between two teams; the others sit it out. */
         plays[i] = MgDataTbl[no].type != MG_TYPE_KETTOU || GwPlayerConf[i].grpNo < 2;
+        asks[i] = plays[i] && set[i] < 0; /* the Extra Player plays whatever comes: his team is not on the screen */
+        ask += asks[i];
         art = art && mp7_pick_has_art(first[i]) && mp7_pick_has_art(second[i]);
     }
-    if (art) {
+    if (art && ask > 0) {
         /* The game's name stays up while they choose. */
         int name = mbWinCreateHelp(MgDataTbl[no].nameMes);
         mbWinPosSet((s16)name, 288 - 100, 40);
-        mp7_pick_run(first, second, plays, chosen);
+        mp7_pick_run(first, second, asks, chosen);
         mbWinKill((s16)name);
     }
     for (i = 0; i < 4; i++) {
         int a = first[i], b = second[i];
         if (!plays[i]) continue;
         /* MP7 has no portrait for Koopa Kid: a text window then. */
-        int pick = art ? chosen[i] : GwPlayer[i].comF ? (mbRandMod(2) ? b : a) : AskWho(i, a, b);
+        int pick = set[i] >= 0 ? set[i] : art ? chosen[i] : GwPlayer[i].comF ? (mbRandMod(2) ? b : a) : AskWho(i, a, b);
         g_home[i] = a;
         GwPlayerConf[i].charNo = (s16)pick;
         OSReport("[MP7] team %d: character %d plays\n", i, pick);

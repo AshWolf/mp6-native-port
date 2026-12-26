@@ -1,9 +1,20 @@
 --- a/src/REL/mdpresultdll/mdpresult.c
 +++ b/src/REL/mdpresultdll/mdpresult.c
-@@ -1 +1 @@
+@@ -1 +1,12 @@
 -/* Builds the minigame result screen, including player summaries and character cues. */
 +#include "mp6_widescreen.h"
-@@ -622,5 +622,3 @@
++
++/* The guest of a custom board's ceremony (mp4/boards/custom/host.c); nothing on MP6's boards. */
++void mp6_ceremony_open(void *parent);
++int mp6_ceremony_hosted(void);
++void mp6_ceremony_bonus(int left, int right);
++void mp6_ceremony_star(int goneF, int mask, int num);
++void mp6_ceremony_rest(void);
++void mp6_ceremony_winner(void);
++void mp6_ceremony_cheer(void);
++void mp6_ceremony_hide(void);
++void mp6_ceremony_close(void);
+@@ -622,5 +633,3 @@
 -    Hu3DCameraPerspectiveSet(1, 30.0f, 10.0f,
 -        10000.0f, 1.2f);
 -    Hu3DCameraViewportSet(1, 0.0f, 0.0f,
@@ -12,15 +23,84 @@
 +    /* Same live Hor+ camera registration as Party Mode. */
 +    mp6_widescreen_camera_widen(1, 30.0f, 10.0f, 10000.0f,
 +        1.2f, 480.0f);
-@@ -1592,0 +1591,5 @@
+@@ -1592,0 +1602,5 @@
 +    /* Extend only the outer ring of the authored 5x5 floor grid.
 +     * Continue the theater border separately; center props stay native. */
 +    mp6_widescreen_extrude_model_border_xz(obj->mdlId[0], "yuka");
 +    mp6_widescreen_extend_results_set(obj->mdlId[0]);
 +
-@@ -6485,0 +6489,2 @@
-+                /* Native GX submission closes explicitly; hardware GXEnd is empty. */
-+                GXEnd();
-@@ -6339 +6339 @@
+@@ -3776,0 +3791 @@
++    mp6_ceremony_close();
+@@ -3940,0 +3956 @@
++    mp6_ceremony_open(lbl_1_bss_0);
+@@ -4185,0 +4202,3 @@
++    if (mp6_ceremony_hosted()) {
++        displayWin = 4; /* nobody's window: he gives it */
++    }
+@@ -4189,0 +4209 @@
++    mp6_ceremony_star(FALSE, 0, 4);
+@@ -4223,0 +4244 @@
++        mp6_ceremony_star(TRUE, mask, 4);
+@@ -4310,0 +4332 @@
++        mp6_ceremony_star(TRUE, mask, 2);
+@@ -4402,0 +4425 @@
++    mp6_ceremony_rest();
+@@ -4463,0 +4487 @@
++    s16 window = mp6_ceremony_hosted() ? 4 : 2;
+@@ -4469 +4493 @@
+-        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 24), 1);
++        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 24), 1);
+@@ -4471 +4495 @@
+-        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
++        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
+@@ -4490 +4514 @@
+-        fn_1_27A4(2, lbl_1_bss_1278.messages[result], 0);
++        fn_1_27A4(window, lbl_1_bss_1278.messages[result], 0);
+@@ -4493 +4517 @@
+-        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 26), 1);
++        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 26), 1);
+@@ -4496 +4520 @@
+-        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 39), 1);
++        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 39), 1);
+@@ -4498 +4522 @@
+-        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
++        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 25), 1);
+@@ -4513,3 +4537,3 @@
+-            fn_1_27A4(2, lbl_1_bss_1278.messages[0], 0);
+-            fn_1_27A4(2, lbl_1_bss_1278.messages[1], 1);
+-            fn_1_27A4(2, lbl_1_bss_1278.messages[4], 2);
++            fn_1_27A4(window, lbl_1_bss_1278.messages[0], 0);
++            fn_1_27A4(window, lbl_1_bss_1278.messages[1], 1);
++            fn_1_27A4(window, lbl_1_bss_1278.messages[4], 2);
+@@ -4523,3 +4547,3 @@
+-            fn_1_27A4(2, lbl_1_bss_1278.messages[2], 0);
+-            fn_1_27A4(2, lbl_1_bss_1278.messages[3], 1);
+-            fn_1_27A4(2, lbl_1_bss_1278.messages[5], 2);
++            fn_1_27A4(window, lbl_1_bss_1278.messages[2], 0);
++            fn_1_27A4(window, lbl_1_bss_1278.messages[3], 1);
++            fn_1_27A4(window, lbl_1_bss_1278.messages[5], 2);
+@@ -4529 +4553 @@
+-        fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 40), 1);
++        fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 40), 1);
+@@ -4534 +4558 @@
+-    fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 27), 1);
++    fn_1_258C(window, MESSNUM(MESS_PARTY_RESULTS, 27), 1);
+@@ -4560,0 +4585 @@
++    mp6_ceremony_winner();
+@@ -4563,0 +4589 @@
++    mp6_ceremony_cheer();
+@@ -4680,0 +4707 @@
++    mp6_ceremony_bonus(lbl_1_bss_4->mdlId[0], lbl_1_bss_8->mdlId[0]);
+@@ -4688 +4715 @@
+-    fn_1_258C(2, MESSNUM(MESS_PARTY_RESULTS, 23), 1);
++    fn_1_258C(mp6_ceremony_hosted() ? 4 : 2, MESSNUM(MESS_PARTY_RESULTS, 23), 1);
+@@ -4747,0 +4775 @@
++            mp6_ceremony_hide();
+@@ -4788,0 +4817 @@
++            mp6_ceremony_hide();
+@@ -6339 +6368 @@
 -        return;
 +        return 0;
+@@ -6485,0 +6515,2 @@
++                /* Native GX submission closes explicitly; hardware GXEnd is empty. */
++                GXEnd();

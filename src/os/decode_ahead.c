@@ -1203,9 +1203,15 @@ int mp6_decode_ahead_take(const void *src, void *dst, uint32_t size, int32_t typ
             g_verifyOut = (uint8_t *)malloc(size);
             if (g_verifyOut) memcpy(g_verifyOut, e->out, size);
         } else {
+            unsigned k;
             memcpy(dst, e->out, size);
+            /* An earlier file's result for this address is void: a model freed and another read into its place within
+             * one tick would be cut off at the first one's length. */
+            for (k = 0; k < AHEAD_HSF_RECENT; k++) {
+                if (g_hsfRecent[k].dst == dst) g_hsfRecent[k].dst = NULL;
+            }
             if (e->hsfChecked) {
-                unsigned k = g_hsfRecentNext++ % AHEAD_HSF_RECENT;
+                k = g_hsfRecentNext++ % AHEAD_HSF_RECENT;
                 g_hsfRecent[k].dst = dst;
                 g_hsfRecent[k].size = size;
                 g_hsfRecent[k].tick = g_aheadTick;

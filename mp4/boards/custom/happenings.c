@@ -316,10 +316,10 @@ extern int mbev_Shop(int playerNo, int shopNo); /* board/shopevent.c */
 
 static s16 ShopTestSpace(void)
 {
-    int i;
+    int i, skip = getenv("MP6_MOD_TEST_SHOP") != NULL ? atoi(getenv("MP6_MOD_TEST_SHOP")) : 0; /* the first, second... */
 
     for (i = 1; i <= mbMasuRawNumGet(); i++) {
-        if (mbMasuTypeGet((s16)i) == 9 && i != PresentSpaceGet()) {
+        if (mbMasuTypeGet((s16)i) == 9 && i != PresentSpaceGet() && skip-- <= 0) {
             return (s16)i;
         }
     }

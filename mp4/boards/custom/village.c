@@ -173,9 +173,12 @@ static void ShyRise(const MBMODELID *id, const HuVecF *at, int num, BOOL upF)
 /* ---- Drawing: the eye in the window, the eyelids over the screen, the masks ---- */
 
 #define EYE_STEPS 24
-#define EYE_W 88.0f
-#define EYE_H 60.0f
-#define EYE_GLASS 95.0f /* the window's radius */
+/* The eye in the glass by day is this one, shut (village/chapel.py: the same numbers there). */
+#define EYE_W 77.0f
+#define EYE_H 54.0f
+#define EYE_SHUT 20.0f  /* the shut lids meet this far below the middle */
+#define EYE_GLASS 82.0f /* its lids: within the window's rim of coloured glass */
+#define EYE_NONE 1000.0f
 
 static s16 eyeMdl = -1, lidMdl = -1;
 static HuVecF eyePos;
@@ -203,20 +206,22 @@ static void DrawSetup(void)
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
 }
 
-/* An oval at (cx, cy), cut off by lids that meet at the corners of an eye w wide and lid high. */
-static void EyeOval(float w, float lid, float cx, float cy, float rx, float ry, u8 r, u8 g, u8 b)
+/* An oval at (cx, cy), cut off by an upper and a lower lid that meet at the corners of an eye w wide; hi and lo are
+ * their heights over its middle. */
+static void EyeOval(float w, float hi, float lo, float cx, float cy, float rx, float ry, u8 r, u8 g, u8 b)
 {
     int i;
 
     GXBegin(GX_TRIANGLESTRIP, GX_VTXFMT0, (EYE_STEPS + 1) * 2);
     for (i = 0; i <= EYE_STEPS; i++) {
-        float u = 2.0f * (float)i / EYE_STEPS - 1.0f, x = cx + rx * u;
-        float half = ry * sqrtf(1.0f - u * u), edge = lid * (1.0f - (x / w) * (x / w));
-        float top = cy + half, bottom = cy - half;
+        float u = 2.0f * (float)i / EYE_STEPS - 1.0f, x = cx + rx * u, k = 1.0f - (x / w) * (x / w);
+        float half = ry * sqrtf(1.0f - u * u), top = cy + half, bottom = cy - half, upper, lower;
 
-        edge = edge < 0.0f ? 0.0f : edge;
-        top = top > edge ? edge : top < -edge ? -edge : top;
-        bottom = bottom < -edge ? -edge : bottom > edge ? edge : bottom;
+        k = k < 0.0f ? 0.0f : k;
+        upper = hi * k;
+        lower = lo * k;
+        top = top > upper ? upper : top < lower ? lower : top;
+        bottom = bottom < lower ? lower : bottom > upper ? upper : bottom;
         GXPosition3f32(x, top, 0.0f);
         GXColor4u8(r, g, b, 255);
         GXPosition3f32(x, bottom, 0.0f);
@@ -228,33 +233,54 @@ static void EyeOval(float w, float lid, float cx, float cy, float rx, float ry, 
 static void EyeDraw(HU3D_MODEL *modelP, Mtx *mtx)
 {
     static const u8 iris[5][3] = { { 70, 14, 112 }, { 122, 34, 176 }, { 168, 60, 214 }, { 214, 110, 236 }, { 250, 176, 240 } };
-    float x = eyeX * 40.0f, y = eyeY * 22.0f, lid = EYE_H * eyeOpen, show = eyeOpen * 8.0f;
+    static const float lash[6] = { -55.0f, -33.0f, -11.0f, 11.0f, 33.0f, 55.0f };
+    float x = eyeX * 35.0f, y = eyeY * 19.0f, hi, lo;
     int i;
 
     if (shadowModelDrawF || eyeOpen <= 0.01f) {
         return;
     }
-    show = show > 1.0f ? 1.0f : show;
+    hi = -EYE_SHUT + (EYE_H + EYE_SHUT) * eyeOpen;
+    lo = -EYE_SHUT - (EYE_H - EYE_SHUT) * eyeOpen;
     GXLoadPosMtxImm(*mtx, GX_PNMTX0);
     GXSetCurrentMtx(GX_PNMTX0);
     DrawSetup();
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
-    /* The lids fill the window; a paler rim, then the wet dark line round the eye. */
-    EyeOval(EYE_GLASS, 1000.0f, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, (u8)(44 * show), (u8)(20 * show), (u8)(74 * show));
-    EyeOval(EYE_W + 5.0f, lid + 20.0f, 0.0f, 0.0f, EYE_W + 5.0f, 1000.0f, (u8)(78 * show), (u8)(38 * show), (u8)(112 * show));
-    EyeOval(EYE_W + 3.0f, lid + 8.0f, 0.0f, 0.0f, EYE_W + 3.0f, 1000.0f, 12, 5, 20);
-    EyeOval(EYE_W, lid, 0.0f, 0.0f, EYE_W, 1000.0f, 176, 172, 150);
-    EyeOval(EYE_W, lid, 0.0f, -7.0f, EYE_W * 0.93f, EYE_H * 0.9f, 232, 236, 204);
-    EyeOval(EYE_W, lid, x, y, 47.0f, 47.0f, 30, 4, 48);
+    /* The lower lid's disc, the upper one over it down to the line they part at, the crease above. */
+    EyeOval(EYE_GLASS, EYE_NONE, -EYE_NONE, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, 62, 28, 96);
+    EyeOval(EYE_GLASS, EYE_NONE, -EYE_SHUT, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, 44, 20, 74);
+    EyeOval(EYE_W + 3.0f, hi + 18.0f * eyeOpen + 34.0f * (1.0f - eyeOpen) + 20.0f, hi, 0.0f, 0.0f, EYE_W, EYE_GLASS, 24, 9, 42);
+    EyeOval(EYE_W + 3.0f, hi + 14.0f * eyeOpen + 34.0f * (1.0f - eyeOpen) + 16.0f, hi, 0.0f, 0.0f, EYE_W, EYE_GLASS, 56, 25, 90);
+    /* The wet dark line round the eye; shut, it is all there is to see. */
+    EyeOval(EYE_W + 3.0f, hi + 7.0f, lo - 5.0f, 0.0f, 0.0f, EYE_W + 3.0f, EYE_NONE, 12, 5, 20);
+    EyeOval(EYE_W, hi, lo, 0.0f, 0.0f, EYE_W, EYE_NONE, 176, 172, 150);
+    EyeOval(EYE_W, hi, lo, 0.0f, -6.0f, EYE_W * 0.93f, EYE_H * 0.9f, 232, 236, 204);
+    EyeOval(EYE_W, hi, lo, x, y, 42.0f, 42.0f, 30, 4, 48);
     for (i = 0; i < 5; i++) {
-        EyeOval(EYE_W, lid, x, y - (float)i * 1.2f, 43.0f - 6.0f * (float)i, 43.0f - 6.0f * (float)i, iris[i][0], iris[i][1], iris[i][2]);
+        EyeOval(EYE_W, hi, lo, x, y - (float)i * 1.1f, 38.0f - 5.3f * (float)i, 38.0f - 5.3f * (float)i, iris[i][0], iris[i][1], iris[i][2]);
     }
-    EyeOval(EYE_W, lid, x, y, 8.0f + 6.0f * eyeOpen, 36.0f, 6, 0, 10);
-    EyeOval(EYE_W, lid, x * 0.8f - 16.0f, y * 0.8f + 18.0f, 8.0f, 8.0f, 255, 255, 255);
+    EyeOval(EYE_W, hi, lo, x, y, 7.0f + 5.5f * eyeOpen, 32.0f, 6, 0, 10);
+    EyeOval(EYE_W, hi, lo, x * 0.8f - 14.0f, y * 0.8f + 16.0f, 7.0f, 7.0f, 255, 255, 255);
+    /* The lashes hang from the shut lid and rise with it. */
+    GXBegin(GX_QUADS, GX_VTXFMT0, 6 * 4);
+    for (i = 0; i < 6; i++) {
+        float k = 1.0f - (lash[i] / EYE_W) * (lash[i] / EYE_W), foot = hi * k + 3.0f * eyeOpen;
+        float tip = foot - 19.0f + 36.0f * eyeOpen, side = lash[i] * 1.24f;
+
+        GXPosition3f32(lash[i] - 3.0f, foot, 0.0f);
+        GXColor4u8(12, 5, 20, 255);
+        GXPosition3f32(lash[i] + 3.0f, foot, 0.0f);
+        GXColor4u8(12, 5, 20, 255);
+        GXPosition3f32(side + 1.0f, tip, 0.0f);
+        GXColor4u8(12, 5, 20, 255);
+        GXPosition3f32(side - 1.0f, tip, 0.0f);
+        GXColor4u8(12, 5, 20, 255);
+    }
+    GXEnd();
     /* Its depth, once: it is sorted by distance among the town's pieces, and the glass comes later. */
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
     GXSetColorUpdate(GX_FALSE);
-    EyeOval(EYE_GLASS, 1000.0f, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, 0, 0, 0);
+    EyeOval(EYE_GLASS, EYE_NONE, -EYE_NONE, 0.0f, 0.0f, EYE_GLASS, EYE_GLASS, 0, 0, 0);
     GXSetColorUpdate(GX_TRUE);
     /* Its light on the stones round it. */
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
@@ -620,7 +646,8 @@ void BlinkRun(int playerNo, s16 masuId)
     PlayerFace(playerNo, 180.0f);
     rot.x = -12.0f;
     rot.y = rot.z = 0.0f;
-    mbCameraMovePos(&eyePos, &rot, NULL, 1100.0f, -1.0f, (s16)mp6_quick_play_scale_ticks(50));
+    /* Late in the party the bowl brings the south of High Town round behind the camera: stand before it. */
+    mbCameraMovePos(&eyePos, &rot, NULL, 800.0f, -1.0f, (s16)mp6_quick_play_scale_ticks(50));
     mbCameraMoveWait();
     mbAudFXPlay(SE_RUMBLE);
     EyeMove(1.0f, 0.0f, 0.0f, 40);
@@ -1573,6 +1600,12 @@ static BOOL ExtraGo(int playerNo)
     mp6_event_post("board.extra", playerNo, "turn");
     ExtraBanner();
     return TRUE;
+}
+
+/* Pairs (src/mp4/mp7_board.c): he is the one of the two who took the turn, so he plays the minigame too. */
+int mp6_extra_player_char(int p)
+{
+    return p >= 0 && p < GW_PLAYER_MAX && extra[p].onF ? extra[p].charNo : -1;
 }
 
 static BOOL ExtraIs(int p)
