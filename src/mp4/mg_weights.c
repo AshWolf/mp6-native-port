@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+int mp6_ovl_playable(long ovl); /* src/os/dll_bridge.c */
 int mp6_host_pref_dir(char *buf, size_t n); /* src/host/host.h */
 
 #define MGW_TYPES 9
@@ -101,6 +102,10 @@ static void WeightsLoad(void)
     if (g_loaded) return;
     g_loaded = 1;
     for (row = 0; row < MG_TBL_CAPACITY; row++) g_weight[row] = 1.0f;
+    for (row = 0; row < RowCount(); row++) {
+        char k[MGW_KEY];
+        if (!mp6_mgw_offers(row)) OSReport("[MGW] never drawn, not in this build: %s (type %d)\n", RowKey(row, k) ? k : "?", MgDataTbl[row].type);
+    }
     len = mod_file_read("mgweights.txt", text, MGW_FILE_MAX);
     if (len < 0) {
         OSReport("[MGW] no mgweights.txt in the mod folder: every game weighs 1\n");
@@ -225,6 +230,15 @@ static float Comeback(int type, int row)
         }
     }
     return 1.0f;
+}
+
+int mp6_mgw_offers(int row)
+{
+    static signed char known[MG_TBL_CAPACITY]; /* 0: not looked up yet, 1: here, -1: missing */
+
+    if (row < 0 || row >= MG_TBL_CAPACITY) return 1;
+    if (known[row] == 0) known[row] = mp6_ovl_playable((long)MgDataTbl[row].ovl) ? 1 : -1;
+    return known[row] > 0;
 }
 
 void mp6_mgw_select(int type, const short *tbl, int freshNum)

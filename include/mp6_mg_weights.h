@@ -12,6 +12,8 @@
 
 /* mbMgCallInit: refill the board's per-type memory (ring buffers of row + GW_MGNO_BASE). */
 void mp6_mgw_party_start(short **hisPtr, const int *hisSize, short *hisOfs, int typeCount);
+/* 0 for a game this build has no code for: it would only show a black screen and score nobody. */
+int mp6_mgw_offers(int row);
 /* Before the roulette list is shuffled: pick the winner by weight from tbl[0..freshNum). */
 void mp6_mgw_select(int type, const short *tbl, int freshNum);
 /* After the shuffle: move the winner into a random one of the first min(num, height) slots. */

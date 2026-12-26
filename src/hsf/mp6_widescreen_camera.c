@@ -105,6 +105,13 @@ void mp6_widescreen_camera_perspective(int index, float aspect)
 {
     cameras[index].aspect = aspect;
     Hu3DCamera[index].aspect = aspect * camera_scale(index);
+    /* A split-screen game may switch a view off with Hu3DCameraKill and back on by giving it a new
+     * viewport, scissor and perspective, with no Hu3DCameraCreate in between (MP7's Spin Off). The
+     * kill forgot the view, so its scissor stayed at the 4:3 position. */
+    if (!cameras[index].live && Hu3DCamera[index].fov > 0.0f && cameras[index].width > 0.0f) {
+        cameras[index].live = 1;
+        apply_camera(index);
+    }
 }
 
 void mp6_widescreen_camera_cutout(int bits, float x, float y, float width, float height)

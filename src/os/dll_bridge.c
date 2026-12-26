@@ -697,6 +697,15 @@ static BOOL is_minigame_stub_path(const char *path, char *nameOut, size_t nameOu
     return TRUE;
 }
 
+/* 0 when starting this overlay would only bring up the minigame stub below. */
+int mp6_ovl_playable(long ovl)
+{
+    const char *name = mp6_event_ovl_name(ovl);
+    char path[64];
+    if (name == NULL || snprintf(path, sizeof(path), "dll/%s.rel", name) >= (int)sizeof(path)) return 1;
+    return mp6_recovered_dll_by_path(path) != NULL || !is_minigame_stub_path(path, NULL, 0);
+}
+
 /* Set by synth_dll_for_path the instant a minigame-stub path is
  * recognized; read by mp6_minigame_stub_prolog (called later, with no
  * arguments of its own -- OMDLLPROLOG is BOOL(*)(void), matching every

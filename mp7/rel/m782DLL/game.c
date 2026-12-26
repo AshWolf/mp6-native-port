@@ -1683,6 +1683,10 @@ M782_STATION *fn_1_46D8(M782_STATION *station, u32 dataNum, s32 playerNo)
     fn_1_1DD7C(&station->model);
     fn_1_1D5C8(&station->model, lbl_1_rodata_148[playerNo]);
     fn_1_1D1FC(&station->model, 0x40000001);
+    { /* PC: the backdrop picture only covers a 4:3 view */
+        extern void mp6_widescreen_scale_backdrop(s16 modelId, const char *objName, int anchor);
+        mp6_widescreen_scale_backdrop(station->model.id, "bg", 0);
+    }
     sub = fn_1_F110(sizeof(M782_MODEL));
     if (sub) {
         sub = fn_1_1CD50(sub, lbl_1_rodata_150[playerNo]);

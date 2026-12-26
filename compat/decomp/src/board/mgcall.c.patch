@@ -67,22 +67,32 @@
 +    int freshNum; /* STARLIT */
 @@ -1141 +1188 @@
 -        if (mgData->type != type) {
-+        if (mgData->type != type || !mp7_board_offers(type, no)) { /* STARLIT */
++        if (mgData->type != type || !mp7_board_offers(type, no) || !mp6_mgw_offers(no)) { /* STARLIT */
 @@ -1160,0 +1208 @@
 +    freshNum = num; /* STARLIT: games not in the memory come first in tempTbl */
 @@ -1167 +1215 @@
 -                skipF = FALSE;
-+                skipF = !mp7_board_offers(type, historyNo); /* STARLIT */
-@@ -1194,0 +1243,2 @@
++                skipF = !mp7_board_offers(type, historyNo) || !mp6_mgw_offers(historyNo); /* STARLIT */
+@@ -1194,0 +1243,8 @@
 +    /* STARLIT: choose the game the roulette will land on by weight (mgweights.txt). */
++    if (num == 0) { /* STARLIT: none here (Bowser): he settles it without a minigame */
++        for (i = 0; i < height; i++) {
++            noTbl[i] = -1;
++        }
++        return 0;
++    }
 +    mp6_mgw_select(type, tempTbl, freshNum);
-@@ -1201,0 +1252 @@
+@@ -1201,0 +1258 @@
 +    mp6_mgw_place(tempTbl, num, height); /* STARLIT: put it in a random shown slot */
-@@ -1381,0 +1433 @@
+@@ -1370,0 +1428,3 @@
++        if (!mp6_mgw_offers(no)) { /* STARLIT */
++            continue;
++        }
+@@ -1381,0 +1442 @@
 +    mp6_mgw_select(type, tempTbl, num); /* STARLIT: weighted pick, as MgRouletteNumGet */
-@@ -1388,0 +1441 @@
+@@ -1388,0 +1450 @@
 +    mp6_mgw_place(tempTbl, num, height);
-@@ -1948,0 +2002,35 @@
+@@ -1948,0 +2011,35 @@
 +/* STARLIT: ported MP4 Battle games (MG_FLAG_PORTED rows that Mp4MgTypeMap types MG_TYPE_BATTLE:
 + * m438, m439, m440, m441, m455) join this list but have no card in battleMgDataTbl -- the lookup
 + * below ran off the table's end (j == 6). They show their MP4 instruction picture instead
@@ -118,9 +128,9 @@
 +    return scale > 1.0f ? 1.0f : scale;
 +}
 +
-@@ -1950,0 +2039 @@
+@@ -1950,0 +2048 @@
 +    float picScale[3]; /* STARLIT: card scale (1 for MP6's own cards) */
-@@ -2002 +2091,9 @@
+@@ -2002 +2100,9 @@
 -        if (!GwSystem.curTime) {
 +        picScale[i] = 1.0f;
 +        if (j >= 6) { /* STARLIT: not one of MP6's six (a ported game): its instruction picture */
@@ -131,16 +141,16 @@
 +            picScale[i] = MgCallBattlePicScaleGet(workP->battleSprId[i]);
 +            espScaleSet(workP->battleSprId[i], picScale[i], picScale[i]);
 +        } else if (!GwSystem.curTime) {
-@@ -2019 +2116 @@
+@@ -2019 +2125 @@
 -        workP->battleWinId[i] = mbWinCreateHelp(battleMgDataTbl[j][0]);
 +        workP->battleWinId[i] = mbWinCreateHelp(MgDataTbl[list[i]].nameMes); /* STARLIT: same name for MP6's */
-@@ -2116,0 +2214,2 @@
+@@ -2116,0 +2223,2 @@
 +                    /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                    mp6_quick_play_hold("minigame pick");
-@@ -2206 +2305 @@
+@@ -2206 +2314 @@
 -                    time * scaleX, time);
 +                    picScale[i] * time * scaleX, picScale[i] * time); /* STARLIT: picScale */
-@@ -2623,0 +2723,13 @@
+@@ -2623,0 +2732,13 @@
 +    mp6_mgw_played(type, no); /* STARLIT: saved history and comeback */
 +    /* STARLIT: take the game list down (every kind of minigame) before the teams' pick screen. */
 +    if (mp7_board_wants_pick(no)) {
@@ -154,5 +164,5 @@
 +        HuPrcSleep(10);
 +    }
 +    mp7_board_played(no); /* STARLIT: each team chooses who plays */
-@@ -2782,0 +2895 @@
+@@ -2782,0 +2904 @@
 +    mp6_world_bend_straight(mbObjModelIDGet(workP->sprId[3]), 1); /* on the screen: the fold leaves it alone */

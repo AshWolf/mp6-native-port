@@ -197,6 +197,10 @@ not a copy of Dolphin's source or artwork.
 
 ## Unavailable minigames
 
+Party Mode never draws a minigame whose module is not in the build
+(`mp6_mgw_offers()`); the log lists them once as `[MGW] never drawn`. What
+follows applies when one is started some other way.
+
 Boards roll and launch minigames with the game's own flow on every platform.
 When the rolled minigame's module is not recovered yet, it ends at once with
 nobody scoring (Bowser minigames: everyone escapes), the results screen and
