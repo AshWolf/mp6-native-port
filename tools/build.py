@@ -1714,6 +1714,7 @@ RMLUI_UI_SOURCES = [
     "src/gx/ui/settings.cpp",
     "src/gx/ui/skins.cpp",  # in-game Characters section (skins.hpp)
     "src/gx/ui/costume_select.cpp",  # Party Mode costume select (mp6_costume_select.h)
+    "src/gx/ui/board_banner.cpp",  # custom boards: the results heading's board name
 ]
 
 

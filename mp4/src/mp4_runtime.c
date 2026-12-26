@@ -61,6 +61,10 @@ static BOOL Mp4Game8PSupported(s32 mp4Ovl)
     return mp4Ovl == MP4_OVL_m412dll;
 }
 
+/* src/mp4/mg_faces.c: the players' own faces and names in MP4's pictures. */
+void mp6_mg_faces_load(void);
+void mp6_mg_body_set(int bodyNo, int charNo);
+
 void Mp4PlayerConfSync(void)
 {
     u8 used[CHARNO_MAX];
@@ -131,6 +135,7 @@ void Mp4PlayerConfSync(void)
             }
         }
         mp4_dvd_body_set(j, mp6);
+        mp6_mg_body_set(j, mp6);
     }
 }
 
@@ -175,6 +180,7 @@ void Mp4MinigameBegin(s32 mp4Ovl)
     }
     mp4_omcurovl = mp4Ovl;
     Mp4PlayerConfSync();
+    mp6_mg_faces_load();
     Mp4SystemSync(mp4Ovl);
     Mp4AudMinigameBegin(mp4Ovl);
     mp6_char_motions_release(); /* MP6's sets from the board's mgcall: no room for both */

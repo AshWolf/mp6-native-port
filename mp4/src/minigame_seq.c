@@ -2725,6 +2725,15 @@ static s16 winnerNameW[8];
 #define GET_LANG_IDX() ((seqLanguage == 0) ? 0 : 1)
 #define GET_WIN_KANAF() ((seqLanguage == 0) ? 1 : 0)
 
+/* STARLIT: the player's own name, not that of the body they borrow (src/mp4/mg_faces.c). */
+extern char *mp6_mg_body_name(int bodyNo);
+
+static char *WinName(int winner)
+{
+    char *name = seqLanguage != 0 ? mp6_mg_body_name(winner) : NULL;
+    return name != NULL ? name : winCharNameTbl[(winner * 2) + GET_LANG_IDX()];
+}
+
 s32 MGSeqInitWin(SeqWork *work, va_list params)
 {
     int win_type = va_arg(params, int);
@@ -2767,10 +2776,10 @@ s32 MGSeqInitWin(SeqWork *work, va_list params)
         if (winner < 0) {
             continue;
         }
-        word_grp = SeqMakeWord(work, winCharNameTbl[(winner * 2) + GET_LANG_IDX()], 0);
+        word_grp = SeqMakeWord(work, WinName(winner), 0);
 #if VERSION_ENG
         if (seqLanguage != 0) {
-            char *name = winCharNameTbl[(winner * 2) + GET_LANG_IDX()];
+            char *name = WinName(winner);
             word_w = 0.0f;
             for (i = word_w; i < work->word_len; i++, name++) {
                 if (*name == ' ') {
@@ -2780,7 +2789,7 @@ s32 MGSeqInitWin(SeqWork *work, va_list params)
                     word_w += 50.0f;
                 }
             }
-            name = winCharNameTbl[(winner * 2) + GET_LANG_IDX()];
+            name = WinName(winner);
             word_x = 0.0f;
             for (i = word_x; i < work->word_len; i++, name++) {
                 HuSprPosSet(work->spr_grp[word_grp], i, 25.0 + (word_x - (0.5 * word_w)), 0.0f);
@@ -2853,6 +2862,14 @@ s32 MGSeqInitWin(SeqWork *work, va_list params)
     }
     if (num_winners == 0) {
         return 0;
+    }
+    if (seqLanguage != 0) { /* STARLIT: longer names than MP4's have to fit too */
+        for (j = 1; j <= num_winners; j++) {
+            float room = num_winners == 1 ? 350.0f : 250.0f;
+            if (winnerNameW[j] * work->win_scale > room) {
+                work->win_scale = room / winnerNameW[j];
+            }
+        }
     }
     work->state = 0;
     work->word_len = num_winners + 1;

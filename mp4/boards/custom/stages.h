@@ -28,6 +28,7 @@ typedef struct {
 void StagesFoldSet(const STAGEFOLD *fold);
 void StagesLevelSet(float level);              /* 0..1: how much of the bowl is let down, nothing else; 0 when done */
 BOOL StagesMapViewIs(void);                    /* the whole-board map (Y) is open */
+void StagesChangeTime(void);                   /* "Daytime!" and "Nighttime!": MP6's event, seen from inside the town */
 void StagesLookAround(BOOL enterF);            /* mbScrollHookSet: the look-around view (X) opens, closes */
 /* A scene of its own brings in the party's last night (awaken.c): until it is over the board stays as it was. */
 typedef struct {
@@ -37,8 +38,8 @@ typedef struct {
     float islands; /* how far the town has come apart on the whole (what its arms do with it) */
     struct {       /* each island on its own */
         float apart; /* 0..1, above 1 further than its place */
-        float sag;   /* it hangs this much too low */
-        float rock;  /* and leans this many degrees more */
+        float sag;   /* how far it has fallen */
+        float rock;  /* how many degrees it leans */
     } isle[MP6_BEND_ISLAND_MAX];
 } STAGESCENE;
 int StagesSceneLine(void);                     /* the stage it brings in, -1 none is due */

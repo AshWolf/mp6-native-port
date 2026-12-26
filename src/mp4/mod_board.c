@@ -821,6 +821,31 @@ unsigned int ModBoardPickerMes(int listIndex)
     return (unsigned int)(uintptr_t)out;
 }
 
+/* The party results screen's heading shows the board as a picture, one 136x40 plate per MP6 board,
+ * stacked in one RGB5A3 bitmap (src/gx/ui/board_banner.cpp). A custom board plays as its base
+ * board, so letter its own name over that plate. */
+void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, int boardNo)
+{
+#ifndef MP6_HEADLESS_BUILD
+    extern int mp6_board_banner_paint(void *plate, const char *name);
+    const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* as host.c: the screen alone, for w3n */
+    const MODBOARDINFO *info;
+
+    if (test != NULL && !boardScanned) {
+        ModBoardScan();
+    }
+    info = ModBoardInfoGet(test != NULL ? atoi(test) : ModBoardActiveGet());
+    if (info == NULL || width != 136 || (dataFmt & 0xF) != 1 || boardNo < 0 || (boardNo + 1) * 40 > height) {
+        return;
+    }
+    if (mp6_board_banner_paint((unsigned char *)bmpData + boardNo * 40 * width * 2, info->name)) {
+        OSReport("[CUSTOM] results heading: \"%s\"\n", info->name);
+    }
+#else
+    (void)bmpData; (void)width; (void)height; (void)dataFmt; (void)boardNo;
+#endif
+}
+
 int ModBoardDataDirGet(void)
 {
     int n = ModBoardActiveGet();

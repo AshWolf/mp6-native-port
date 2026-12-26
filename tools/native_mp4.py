@@ -131,7 +131,7 @@ BOARDS = {
 # MP6-side support code for those boards (src/mp4).
 BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mod_board.c", "src/mp4/mp4_music.c",
                          "src/mp4/mp4_board_sfx.c", "src/mp4/mg_weights.c", "src/mp4/mp7_board.c",
-                         "src/mp4/mp7_pick.c", "src/mp4/god_face.c")
+                         "src/mp4/mp7_pick.c", "src/mp4/god_face.c", "src/mp4/mg_faces.c")
 
 # MusyX for MP4 music (extern/musyx, ChanceTimeGame/musyx, MIT) plus its host
 # glue. "musyx" flavor: MusyX's own headers only (no decomp -I/-include), the

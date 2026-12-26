@@ -32,8 +32,18 @@
 #include "awaken.h"
 #include "loose.h"
 #include "mp6_console.h"
+#include "mp6_events.h"
 #include "mp6_world_bend.h"
 #include "stages.h"
+
+extern void mbev_NextTimeSet(void (*hook)(void));
+extern void mbev_TurnStartSet(void (*hook)(void));
+extern void mbTelopTimeChangeCreate(void);
+extern void mbTelopTimeChangeKill(void);
+extern BOOL mbTelopTimeChangeCheck(void);
+extern void mbWipeFadeIn(void);
+extern void mbWipeDissolveFadeIn(void);
+extern void mbWipeDissolveFadeOut(void);
 
 #define EASE_TICKS 300.0f   /* one stage to the next: 5 seconds */
 #define PHASE_TURNS 3       /* MP6: day and night change every three turns */
@@ -67,7 +77,7 @@ static float ease; /* 0..1 from -> to */
 static int lineNow; /* timeline line, -1 none */
 static int nightNow;
 static int lineHeld;
-static BOOL foldHeldF, bendF, cameraF, skyF, lookAroundF;
+static BOOL foldHeldF, bendF, cameraF, skyF, lookAroundF, changeF;
 static u32 tick;
 static int sceneLine; /* the stage a scene is about to bring in, -1 none */
 static STAGESCENE scene;
@@ -339,8 +349,8 @@ static void LookApply(void)
 
             o->dx *= k;
             o->dz *= k;
-            o->dy = o->dy * k - scene.isle[i].sag;
-            o->tilt = o->tilt * k + scene.isle[i].rock;
+            o->dy = -scene.isle[i].sag;
+            o->tilt = scene.isle[i].rock;
             if (k > 0.0f || scene.isle[i].sag != 0.0f || scene.isle[i].rock != 0.0f) {
                 bend.amount = 1.0f;
             }
@@ -348,6 +358,8 @@ static void LookApply(void)
     }
     mp6_world_bend_set(&bend);
 }
+
+static void ChangeTestTurn(void);
 
 static void StagesExec(OMOBJ *obj)
 {
@@ -447,7 +459,7 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     tick = 0;
     lineHeld = STAGE_HELD_NONE;
     pageF = FALSE;
-    foldHeldF = bendF = cameraF = skyF = lookAroundF = FALSE;
+    foldHeldF = bendF = cameraF = skyF = lookAroundF = changeF = FALSE;
     for (i = 0; i < info->stageNum; i++) {
         const MODBOARDSTAGE *s = &info->stage[i];
 
@@ -488,7 +500,11 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
         mp6_console_register("fold", "fold <radius> [islands 0-1] [level] [pitch] [zoom] | off -- hold the board's fold", FoldCmd);
         LookApply();
     }
-    AwakenCreate(info, mdl, mdlNum);
+    if (bendF) {
+        mbev_NextTimeSet(StagesChangeTime);
+        if (getenv("MP6_MOD_TEST_CHANGE") != NULL) mbev_TurnStartSet(ChangeTestTurn);
+    }
+    AwakenCreate(info, mdl, mdlNum); /* its own takes that one's place on the last night */
 }
 
 int StagesSceneLine(void)
@@ -524,6 +540,39 @@ void StagesKill(void)
     foldHeldF = FALSE;
 }
 
+/* MP6's evdef_ChangeTime looks at the whole board from 10000 away. A folded board shows its edges and the empty sky from
+ * there, so here the camera stands over the town's middle, close enough that the town fills the picture. */
+#define CHANGE_Z 150.0f
+#define CHANGE_PITCH -52.0f
+#define CHANGE_ZOOM 4400.0f
+
+void StagesChangeTime(void)
+{
+    changeF = TRUE;
+    mbCameraZoomSet(CHANGE_ZOOM);
+    mbCameraRotSet(CHANGE_PITCH, 0.0f, 0.0f);
+    mbCameraCenterSet(0.0f, 0.0f, CHANGE_Z);
+    mbCameraMoveOnSet(FALSE);
+    mbWipeFadeIn();
+    mp6_event_post("board.time", GwSystem.turnNo, GwSystem.curTime ? "night" : "day");
+    mbTelopTimeChangeCreate();
+    while (mbTelopTimeChangeCheck()) {
+        HuPrcVSleep();
+    }
+    mbWipeDissolveFadeOut();
+    changeF = FALSE;
+}
+
+static void ChangeTestTurn(void)
+{
+    mbWipeDissolveFadeOut();
+    StagesChangeTime();
+    mbTelopTimeChangeKill();
+    mbCameraMoveOnSet(TRUE);
+    mbev_TurnStartSet(NULL);
+    mbWipeDissolveFadeIn();
+}
+
 BOOL StagesCameraUsed(void)
 {
     return cameraF || info->happeningNum > 0;
@@ -533,7 +582,7 @@ void StagesCamera(float *pitch, float *zoom)
 {
     LOOK s = LookNow();
 
-    if (AwakenCamera()) {
+    if (changeF || AwakenCamera()) {
         return; /* the scene's own */
     }
     *pitch += s.pitch;

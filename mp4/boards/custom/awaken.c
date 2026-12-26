@@ -67,6 +67,7 @@
 #define T_SMILE 1034.0f
 #define GIVE_STEP 11.5f /* from one piece to the next */
 #define HELD_STEP 8.5f
+#define SAG 300.0f      /* how far the town falls before it is caught */
 
 #define BREATH 10.0f    /* afterwards, for as long as he is there: his chest, his arms */
 #define ARM_SWAY 6.0f
@@ -545,10 +546,12 @@ static void CameraPut(float t)
         { T_DARK, 330.0f, 2060.0f, -5.0f },      /* closer and closer to the altar */
         { T_EYES - 20.0f, 640.0f, 4300.0f, -4.0f }, /* back, while it is dark */
         { T_RISE + 10.0f, 640.0f, 4300.0f, -4.0f }, /* quite still */
-        { T_BREAK + 40.0f, 760.0f, 6300.0f, -7.0f },
-        { T_CATCH, 420.0f, 7500.0f, -5.0f },     /* after what falls, low enough to see under the islands */
-        { T_LOOK, 520.0f, 7300.0f, -5.0f },
-        { (float)TICKS, 640.0f, 6500.0f, -5.5f }
+        /* Down here before the first piece gives way, low enough to see under them: a camera that sinks or backs off while they
+         * fall lifts them in the picture first, and the fall looks like a bounce. */
+        { T_BREAK, 420.0f, 6600.0f, -5.0f },
+        { T_CATCH, 420.0f, 6600.0f, -5.0f },
+        { T_LOOK, 420.0f, 6600.0f, -5.0f },
+        { (float)TICKS, 420.0f, 6300.0f, -5.0f } /* no higher: what hangs still must look still */
     };
     static float v[4];
     HuVecF heart;
@@ -651,7 +654,7 @@ static void PiecesPut(STAGESCENE *s, float t)
 
     s->islands = 0.0f;
     for (i = 0; i < info->islandNum && i < MP6_BEND_ISLAND_MAX; i++) {
-        float u = t - gives[i], w = t - held[i], c = held[i] - gives[i], out, drop, near;
+        float u = t - gives[i], c = held[i] - gives[i], out, drop, near;
 
         s->isle[i].apart = s->isle[i].sag = s->isle[i].rock = 0.0f;
         if (u <= 0.0f) {
@@ -659,12 +662,12 @@ static void PiecesPut(STAGESCENE *s, float t)
         }
         near = Clamp(far[i] / 1200.0f, 0.15f, 1.0f);
         out = 1.0f - powf(1.0f - Clamp(u / 230.0f, 0.0f, 1.0f), 2.4f); /* it tears off and glides out */
-        u = Clamp(u / c, 0.0f, 1.0f); /* it falls, is slowed and held, then lifted into its place: once, and it is still */
-        drop = u < 0.7f ? u * u / 0.7f : 1.0f - (1.0f - u) * (1.0f - u) / 0.3f;
-        drop *= 1.0f - Step(w, 12.0f, 150.0f);
+        /* It falls, is slowed and caught, and stays there: only ever down. The dissolve to the turn hides that its place in play is higher. */
+        u = Clamp(u / c, 0.0f, 1.0f);
+        drop = u < 0.6f ? u * u / 0.6f : 1.0f - (1.0f - u) * (1.0f - u) / 0.4f;
         s->isle[i].apart = out;
-        s->isle[i].sag = 520.0f * near * drop;
-        s->isle[i].rock = 7.0f * near * (sinf((float)i * 4.1f + 0.6f) > 0.0f ? 1.0f : -1.0f) * drop;
+        s->isle[i].sag = SAG * near * drop;
+        s->isle[i].rock = (info->island[i][5] + 2.0f * near * (sinf((float)i * 4.1f + 0.6f) > 0.0f ? 1.0f : -1.0f)) * drop;
         s->islands += out / (float)info->islandNum;
     }
 }
@@ -732,23 +735,19 @@ static const struct {
     s16 se, vol;
     float speed, side;
 } heard[] = {
-    { 2.0f, 170.0f, 284.0f, SE_ROAR, 100, 0.18f, 0.0f },            /* the deep, rising */
-    { 14.0f, 20.0f, 214.0f, SE_GUST, 100, 0.36f, 0.0f },           /* he breathes */
-    { T_CRACK - 6.0f, 9.0f, 0.0f, SE_ZAP, 62, 0.30f, -0.5f },      /* the ice groans, and cracks: ice.c, Reach */
-    { T_CRACK + 1.0f, 0.0f, 0.0f, SE_SPLIT, 46, 1.0f, -0.2f },
-    { T_CRACK + 41.0f, 14.0f, 0.0f, SE_ZAP, 78, 0.22f, 0.5f },
-    { T_CRACK + 47.0f, 2.0f, 0.0f, SE_SPLIT, 58, 0.86f, 0.5f },
-    { T_CRACK + 94.0f, 2.0f, 0.0f, SE_SPLIT, 54, 0.94f, -0.7f },
-    { 118.0f, 0.0f, 0.0f, SE_ZAP, 72, 1.0f, 0.4f },                /* the lights: Stammer */
-    { 146.0f, 0.0f, 0.0f, SE_ZAP, 60, 1.0f, -0.5f },
-    { T_DARK, 0.0f, 0.0f, SE_ZAP, 88, 0.8f, 0.0f },
-    { T_DARK + 6.0f, 2.0f, 0.0f, SE_SPLIT, 74, 0.72f, 0.1f },      /* he breaks through */
-    { T_DARK + 25.0f, 2.0f, 0.0f, SE_SPLIT, 52, 1.0f, -0.6f },
-    { T_DARK + 34.0f, 3.0f, 0.0f, SE_SPLIT, 70, 0.60f, 0.6f },
-    { T_DARK + 63.0f, 3.0f, 0.0f, SE_SPLIT, 56, 0.80f, -0.3f },
-    { T_DARK + 82.0f, 4.0f, 0.0f, SE_SPLIT, 58, 0.52f, 0.8f },
-    { T_DROP, 16.0f, 288.0f, SE_ROAR, 116, 0.40f, -0.3f },         /* the mountains and the plates slide away */
-    { T_DROP + 9.0f, 34.0f, 286.0f, SE_BLAST, 74, 0.24f, 0.3f },
+    { T_CRACK, 0.0f, 0.0f, SE_SPLIT, 46, 1.0f, -0.2f },            /* the ice, and only the ice: ice.c, Reach */
+    { T_CRACK + 13.0f, 3.0f, 0.0f, SE_SPLIT, 34, 0.46f, 0.1f },
+    { T_CRACK + 41.0f, 2.0f, 0.0f, SE_SPLIT, 56, 0.86f, 0.5f },
+    { T_CRACK + 54.0f, 3.0f, 0.0f, SE_SPLIT, 44, 0.42f, 0.3f },
+    { T_CRACK + 71.0f, 2.0f, 0.0f, SE_SPLIT, 30, 1.1f, 0.8f },
+    { T_CRACK + 94.0f, 2.0f, 0.0f, SE_SPLIT, 58, 0.94f, -0.7f },
+    { T_CRACK + 109.0f, 3.0f, 0.0f, SE_SPLIT, 50, 0.40f, -0.4f },
+    { T_DARK, 0.0f, 0.0f, SE_SPLIT, 84, 0.62f, 0.0f },             /* he breaks through */
+    { T_DARK + 8.0f, 2.0f, 0.0f, SE_SPLIT, 72, 0.80f, 0.4f },
+    { T_DARK + 25.0f, 2.0f, 0.0f, SE_SPLIT, 54, 1.0f, -0.6f },
+    { T_DARK + 34.0f, 3.0f, 0.0f, SE_SPLIT, 66, 0.52f, 0.6f },
+    { T_DARK + 63.0f, 3.0f, 0.0f, SE_SPLIT, 48, 0.80f, -0.3f },
+    { T_DARK + 82.0f, 4.0f, 0.0f, SE_SPLIT, 36, 0.56f, 0.8f },
     { T_EYES + 26.0f, 44.0f, 476.0f, SE_GUST2, 127, 0.27f, 0.0f }, /* they are open: one long breath */
     { T_EYES + 30.0f, 60.0f, 452.0f, SE_ROAR, 80, 0.20f, 0.0f },
     { T_RISE + 30.0f, 50.0f, 566.0f, SE_ROAR, 112, 0.29f, 0.0f },  /* the beam finds him */
@@ -892,12 +891,12 @@ static void AwakenRun(void)
         GodPut();
         for (k = 0; k < armNum; k++) {
             float a = T_BREAK + 50.0f + 16.0f * (float)k, side = k % 2 ? 1.0f : -1.0f, b = T_CATCH + 9.0f * (float)k;
-            float under = 1.0f - Step(t, b + 20.0f, b + 150.0f), load = 60.0f * sinf(AWAKEN_PI * Clamp((t - b) / 60.0f, 0.0f, 1.0f));
+            float under = 1.0f - Step(t, b + 20.0f, b + 150.0f);
 
-            /* up from the deep to below the town; they give a little as the islands land on them, then lift them */
+            /* up from the deep to below the town, then round it, where it hangs now */
             arm[k]->mesh.base.pos.x = -side * 520.0f * under;
             arm[k]->mesh.base.pos.z = 900.0f * under;
-            arm[k]->mesh.base.pos.y = -5200.0f * (1.0f - Step(t, a, b)) - 520.0f * under - load;
+            arm[k]->mesh.base.pos.y = -5200.0f * (1.0f - Step(t, a, b)) - 520.0f * under - 0.6f * SAG * (1.0f - under);
         }
         /* How bright his face is in the end, whatever the dark over the picture takes away: just there as he breaks through. */
         shown = 0.095f + 0.21f * Step(t, T_RISE + 60.0f, T_BREAK + 40.0f) + 0.43f * Step(t, T_CATCH, T_LOOK);
@@ -964,7 +963,7 @@ static void AwakenRun(void)
 
 static void AwakenNight(void)
 {
-    evdef_ChangeTime();
+    StagesChangeTime();
     mbTelopTimeChangeKill(); /* its sign would stay up through the scene */
     AwakenRun();
 }

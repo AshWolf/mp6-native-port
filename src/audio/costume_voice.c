@@ -317,12 +317,15 @@ static uint32_t cv_be32(const unsigned char *p)
  * Starting straight into a board gets here before anything has opened the menu. */
 void (*mp6_costume_sync_hook)(void);
 
+void mp6_mg_faces_patch(int dataNum, void *data); /* src/mp4/mg_faces.c */
+
 /* game/data.c calls this with every file it has just unpacked, still as it is on disc (an ANIM's
  * header holds big-endian offsets: its first bitmap's at 16, then size at +8 and pixels at +16). */
 void mp6_costume_icons_patch(int dataNum, void *data)
 {
     unsigned char *anim = data;
     int set;
+    mp6_mg_faces_patch(dataNum, data); /* MP4's and MP7's minigames */
     for (set = 0; set < CV_ICON_SETS; set++) {
         int dir = dataNum & ~0xFFFF, charNo = (dataNum & 0xFFFF) - kIconSet[set].first;
         uint32_t bmp, fmt, bytes, colours;

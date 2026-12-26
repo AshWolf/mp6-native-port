@@ -10,9 +10,12 @@ GW_PLAYER_CONF mp7PlayerConf[8];
 /* mp7compat.h renames GwPlayerConf for game code; this is the engine's four-slot one. */
 #undef GwPlayerConf
 
+void mp6_mg_faces_load(void); /* src/mp4/mg_faces.c: the players' own faces in MP7's pictures */
+
 void mp7PlayerConfSetup(void)
 {
     int i;
+    mp6_mg_faces_load();
     for (i = 0; i < 4; i++) {
         mp7PlayerConf[i] = GwPlayerConf[i];
         if (mp7PlayerConf[i].padNo < 0 || mp7PlayerConf[i].padNo > 3) mp7PlayerConf[i].padNo = i;
@@ -34,6 +37,7 @@ void mp7PlayerConfSetup(void)
 void mp7PlayerConfSetup4(void)
 {
     int i;
+    mp6_mg_faces_load();
     for (i = 0; i < 8; i++) {
         mp7PlayerConf[i] = GwPlayerConf[i & 3];
         if (mp7PlayerConf[i].padNo < 0 || mp7PlayerConf[i].padNo > 3) mp7PlayerConf[i].padNo = i & 3;
