@@ -51,6 +51,7 @@
 #include "mp6_mic.h"        /* [MP6] Sound tab: the GameCube Mic */
 #include "mp6_protect_orbs.h" /* [MP6] Protect Orbs */
 #include "mp6_shop_odds.h" /* [MP6] Fix Shop Odds */
+#include "mp6_quick_match.h" /* [MP6] Quick Matching Dice */
 #include "mp6_eight_player.h" /* [MP6] 8-Player Teams */
 #include "mp6_quick_play.h" /* [MP6] Extras tab: Quick Party mod */
 #include "mp6_mg_mode.h"    /* [MP6] Extras tab: Minigames mode */
@@ -89,7 +90,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchEnabled == other.touchEnabled && touchSize == other.touchSize &&
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
-        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay &&
+        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && quickMatch == other.quickMatch && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay &&
         minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
@@ -1632,6 +1633,16 @@ void SettingsWindow::build_extras(Rml::Element *content)
                 .isModified = [] { return cfg().fixShopOdds == 0; },
             });
 
+        config_bool_select(leftPane, rightPane,
+            {
+                .key = "Quick Matching Dice",
+                .helpText = "When all of a roll's dice show the same number, the bonus coins fall right away. On by default; off plays the original scene, with its jingle and message. The bonus is the same either way.<br/><br/>Applies from the next roll.",
+                .getValue = [] { return cfg().quickMatch != 0; },
+                .setValue = [](bool value) { cfg().quickMatch = value ? 1 : 0; },
+                .isDisabled = [] { return mp6_quick_match_env_override() != 0; },
+                .isModified = [] { return cfg().quickMatch == 0; },
+            });
+
         leftPane.add_section("Camera");
 
         config_bool_select(leftPane, rightPane,
@@ -1802,6 +1813,7 @@ void SettingsWindow::update()
     source.unlockAll = config.unlockAll;
     source.protectOrbs = config.protectOrbs;
     source.fixShopOdds = config.fixShopOdds;
+    source.quickMatch = config.quickMatch;
     source.eightPlayer = config.eightPlayer;
     source.quickPlay = config.quickPlay;
     source.minigames = config.minigames;

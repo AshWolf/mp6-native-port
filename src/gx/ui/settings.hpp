@@ -67,6 +67,7 @@ protected:
         int unlockAll = 0;
         int protectOrbs = 0;
         int fixShopOdds = 0;
+        int quickMatch = 0;
         int eightPlayer = 0;
         int quickPlay = 0;
         int minigames = 0;

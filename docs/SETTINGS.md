@@ -100,6 +100,14 @@ covers players and computer players on stock and custom boards, is on by default
 and saved as `game.fix_shop_odds`; `MP6_SHOP_ODDS=1`/`0` overrides it for a run.
 Orb spaces and prices are not affected.
 
+## Quick Matching Dice
+
+Mods > **Quick Matching Dice** shortens the bonus for a roll whose dice all show the
+same number: the numbers spin once while the coins fall, in place of the jingle, the
+host's line and the coins after it. The bonus is the same. In 8-Player Teams each roll
+is two blocks of 1 to 5, so one in five matches. It is on by default and saved as
+`game.quick_match`; `MP6_QUICK_MATCH=1`/`0` overrides it for a run.
+
 ## Unlock All
 
 Mods > **Unlock All** makes every board, character, minigame, Star Bank

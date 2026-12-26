@@ -60,6 +60,7 @@ extern "C" {
 #include "mp6_mic.h"        /* game.microphone -> the GameCube Mic store */
 #include "mp6_protect_orbs.h" /* game.protect_orbs */
 #include "mp6_shop_odds.h" /* game.fix_shop_odds */
+#include "mp6_quick_match.h" /* game.quick_match */
 #include "mp6_eight_player.h" /* game.eight_player */
 #include "mp6_quick_play.h" /* game.quick_play -> the Quick Party mod store */
 #include "mp6_mg_mode.h" /* game.minigames -> the minigame mode store */
@@ -170,6 +171,7 @@ static void mp6_launcher_publish_enh(void)
     mp6_unlock_all_set_enabled(g_cfg.unlockAll);
     mp6_protect_orbs_set_enabled(g_cfg.protectOrbs);
     mp6_shop_odds_set_enabled(g_cfg.fixShopOdds);
+    mp6_quick_match_set_enabled(g_cfg.quickMatch);
     mp6_eight_player_set_enabled(g_cfg.eightPlayer);
     mp6_quick_play_set_speed(g_cfg.quickPlay);
     mp6_mg_mode_set(g_cfg.minigames);
@@ -200,6 +202,7 @@ static void mp6_launcher_defaults(void)
     g_cfg.unlockAll = 0;
     g_cfg.protectOrbs = 1;
     g_cfg.fixShopOdds = 1;
+    g_cfg.quickMatch = 1;
     g_cfg.eightPlayer = 0;
     g_cfg.quickPlay = MP6_QUICK_PLAY_OFF;
     g_cfg.minigames = MP6_MG_MODE_PLAY;
@@ -239,6 +242,7 @@ enum Mp6ConfigKeyBit : uint64_t {
     MP6_CFG_PROTECT_ORBS = 1ull << 37,
     MP6_CFG_EIGHT_PLAYER = 1ull << 38,
     MP6_CFG_FIX_SHOP_ODDS = 1ull << 39,
+    MP6_CFG_QUICK_MATCH = 1ull << 40,
     MP6_CFG_MENU_MOTION = 1u << 31,
     MP6_CFG_SKIP = 1u << 0,
     MP6_CFG_WINDOW_MODE = 1u << 1,
@@ -292,6 +296,7 @@ static uint64_t js_known_key_bit(const char *key)
     if (strcmp(key, "game.unlock_all") == 0) return MP6_CFG_UNLOCK_ALL;
     if (strcmp(key, "game.protect_orbs") == 0) return MP6_CFG_PROTECT_ORBS;
     if (strcmp(key, "game.fix_shop_odds") == 0) return MP6_CFG_FIX_SHOP_ODDS;
+    if (strcmp(key, "game.quick_match") == 0) return MP6_CFG_QUICK_MATCH;
     if (strcmp(key, "game.eight_player") == 0) return MP6_CFG_EIGHT_PLAYER;
     if (strcmp(key, "game.quick_play") == 0) return MP6_CFG_QUICK_PLAY;
     if (strcmp(key, "game.minigames") == 0) return MP6_CFG_MINIGAMES;
@@ -483,6 +488,7 @@ static int mp6_launcher_parse_config(const char *text)
             else if (bit == MP6_CFG_MICROPHONE)    parsed.microphone = boolValue;
             else if (bit == MP6_CFG_PROTECT_ORBS)  parsed.protectOrbs = boolValue;
             else if (bit == MP6_CFG_FIX_SHOP_ODDS) parsed.fixShopOdds = boolValue;
+            else if (bit == MP6_CFG_QUICK_MATCH)   parsed.quickMatch = boolValue;
             else if (bit == MP6_CFG_EIGHT_PLAYER)  parsed.eightPlayer = boolValue;
             else if (bit == MP6_CFG_VSYNC)         parsed.vsync = boolValue;
             else if (bit == MP6_CFG_SMOOTH_FRAMES) parsed.smoothFrames = boolValue;
@@ -707,6 +713,7 @@ static void mp6_launcher_config_save(void)
             "    \"game.unlock_all\": %s,\n"
             "    \"game.protect_orbs\": %s,\n"
             "    \"game.fix_shop_odds\": %s,\n"
+            "    \"game.quick_match\": %s,\n"
             "    \"game.eight_player\": %s,\n"
             "    \"game.quick_play\": %d,\n"
             "    \"game.minigames\": %d,\n"
@@ -747,6 +754,7 @@ static void mp6_launcher_config_save(void)
             g_cfg.unlockAll ? "true" : "false",
             g_cfg.protectOrbs ? "true" : "false",
             g_cfg.fixShopOdds ? "true" : "false",
+            g_cfg.quickMatch ? "true" : "false",
             g_cfg.eightPlayer ? "true" : "false",
             g_cfg.quickPlay,
             g_cfg.minigames,

@@ -79,6 +79,8 @@ struct Mp6LauncherConfig {
                                (include/mp6_protect_orbs.h); default on */
     int fixShopOdds;        /* game.fix_shop_odds: orb shops use their own odds
                                (include/mp6_shop_odds.h); default on */
+    int quickMatch;         /* game.quick_match: the bonus for equal dice is short
+                               (include/mp6_quick_match.h); default on */
     int quickPlay;          /* game.quick_play: the Quick Party mod (include/mp6_quick_play.h);
                                1 = off (default), 2..4 = board speed, published live */
     int minigames;          /* game.minigames: 0 play (default), 1 fast, 2 skip
