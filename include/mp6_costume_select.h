@@ -35,7 +35,7 @@ int mp6CostumeSelectAvailable(void);
 void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toadetteLocked, int maxDifficulty);
 /* btnDown/dirRep: HuPadBtnDown and HuPadDStkRep for the four pads. *sound is an MP6_COSTUME_SE_*;
  * *voice is the CHARNO_* that was just picked, or -1. */
-int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned short dirRep[4], Mp6CostumePlayer players[4],
+int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned char dirRep[4], Mp6CostumePlayer players[4],
                          int *sound, int *voice);
 
 #ifdef __cplusplus

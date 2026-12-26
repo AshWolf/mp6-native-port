@@ -1241,7 +1241,7 @@ void mp6CostumeSelectOpen(const Mp6CostumePlayer players[4], int toadetteLocked,
     (void)toadetteLocked;
     (void)maxDifficulty;
 }
-int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned short dirRep[4], Mp6CostumePlayer players[4],
+int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned char dirRep[4], Mp6CostumePlayer players[4],
                          int *sound, int *voice)
 {
     (void)btnDown;

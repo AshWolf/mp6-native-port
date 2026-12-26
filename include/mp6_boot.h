@@ -90,6 +90,7 @@ void mp6_input_script_init(const char *spec);
 uint16_t mp6_input_script_advance(void);
 void mp6_input_script_stick_get(int8_t *stickX, int8_t *stickY);
 void mp6_input_script_cstick_get(int8_t *stickX, int8_t *stickY);
+int mp6_input_script_pad(void); /* 0-3: the controller scripted steps press (pad:N) */
 int mp6_input_script_armed(void);
 /* Copy the running script out (malloc'd) and back over a savestate restore
  * (src/os/savestate.c, MP6_LOAD_STATE loads only). */

@@ -145,6 +145,7 @@ typedef enum {
     MP6_SCRIPT_STICK,
     MP6_SCRIPT_HOLD_STICK,  /* holdstick:<dir|none> -- persistent analog stick, costs no tick */
     MP6_SCRIPT_HOLD_CSTICK, /* holdcstick:<dir|none> -- persistent C-stick (8-player tests) */
+    MP6_SCRIPT_PAD,         /* pad:<1-4> -- the controller the following steps press, costs no tick */
     MP6_SCRIPT_WAITEV,
     MP6_SCRIPT_PRESSUNTIL,
     MP6_SCRIPT_SET_PERIOD,
@@ -282,6 +283,10 @@ void mp6_input_script_init(const char *spec)
                     printf("[TEST] input-script: unrecognized hold direction (len=%zu)\n", valLen);
                 }
                 g_scriptStepCount++;
+            } else if (keyLen == 3 && strncmp(p, "pad", 3) == 0 && valLen == 1 && *valStart >= '1' && *valStart <= '4') {
+                g_script[g_scriptStepCount].type = MP6_SCRIPT_PAD;
+                g_script[g_scriptStepCount].waitFrames = (u32)(*valStart - '1');
+                g_scriptStepCount++;
             } else if (keyLen == 6 && strncmp(p, "waitev", 6) == 0) {
                 /* waitev:<key>[/<value>] -- see the spec comment above. */
                 MP6ScriptStep *st = &g_script[g_scriptStepCount];
@@ -348,6 +353,12 @@ static s8 g_scriptTickCStickX = 0; /* this tick's scripted C-stick tilt (from ho
 static s8 g_scriptTickCStickY = 0;
 static s8 g_scriptHoldStickX = 0; /* persistent tilts from holdstick / holdcstick */
 static s8 g_scriptHoldStickY = 0;
+static int g_scriptPad = 0; /* from pad:N */
+
+int mp6_input_script_pad(void)
+{
+    return g_scriptPad;
+}
 
 u16 mp6_input_script_advance(void)
 {
@@ -440,6 +451,11 @@ u16 mp6_input_script_advance(void)
             g_scriptTickCStickY = step->stickY;
             g_scriptCursor++;
             continue; /* configuration only -- costs no tick */
+        } else if (step->type == MP6_SCRIPT_PAD) {
+            if (pressedThisTick != 0) break; /* one controller a tick */
+            g_scriptPad = (int)step->waitFrames;
+            g_scriptCursor++;
+            continue;
         } else if (step->type == MP6_SCRIPT_STICK) {
             g_scriptTickStickX = step->stickX; /* last stick step this tick wins */
             g_scriptTickStickY = step->stickY;

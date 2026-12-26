@@ -180,6 +180,7 @@ to a build with no launcher at all.** The mode decision
 ```
 MP6_LAUNCHER=0                        -> automation mode (no config, no menu)
 MP6_LAUNCHER=1                        -> launcher mode + menu, always
+MP6_LAUNCHER=2                        -> launcher mode without the menu, also for scripted runs
 (unset) numeric tick-budget argv      -> automation mode
 (unset) --input-script present        -> automation mode
 (unset) MP6_AUTO_START_TICKS nonempty -> automation mode
@@ -299,3 +300,8 @@ python tools/gate_android.py --no-device  # tier 1 only
   SKIP (exit 0); a present-but-diverging device FAILS.
 - **Tier 3 (manual, advisory):** windowed screencap flow on a real
   device; per-device GPU variance keeps it non-blocking.
+
+## Several controllers
+
+`MP6_TEST_PADS=3` plugs in controllers 1-3 for a scripted run; the script step `pad:2` makes the steps after it press
+controller 2. The character screen posts `costume.cursor=p2_8_0` (player, card, stage) whenever a cursor moves.

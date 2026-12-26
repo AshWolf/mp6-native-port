@@ -1179,18 +1179,23 @@ static void mp6_pump_keyboard_to_pad(void)
     mp6_mic_set_talk_button(MP6_MIC_TALK_GAMEPAD, mp6_gamepad_stick_click_held());
     status.button |= g_padKeyLatch;
     g_padKeyLatch = 0;
-    status.button |= mp6_input_script_advance();
+    const u16 scripted = mp6_input_script_advance();
+    const int scriptPad = mp6_input_script_pad();
+    PADStatus other; /* what a script presses on controllers 2-4 */
+    memset(&other, 0, sizeof(other));
+    PADStatus *scriptStatus = scriptPad == 0 ? &status : &other;
+    scriptStatus->button |= scripted;
     {   /* stick:X step -- the analog half of the same one advance above */
         s8 scriptStickX = 0, scriptStickY = 0;
         mp6_input_script_stick_get(&scriptStickX, &scriptStickY);
         if (scriptStickX != 0 || scriptStickY != 0) {
-            status.stickX = scriptStickX;
-            status.stickY = scriptStickY;
+            scriptStatus->stickX = scriptStickX;
+            scriptStatus->stickY = scriptStickY;
         }
         mp6_input_script_cstick_get(&scriptStickX, &scriptStickY);
         if (scriptStickX != 0 || scriptStickY != 0) {
-            status.substickX = scriptStickX;
-            status.substickY = scriptStickY;
+            scriptStatus->substickX = scriptStickX;
+            scriptStatus->substickY = scriptStickY;
         }
     }
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__) /* touch controls: Android + browser */
@@ -1253,6 +1258,19 @@ static void mp6_pump_keyboard_to_pad(void)
         fflush(stdout);
     }
     PADSetVirtualStatus(0, &status);
+    {   /* MP6_TEST_PADS=N: controllers 2..N are plugged in, for scripts */
+        static int pads = -1;
+        int port;
+        PADStatus idle;
+        memset(&idle, 0, sizeof(idle));
+        if (pads < 0) {
+            const char *env = getenv("MP6_TEST_PADS");
+            pads = env != NULL && env[0] >= '1' && env[0] <= '4' ? env[0] - '0' : 1;
+        }
+        for (port = 1; port < pads; port++) {
+            PADSetVirtualStatus((u32)port, port == scriptPad ? &other : &idle);
+        }
+    }
 }
 
 /* One VIWaitForRetrace() call = one Aurora frame cycle. See the file

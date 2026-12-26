@@ -391,7 +391,7 @@ extern "C" int mp6CostumeSelectPrompt(int *cpusLeft)
     return g_players[com].stage == Stage::Difficulty ? MP6_COSTUME_PROMPT_DIFFICULTY : MP6_COSTUME_PROMPT_CPU;
 }
 
-extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned short dirRep[4],
+extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsigned char dirRep[4],
                                     Mp6CostumePlayer players[4], int *sound, int *voice)
 {
     *sound = MP6_COSTUME_SE_NONE;
@@ -499,6 +499,18 @@ extern "C" int mp6CostumeSelectStep(const unsigned short btnDown[4], const unsig
             g_dirty = true;
         }
         if (p.com) break; /* one press moves one CPU */
+    }
+    {   /* test scripts: each player's cursor and stage as they change */
+        static int seen[4] = { -1, -1, -1, -1 };
+        for (int i = 0; i < 4; ++i) {
+            const int now = g_players[i].cursor * 10 + int(g_players[i].stage);
+            if (now == seen[i]) continue;
+            seen[i] = now;
+            char value[24];
+            std::snprintf(value, sizeof(value), "p%d%s_%d_%d", i + 1, g_players[i].com ? "com" : "", g_players[i].cursor,
+                          int(g_players[i].stage));
+            mp6_event_post("costume.cursor", g_page, value);
+        }
     }
 
     for (const Player &p : g_players)
