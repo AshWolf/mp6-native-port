@@ -44,6 +44,7 @@
 #include "mp6_events.h"
 #include "mp6_world_bend.h"
 #include "stages.h"
+#include "../../../src/mp4/god_face.h"
 
 #define AWAKEN_PI 3.14159265f
 #define TICKS 1140      /* 19 seconds */
@@ -74,12 +75,8 @@
 #define SE_GUST2 1130   /* the whirlwind's twin */
 #define SE_SPLIT 1136   /* something breaks, bright and dry, 1 s */
 
-/* His eyes, from the middle of his mask, which is place "god" (awaken.py AT, SIZE, EYE). */
-#define EYE_X 595.0f    /* to each side */
-#define EYE_Y 430.0f    /* up */
+/* From the middle of his mask, which is place "god" and GOD_FACE_X, _Y, _Z. His eyes: src/mp4/god_face.c. */
 #define EYE_Z 640.0f    /* towards the town, just before the mask */
-#define EYE_W 350.0f
-#define EYE_H 710.0f
 #define MASK_W 1750.0f  /* half its width and height */
 #define MASK_H 2150.0f
 
@@ -263,32 +260,13 @@ static void Glow(float x, float y, float rx, float ry, float soft, const float *
     }
 }
 
-/* An eye: a disc, narrowed by its lids, or bent up into a smile. */
-static void Eye(float x, float y, float rx, float ry, const float *rgb, float k)
-{
-    int i, e;
-
-    GXBegin(GX_TRIANGLESTRIP, GX_VTXFMT0, 66);
-    for (i = 0; i <= 32; i++) {
-        float u = -cosf(AWAKEN_PI * (float)i / 32.0f), c = sqrtf(1.0f - u * u);
-        float top = Mix(c * (0.03f + 0.97f * lid), 1.02f * c - 0.5f, smile), bottom = Mix(-c * (0.03f + 0.97f * lid), 0.60f * c - 0.5f, smile);
-
-        for (e = 0; e < 2; e++) {
-            Vertex(x + u * rx, y + (e ? bottom : top) * ry, face.z + EYE_Z, rgb, k, 1.0f);
-        }
-    }
-    GXEnd();
-}
-
 static void SheetSlide(Mtx view);
 
 static void EyesDraw(HU3D_MODEL *modelP, Mtx *mtx)
 {
-    static const float cold[2][3] = { { 60.0f, 150.0f, 140.0f }, { 196.0f, 255.0f, 238.0f } };
-    static const float gold[2][3] = { { 190.0f, 104.0f, 34.0f }, { 255.0f, 214.0f, 128.0f } };
     static Mtx at;
-    float halo[3], core[3];
-    int side, c, i;
+    GODFACE eyes;
+    int i;
 
     (void)modelP;
     if (shadowModelDrawF || !sceneF) {
@@ -310,23 +288,13 @@ static void EyesDraw(HU3D_MODEL *modelP, Mtx *mtx)
             Glow(face.x, spotY, 2300.0f, 2100.0f, 0.0f, white, 0.85f * spotK);
         }
     }
-    if (glow > 0.01f) {
-        DrawBegin(at, GX_BL_ONE, GX_BL_ONE, GX_LEQUAL);
-        for (c = 0; c < 3; c++) {
-            halo[c] = Mix(cold[0][c], gold[0][c], warm);
-            core[c] = Mix(cold[1][c], gold[1][c], warm);
-        }
-        for (side = -1; side <= 1; side += 2) {
-            float x = face.x + side * EYE_X + lookX * EYE_W * 0.30f, y = face.y + EYE_Y + lookY * EYE_H * 0.32f;
-
-            Glow(x, y, 620.0f, 680.0f * (0.45f + 0.55f * lid), 1.0f, halo, glow);
-            for (i = 0; i < 4; i++) { /* the edge is soft */
-                float r = (1.0f - 0.045f * (float)i) * (1.0f + 0.22f * smile);
-
-                Eye(x, y, 196.0f * r, 330.0f * r, core, 0.32f * glow);
-            }
-        }
-    }
+    eyes.glow = glow;
+    eyes.lid = lid;
+    eyes.smile = smile;
+    eyes.warm = warm;
+    eyes.lookX = lookX;
+    eyes.lookY = lookY;
+    GodEyesDraw(at, &eyes);
     mp6_world_bend_model(eyeMdl, 0);
 }
 
