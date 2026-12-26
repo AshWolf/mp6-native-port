@@ -6,13 +6,13 @@
 +#include <string.h>
 @@ -25,0 +29 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -30,4 +33 @@
+@@ -30,4 +34 @@
 -    asm {
 -        fabs value, value
 -    }
 -    return value;
 +    return fabsf(value);
-@@ -186,14 +186,15 @@
+@@ -186,14 +187,15 @@
 -    int eventData[6]; /* Per-event object IDs, counts, or callback results. */
 -    u8 _unkB84[40]; /* Shared work bytes whose use is not established in this file. */
 -    OMOBJ *guideObj; /* Guide character object used by capsule scenes. */
@@ -42,32 +42,39 @@
 +    OMOBJ *coinManObj;
 +    OMOBJ *starManObj;
 +    OMOBJ *capLoseObj;
-@@ -409 +410 @@
+@@ -350,0 +353 @@
++HuVecF *mp6_boo_at; /* MOD: custom boards (mp4/boards/custom/boo.c); NULL = the board's own Boo spaces */
+@@ -409 +412 @@
 -extern s16 mbev_CapCoinDisp(int playerNo, int coinNum, BOOL winMotF,
 +extern int mbev_CapCoinDisp(int playerNo, int coinNum, BOOL winMotF,
-@@ -415 +416 @@
+@@ -415 +418 @@
 -extern int mbev_CapPlayerSquishSet(int *out, int masuId);
 +extern void mbev_CapPlayerSquishSet(int *out, int masuId);
-@@ -421 +422 @@
+@@ -421 +424 @@
 -extern MBMODELID mbGuideModelGet(OMOBJ *obj);
 +extern int mbGuideModelGet(OMOBJ *obj);
-@@ -506 +507 @@
+@@ -506 +509 @@
 -static int ev_CapKettouStart(CAPWORK *work);
 +static int ev_CapKettouStart(CAPWORK *work, OMOBJ **guideObj);
-@@ -508 +509 @@
+@@ -508 +511 @@
 -static void ev_CapKettouReturn(CAPWORK *work);
 +static void ev_CapKettouReturn(CAPWORK *work, OMOBJ **guideObj);
-@@ -512 +513 @@
+@@ -512 +515 @@
 -static u16 ev_CapKoopaDicePadBtnHook(void);
 +static u16 ev_CapKoopaDicePadBtnHook(int playerNo);
-@@ -1036,0 +1039,2 @@
+@@ -593 +596,3 @@
+-    if (linkMasu != -1) {
++    if (mp6_boo_at != NULL) {
++        objectPos = *mp6_boo_at; /* MOD: a custom board says where Boo floats */
++    } else if (linkMasu != -1) {
+@@ -1036,0 +1042,2 @@
 +                            /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                            if (!GwPlayer[targetPlayer].comF) mp6_quick_play_hold("boo mash");
-@@ -1499,0 +1501,3 @@
+@@ -1499,0 +1507,3 @@
 +        /* Capture the live frame; keep the original fixed-size destination
 +         * and resample instead of enlarging its CPU allocation. */
 +        work->screenWidth = mp6_widescreen_render_width();
-@@ -1509 +1513,10 @@
+@@ -1509 +1519,10 @@
 -    if (material->attrNum == 1) {
 +    if (material->attrNum != 1) {
 +        /* Non-fading parts must not inherit a textured part's fade state. */
@@ -79,64 +86,64 @@
 +        return;
 +    }
 +
-@@ -1528 +1541,3 @@
+@@ -1528 +1547,3 @@
 -    C_MTXLightPerspective(perspective, fov, lbl_802C4368,
 +    /* Match the live board camera that produced the captured background. */
 +    C_MTXLightPerspective(perspective, fov,
 +        camera->aspect > 0.0f ? camera->aspect : lbl_802C4368,
-@@ -1556,3 +1570,0 @@
+@@ -1556,3 +1576,0 @@
 -    } else {
 -        return;
 -    }
-@@ -3170 +3181,0 @@
+@@ -3170 +3187,0 @@
 -    work->guideObj = guideObj;
-@@ -3172 +3183 @@
+@@ -3172 +3189 @@
 -        if (ev_CapKettouStart(work)) {
 +        if (ev_CapKettouStart(work, &guideObj)) {
-@@ -3236 +3247 @@
+@@ -3236 +3253 @@
 -            ev_CapKettouReturn(work);
 +            ev_CapKettouReturn(work, &guideObj);
-@@ -3250,3 +3261,3 @@
+@@ -3250,3 +3267,3 @@
 -        ev_CapKettouReturn(work);
 -    }
 -    if (work->guideObj != NULL) {
 +        ev_CapKettouReturn(work, &guideObj);
 +    }
 +    if (guideObj != NULL) {
-@@ -3262,2 +3273 @@
+@@ -3262,2 +3279 @@
 -/* Runs the Kettou capsule battle scene and returns its selected result. */
 -static int ev_CapKettouStart(CAPWORK *work)
 +static int ev_CapKettouStart(CAPWORK *work, OMOBJ **guideObj)
-@@ -3579,2 +3589,2 @@
+@@ -3579,2 +3595,2 @@
 -        mbGuideEnd(work->guideObj, TRUE);
 -        work->guideObj = NULL;
 +        mbGuideEnd(*guideObj, TRUE);
 +        *guideObj = NULL;
-@@ -3667,0 +3681,2 @@
+@@ -3667,0 +3684,2 @@
 +                /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +                if (!GwPlayer[playerNo].comF) mp6_quick_play_hold("coin amount");
-@@ -3877,2 +3887 @@
+@@ -3877,2 +3895 @@
 -/* Restores player and board state after the Kettou capsule battle scene. */
 -static void ev_CapKettouReturn(CAPWORK *work)
 +static void ev_CapKettouReturn(CAPWORK *work, OMOBJ **guideObj)
-@@ -4137,2 +4146,2 @@
+@@ -4137,2 +4154,2 @@
 -    mbGuideEnd(work->guideObj, TRUE);
 -    work->guideObj = NULL;
 +    mbGuideEnd(*guideObj, TRUE);
 +    *guideObj = NULL;
-@@ -4787 +4796 @@
+@@ -4787 +4804 @@
 -    extern void CharEffectHipDropCreate();
 +    extern void CharEffectHipDropCreate(s16 charNo, HuVecF *pos);
-@@ -5040 +5049,4 @@
+@@ -5040 +5057,4 @@
 -    squishCount = mbev_CapPlayerSquishSet(ids, masuId);
 +    /* The legacy void forwarder discards this return value in native C.
 +     * Call its exact implementation with the same voice flag, retaining
 +     * the real player count instead of reading an undefined return register. */
 +    squishCount = mbev_CapPlayerSquishVoiceSet(ids, masuId, FALSE);
-@@ -5140 +5152 @@
+@@ -5140 +5160 @@
 -            (u16 (*)(int))ev_CapKoopaDicePadBtnHook);
 +            ev_CapKoopaDicePadBtnHook);
-@@ -5514,2 +5526 @@
+@@ -5514,2 +5534 @@
 -/* Supplies an A-button press after Koopa's dice-hit timer expires. */
 -static u16 ev_CapKoopaDicePadBtnHook(void)
 +static u16 ev_CapKoopaDicePadBtnHook(int playerNo)

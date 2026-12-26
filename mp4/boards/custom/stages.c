@@ -221,11 +221,15 @@ static float Mix(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+static float levelled;
+
 /* The look in force: the stage's, or the console's, with an event's fold mixed in. */
 static LOOK LookNow(void)
 {
     LOOK s = foldHeldF ? foldLook : now;
 
+    s.curl *= 1.0f - levelled;
+    s.wobble *= 1.0f - levelled;
     if (pageF) {
         s.curl *= 1.0f - page.flatten;
         s.wobble *= 1.0f - page.flatten;
@@ -453,6 +457,11 @@ float StagesArms(float *adrift)
 {
     *adrift = now.islands;
     return now.arms;
+}
+
+void StagesLevelSet(float level)
+{
+    levelled = level;
 }
 
 void StagesFoldSet(const STAGEFOLD *fold)

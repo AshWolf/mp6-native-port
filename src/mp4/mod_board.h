@@ -141,6 +141,8 @@ typedef struct {
     int happeningNum;
     MODBOARDPLACE place[MOD_BOARD_PLACE_MAX]; /* place lines */
     int placeNum;
+    int booF;                          /* boo = x y: Boo is met on the space nearest here (Blender), at night, and comes from place "boo" */
+    float boo[2];
     MODBOARDARM arm[MOD_BOARD_ARM_MAX]; /* arm lines */
     int armNum;
     MODBOARDLOOSE loose[MOD_BOARD_LOOSE_MAX]; /* loose lines */

@@ -51,6 +51,7 @@
 #include "loose.h"
 #include "beam.h"
 #include "stages.h"
+#include "boo.h"
 #include "happenings.h"
 #include "mp6_vtx_light.h"
 
@@ -1908,6 +1909,7 @@ static void CustomCreate(void)
     if (!scriptF) {
         mbev_MasuHatenaSet(CustomMasuHatena); /* a script sets its own */
     }
+    BooCreate(boardInfo);
     mbLightFuncSet(CustomLightSet, CustomLightReset);
     mbMusBoardOverrideSet(boardInfo->music[0], boardInfo->music[1]);
     WelcomeSet();

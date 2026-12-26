@@ -6,6 +6,7 @@
  *          leap up and land on it, the world turns over, and the half they left opens out again. No
  *          choice: any blue or red space on the far side, and landing on it does nothing more.
  *   blink, pull, extra, guest   Chrismouth's others: village.c.
+ *   boo    Meets the board's Boo (boo.c) by landing. The "boo" line does it in passing.
  *
  * Test lever: MP6_MOD_TEST_HAPPENING=<name> makes every blue space run that event, from one of the
  * event's own spaces in turn; MP6_MOD_TEST_HAPPENING_TO=<space> is where the fold then lands. */
@@ -25,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boo.h"
 #include "happenings.h"
 #include "stages.h"
 #include "village.h"
@@ -315,6 +317,7 @@ static const HAPPENING eventTbl[] = {
     { "pull", PullRun },
     { "extra", ExtraRun },
     { "guest", GuestRun },
+    { "boo", BooMeet },
 };
 #define EVENT_NUM ((int)(sizeof(eventTbl) / sizeof(eventTbl[0])))
 
@@ -411,22 +414,25 @@ void HappeningsCreate(const MODBOARDINFO *boardInfo)
 /* Test lever: the player is put on one of the event's own spaces first. */
 static s16 TestSpace(int playerNo, s16 masuId)
 {
+    s16 to = strcmp(testName, "boo") == 0 ? BooSpaceGet() : 0;
     int i;
 
-    for (i = 0; i < info->happeningNum; i++) {
+    for (i = 0; i < info->happeningNum && to == 0; i++) {
         const MODBOARDHAPPENING *h = &info->happening[i];
 
-        if (strcmp(h->name, testName) == 0 && h->num > 0 && spaceId[i][testNext % h->num] != 0) {
-            HuVecF pos;
-
-            masuId = spaceId[i][testNext++ % h->num];
-            GwPlayer[playerNo].masuId = GwPlayer[playerNo].masuIdNext = masuId;
-            mbMasuPosGet(masuId, &pos);
-            mbPlayerPosSetV(playerNo, &pos);
-            mbCameraFocusPlayerSet(playerNo);
-            HuPrcSleep(60);
-            break;
+        if (strcmp(h->name, testName) == 0 && h->num > 0) {
+            to = spaceId[i][testNext++ % h->num];
         }
+    }
+    if (to != 0) {
+        HuVecF pos;
+
+        masuId = to;
+        GwPlayer[playerNo].masuId = GwPlayer[playerNo].masuIdNext = masuId;
+        mbMasuPosGet(masuId, &pos);
+        mbPlayerPosSetV(playerNo, &pos);
+        mbCameraFocusPlayerSet(playerNo);
+        HuPrcSleep(60);
     }
     return masuId;
 }

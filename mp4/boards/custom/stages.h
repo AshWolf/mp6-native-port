@@ -25,6 +25,7 @@ typedef struct {
     HuVecF shift;
 } STAGEFOLD;
 void StagesFoldSet(const STAGEFOLD *fold);
+void StagesLevelSet(float level);              /* 0..1: how much of the bowl is let down, nothing else; 0 when done */
 BOOL StagesMapViewIs(void);                    /* the whole-board map (Y) is open */
 void StagesLookAround(BOOL enterF);            /* mbScrollHookSet: the look-around view (X) opens, closes */
 const char *StageNameGet(void);                /* for scripts: the current point of the party, "" none */
