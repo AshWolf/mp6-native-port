@@ -1778,6 +1778,7 @@ HOST_STATE_SECTION_SOURCES = {
     "src/audio/msm_diag.c",
     "src/audio/msm_savestate.c",
     "src/audio/costume_voice.c",
+    "src/audio/board_clip.c",
     "src/audio/audio_out_sdl.c",
     "src/gx/aurora_bridge.c",
     # SDL mouse/touch accumulators and finger/down-edge latches describe the
@@ -2179,6 +2180,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/audio/msm_diag.c",
     "src/audio/msm_savestate.c",
     "src/audio/costume_voice.c",
+    "src/audio/board_clip.c",
     # The GameCube Microphone (include/mp6_mic.h): the MIC/M2S/gsapi engine
     # game/mic.c drives (game state, decomp flags for the SDK types) and the
     # process-owned host half (setting, talk button, backend queue, pump).

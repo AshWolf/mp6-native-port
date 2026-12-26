@@ -72,16 +72,7 @@
 #define BREATH 10.0f    /* afterwards, for as long as he is there: his chest, his arms */
 #define ARM_SWAY 6.0f
 
-/* MP6's own board sounds, by what they are used for here. Most play far slower than recorded, so they are lower and
- * longer, and swell instead of striking: he floats and has no feet, so nothing in this scene may sound like a step. */
-#define SE_ZAP 1053     /* the Zap orb's shock, a crackle; slowed down it creaks */
-#define SE_BLAST 1072   /* the Bob-omb, a burst of noise; its start is always faded in */
-#define SE_GUST 1079    /* a whirlwind passes, 2.5 s; slowed down a breath */
 #define SE_CHIME 1096   /* a Star is there, 1 s */
-#define SE_ROAR 1117    /* a rush that swells up and away, 1 s */
-#define SE_SIGH 1126    /* air going out, 1 s */
-#define SE_GUST2 1130   /* the whirlwind's twin */
-#define SE_SPLIT 1136   /* something breaks, bright and dry, 1 s */
 
 /* From the middle of his mask, which is place "god" and GOD_FACE_X, _Y, _Z. His eyes: src/mp4/god_face.c. */
 #define EYE_Z 640.0f    /* towards the town, just before the mask */
@@ -89,7 +80,9 @@
 #define MASK_H 2150.0f
 
 extern int mp6_quick_play_scale_ticks(int ticks);
-extern void mp6_se_speed_set(int seNo, float speed);
+extern int mp6_board_clip_load(int no, const char *name);
+extern void mp6_board_clip_play(int no);
+extern void mp6_board_clip_stop(int no);
 extern void evdef_ChangeTime(void);
 extern void mbTelopTimeChangeKill(void);
 extern void mbev_NextTimeSet(void (*hook)(void));
@@ -728,94 +721,27 @@ static const struct {
     { T_SMILE, 0.0f, "smile" },
 };
 
-/* What is heard: from `t`, louder for `in` ticks, gone at `end` (0: it ends by itself); side: -1 left .. 1 right.
- * While the ice is gone and his eyes are shut there is nothing. Nothing low starts hard or comes at an even pace. */
+/* What is heard: recordings of its own (board_clip.c), mixed by porting/village/awaken_sound.py, whose CUES are these ticks.
+ * First the ice, and only the ice; then his breath; the town falls; it is calm. He has no feet: nothing sounds like a step. */
 static const struct {
-    float t, in, end;
-    s16 se, vol;
-    float speed, side;
+    float t;
+    const char *name;
 } heard[] = {
-    { T_CRACK, 0.0f, 0.0f, SE_SPLIT, 46, 1.0f, -0.2f },            /* the ice, and only the ice: ice.c, Reach */
-    { T_CRACK + 13.0f, 3.0f, 0.0f, SE_SPLIT, 34, 0.46f, 0.1f },
-    { T_CRACK + 41.0f, 2.0f, 0.0f, SE_SPLIT, 56, 0.86f, 0.5f },
-    { T_CRACK + 54.0f, 3.0f, 0.0f, SE_SPLIT, 44, 0.42f, 0.3f },
-    { T_CRACK + 71.0f, 2.0f, 0.0f, SE_SPLIT, 30, 1.1f, 0.8f },
-    { T_CRACK + 94.0f, 2.0f, 0.0f, SE_SPLIT, 58, 0.94f, -0.7f },
-    { T_CRACK + 109.0f, 3.0f, 0.0f, SE_SPLIT, 50, 0.40f, -0.4f },
-    { T_DARK, 0.0f, 0.0f, SE_SPLIT, 84, 0.62f, 0.0f },             /* he breaks through */
-    { T_DARK + 8.0f, 2.0f, 0.0f, SE_SPLIT, 72, 0.80f, 0.4f },
-    { T_DARK + 25.0f, 2.0f, 0.0f, SE_SPLIT, 54, 1.0f, -0.6f },
-    { T_DARK + 34.0f, 3.0f, 0.0f, SE_SPLIT, 66, 0.52f, 0.6f },
-    { T_DARK + 63.0f, 3.0f, 0.0f, SE_SPLIT, 48, 0.80f, -0.3f },
-    { T_DARK + 82.0f, 4.0f, 0.0f, SE_SPLIT, 36, 0.56f, 0.8f },
-    { T_EYES + 26.0f, 44.0f, 476.0f, SE_GUST2, 127, 0.27f, 0.0f }, /* they are open: one long breath */
-    { T_EYES + 30.0f, 60.0f, 452.0f, SE_ROAR, 80, 0.20f, 0.0f },
-    { T_RISE + 30.0f, 50.0f, 566.0f, SE_ROAR, 112, 0.29f, 0.0f },  /* the beam finds him */
-    { T_BREAK - 26.0f, 30.0f, 0.0f, SE_ZAP, 92, 0.26f, 0.2f },     /* the ground strains, and gives */
-    { T_BREAK, 10.0f, 690.0f, SE_ROAR, 118, 0.55f, 0.0f },
-    { T_BREAK + 2.0f, 22.0f, 800.0f, SE_BLAST, 88, 0.17f, 0.0f },
-    { T_BREAK + 4.0f, 2.0f, 0.0f, SE_SPLIT, 76, 0.80f, 0.1f },     /* wood and stone */
-    { T_BREAK + 21.0f, 3.0f, 0.0f, SE_SPLIT, 58, 1.0f, -0.6f },
-    { T_BREAK + 55.0f, 3.0f, 0.0f, SE_SPLIT, 72, 0.66f, 0.7f },
-    { T_BREAK + 68.0f, 2.0f, 0.0f, SE_SPLIT, 50, 0.92f, -0.3f },
-    { T_BREAK + 119.0f, 4.0f, 0.0f, SE_SPLIT, 60, 0.58f, -0.8f },
-    { T_BREAK + 60.0f, 90.0f, 832.0f, SE_GUST, 104, 0.52f, 0.0f }, /* everything falls */
-    { T_CATCH - 8.0f, 14.0f, 0.0f, SE_SIGH, 92, 0.50f, -0.6f },    /* his arms take the weight */
-    { T_CATCH + 23.0f, 10.0f, 0.0f, SE_SIGH, 72, 0.64f, 0.7f },
-    { T_CATCH + 71.0f, 16.0f, 0.0f, SE_SIGH, 82, 0.42f, 0.1f },
-    { T_LOOK + 40.0f, 40.0f, T_SMILE + 40.0f, SE_GUST2, 72, 0.44f, 0.0f }, /* at ease */
-    { T_SMILE, 0.0f, 0.0f, SE_CHIME, 100, 1.0f, 0.0f },
+    { T_CRACK, "ice" },
+    { T_EYES + 20.0f, "wake" },
+    { T_BREAK - 20.0f, "fall" },
+    { T_CATCH + 2.0f, "calm" },
 };
 #define HEARD_NUM ((int)(sizeof(heard) / sizeof(heard[0])))
-#define FADE_OUT 60.0f
 
-static int voice[HEARD_NUM];   /* -1: not begun, -2: over */
-static s16 voiceVol[HEARD_NUM];
-
-static void SoundStop(void)
+static void SoundLoad(void)
 {
+    char name[32];
     int i;
 
     for (i = 0; i < HEARD_NUM; i++) {
-        if (voice[i] >= 0 && heard[i].end > 0.0f) {
-            HuAudFXStop(voice[i]);
-        }
-        voice[i] = -2;
-    }
-}
-
-static void SoundRun(float t)
-{
-    int i;
-
-    for (i = 0; i < HEARD_NUM; i++) {
-        float k = heard[i].in > 0.0f ? Step(t, heard[i].t - 1.0f, heard[i].t + heard[i].in) : 1.0f;
-        s16 vol;
-
-        if (voice[i] == -2 || t < heard[i].t) {
-            continue;
-        }
-        if (heard[i].end > 0.0f) {
-            k *= 1.0f - Step(t, heard[i].end - FADE_OUT, heard[i].end);
-        }
-        vol = (s16)(heard[i].vol * k);
-        if (voice[i] == -1) {
-            voice[i] = HuAudFXPlayVolPan(heard[i].se, vol, (s16)(64.0f + 40.0f * heard[i].side));
-            voiceVol[i] = vol;
-            if (voice[i] < 0) {
-                voice[i] = -2;
-            } else {
-                mp6_se_speed_set(voice[i], heard[i].speed);
-            }
-        } else if (heard[i].end > 0.0f && t >= heard[i].end) {
-            HuAudFXStop(voice[i]);
-            voice[i] = -2;
-        } else if (abs(vol - voiceVol[i]) >= 2) {
-            HuAudFXVolSet(voice[i], vol);
-            voiceVol[i] = vol;
-        } else if (heard[i].end <= 0.0f && t > heard[i].t + heard[i].in) {
-            voice[i] = -2; /* it goes on by itself */
-        }
+        sprintf(name, "%s_%s", info->id, heard[i].name);
+        mp6_board_clip_load(i, name);
     }
 }
 
@@ -823,7 +749,8 @@ static void AwakenRun(void)
 {
     static STAGESCENE s; /* static: small stacks */
     static HuVecF at;
-    int ticks = mp6_quick_play_scale_ticks(TICKS), i, k, p, done = 0;
+    int ticks = mp6_quick_play_scale_ticks(TICKS), i, k, p, done = 0, sung = 0;
+    BOOL chimed = FALSE;
 
     HappeningPlace("god", &face);
     OSReport("[AWAKEN] turn %d\n", GwSystem.turnNo);
@@ -848,9 +775,7 @@ static void AwakenRun(void)
     Dim(0.0f);
     GodPut();
     PiecesSet();
-    for (i = 0; i < HEARD_NUM; i++) {
-        voice[i] = -1;
-    }
+    SoundLoad();
     ModelsDisp((1ULL << god) | (sky >= 0 ? 1ULL << sky : 0), TRUE);
     SheetGrow(TRUE);
     CameraPut(0.0f);
@@ -927,7 +852,13 @@ static void AwakenRun(void)
             }
             done++;
         }
-        SoundRun(t);
+        if (sung < HEARD_NUM && t >= heard[sung].t) {
+            mp6_board_clip_play(sung++);
+        }
+        if (!chimed && t >= T_SMILE) {
+            HuAudFXPlay(SE_CHIME);
+            chimed = TRUE;
+        }
         if (t < T_DARK) {
             Jolt(9.0f * Step(t, 20.0f, T_DARK)); /* a tremble that grows */
         } else if (t > T_BREAK && t < T_CATCH) {
@@ -939,7 +870,9 @@ static void AwakenRun(void)
         jolt *= 0.91f;
         HuPrcVSleep();
     }
-    SoundStop();
+    for (i = 0; i < HEARD_NUM; i++) {
+        mp6_board_clip_stop(i);
+    }
     mbWipeDissolveFadeOut(); /* the turn fades in from this picture */
     ModelsY(falls | isles, 0.0f);
     SheetGrow(FALSE);
