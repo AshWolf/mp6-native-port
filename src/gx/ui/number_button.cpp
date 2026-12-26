@@ -131,6 +131,7 @@ bool SliderButton::disabled() const { return mSliderProps.isDisabled && mSliderP
 bool SliderButton::modified() const { return mSliderProps.isModified && mSliderProps.isModified(); }
 Rml::String SliderButton::format_value()
 {
+    if (mSliderProps.format) return mSliderProps.format(mSliderProps.getValue());
     return fmt::format("{}{}{}", mSliderProps.prefix, mSliderProps.getValue(), mSliderProps.suffix);
 }
 bool SliderButton::handle_nav_command(NavCommand cmd)

@@ -83,6 +83,8 @@ struct Mp6LauncherConfig {
                                (include/mp6_quick_match.h); default on */
     int quickPlay;          /* game.quick_play: the Quick Party mod (include/mp6_quick_play.h);
                                1 = off (default), 2..4 = board speed, published live */
+    int boardSpeed;         /* game.board_speed: percent of normal speed on boards, 100 (default)..400
+                               (include/mp6_quick_play.h), published live */
     int minigames;          /* game.minigames: 0 play (default), 1 fast, 2 skip
                                (include/mp6_mg_mode.h); published live */
     int microphone;         /* game.microphone: the GameCube Mic in slot B (include/mp6_mic.h);

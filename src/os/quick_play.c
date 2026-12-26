@@ -22,6 +22,9 @@
 extern long mp6_tick_count; /* the tick the trace lines report */
 
 static int g_setting = MP6_QUICK_PLAY_OFF;
+/* Board Speed in percent, and MP6_BOARD_SPEED: -2 = not read yet, -1 = unset. */
+static int g_boardSpeed = 100;
+static int g_boardSpeedEnv = -2;
 /* -2 = environment not read yet; -1 = MP6_QUICK_PLAY unset; else 1..max. */
 static int g_env = -2;
 /* Ticks left at normal speed after the last mp6_quick_play_hold(), and what
@@ -34,7 +37,7 @@ static const char *g_tracedWhat;
 /* Last reported scene state, for the one log line per change. */
 static int g_loggedScene = -1;
 /* This tick's speed (mp6_quick_play_tick_factor()); 1 = normal. */
-static int g_scale = 1;
+static double g_scale = 1.0;
 /* Multiple of the base tick rate the device actually reaches while sped up
  * (mp6_quick_play_set_achieved), and the in-game scale that makes up the
  * rest: g_scale / achieved, never below 1. */
@@ -93,7 +96,48 @@ int mp6_quick_play_env_override(void)
 
 static int quick_play_board_overlay(OMOVL ovl)
 {
-    return (ovl >= DLL_w01dll && ovl <= DLL_w06dll) || ovl == DLL_w10dll || ovl == DLL_w11dll;
+    return (ovl >= DLL_w01dll && ovl <= DLL_w06dll) || ovl == DLL_w10dll || ovl == DLL_w11dll ||
+           ovl == DLL_modw30dll /* custom boards */;
+}
+
+static int board_speed_clamp(int percent)
+{
+    return percent < 100 ? 100 : percent > MP6_BOARD_SPEED_MAX ? MP6_BOARD_SPEED_MAX : percent;
+}
+
+static int board_speed_env(void)
+{
+    if (g_boardSpeedEnv == -2) {
+        const char *value = getenv("MP6_BOARD_SPEED");
+        g_boardSpeedEnv = value != NULL && value[0] != '\0' ? board_speed_clamp((int)(atof(value) * 100.0 + 0.5)) : -1;
+    }
+    return g_boardSpeedEnv;
+}
+
+static int board_speed(void)
+{
+    return board_speed_env() >= 0 ? g_boardSpeedEnv : g_boardSpeed;
+}
+
+int mp6_board_speed_env_override(void)
+{
+    return board_speed_env() >= 0;
+}
+
+void mp6_board_speed_set(int percent)
+{
+    percent = board_speed_clamp(percent);
+    if (percent != g_boardSpeed) {
+        printf("[MODS] Board Speed: %.2fx\n", percent / 100.0);
+        fflush(stdout);
+    }
+    g_boardSpeed = percent;
+}
+
+/* Sped up right now, by the mod or by Board Speed. */
+static int quick_play_fast_board(void)
+{
+    return quick_play_board_overlay(omcurovl) && (mp6_quick_play_scene() || board_speed() > 100);
 }
 
 /* Boards and the screens that tally them. Minigames (m6xx), their
@@ -175,7 +219,7 @@ int mp6_quick_play_human_present(void)
 
 void mp6_quick_play_countdown(void)
 {
-    if (!mp6_quick_play_scene() || !quick_play_board_overlay(omcurovl)) return;
+    if (!quick_play_fast_board()) return;
     if (mp6_quick_play_human_present()) {
         mp6_quick_play_hold("countdown");
         mp6_quick_play_event_watch("timed challenge");
@@ -196,14 +240,14 @@ static void quick_play_trace(const char *what)
     }
 }
 
-static int quick_play_factor(void)
+static double quick_play_factor(void)
 {
     const char *waitingOn = NULL;
     if (g_holdTicks > 0) {
         g_holdTicks--;
         waitingOn = g_holdWhat;
     }
-    if (!mp6_quick_play_scene()) return 1;
+    if (!mp6_quick_play_scene() && !quick_play_fast_board()) return 1.0;
     if (waitingOn == NULL && g_eventWatch != NULL) {
         /* Left the board mid-event (a savestate, a minigame): drop it. */
         if (quick_play_board_overlay(omcurovl)) waitingOn = g_eventWatch;
@@ -215,7 +259,8 @@ static int quick_play_factor(void)
         waitingOn = "pause menu";
     }
     quick_play_trace(waitingOn);
-    return waitingOn ? 1 : mp6_quick_play_speed();
+    if (waitingOn) return 1.0;
+    return mp6_quick_play_scene() ? (double)mp6_quick_play_speed() : board_speed() / 100.0;
 }
 
 /* MP6_QUICK_PLAY_PARTS (diagnostic, default all): which in-game speed-ups
@@ -234,10 +279,10 @@ int mp6_quick_play_parts(void)
 static void quick_play_update_game_scale(void)
 {
     double scale = 1.0;
-    if (g_scale > 1) {
-        scale = (double)g_scale / (g_achieved > 1.0 ? g_achieved : 1.0);
+    if (g_scale > 1.0) {
+        scale = g_scale / (g_achieved > 1.0 ? g_achieved : 1.0);
         if (scale < 1.0) scale = 1.0;
-        if (scale > (double)g_scale) scale = (double)g_scale;
+        if (scale > g_scale) scale = g_scale;
     }
     g_gameScale = scale;
 }
@@ -246,7 +291,7 @@ static void quick_play_update_game_scale(void)
  * carries the whole speed-up -- what the slowest device gets. */
 static int g_ticksAllowed = -1;
 
-int mp6_quick_play_tick_factor(void)
+double mp6_quick_play_tick_factor(void)
 {
     if (g_ticksAllowed < 0) {
         const char *value = getenv("MP6_QUICK_PLAY_TICKS");
@@ -255,7 +300,7 @@ int mp6_quick_play_tick_factor(void)
     g_scale = quick_play_factor();
     if (!g_ticksAllowed) g_achieved = 1.0;
     quick_play_update_game_scale();
-    return g_ticksAllowed ? g_scale : 1;
+    return g_ticksAllowed ? g_scale : 1.0;
 }
 
 void mp6_quick_play_set_achieved(double multiple)
@@ -264,7 +309,7 @@ void mp6_quick_play_set_achieved(double multiple)
     quick_play_update_game_scale();
 }
 
-int mp6_quick_play_time_scale(void)
+double mp6_quick_play_time_scale(void)
 {
     return g_scale;
 }
@@ -352,7 +397,7 @@ int mp6_quick_play_action_help(unsigned int messNum)
 
 void mp6_quick_play_action_prompt(void)
 {
-    if (mp6_quick_play_scene() && quick_play_board_overlay(omcurovl) && mp6_quick_play_human_present()) {
+    if (quick_play_fast_board() && mp6_quick_play_human_present()) {
         mp6_quick_play_hold("action prompt");
     }
 }

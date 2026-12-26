@@ -1425,7 +1425,7 @@ static void mp6_clean_shutdown_exit(const char *reason)
 static double  g_tickHz = -1.0;          /* -1 = env not parsed yet; 0 = disabled */
 static int64_t g_tickPeriodNs = 0;       /* ns per tick at g_tickHz */
 static int64_t g_tickNextDeadline = 0;   /* ns; 0 = schedule not anchored yet */
-static int     g_tickQuickFactor = 1;    /* Quick Party multiplier g_tickPeriodNs is built for */
+static double  g_tickQuickFactor = 1.0;  /* Quick Party / Board Speed multiplier g_tickPeriodNs is built for */
 static double  g_tickQuickBaseHz = 0.0;  /* Quick Party base rate; 0 = unpaced free-run */
 
 /* Defined in launcher_core.cpp -- 1 in automation/straight-boot mode. Used
@@ -1612,7 +1612,7 @@ static double  g_quickTickNsEma = 0.0;   /* smoothed interval between sped-up ti
 
 static int mp6_tick_quick_play_apply(void)
 {
-    const int factor = mp6_quick_play_tick_factor();
+    const double factor = mp6_quick_play_tick_factor();
     const double base = g_tickHz > 0.0 ? g_tickHz
                         : (factor > 1 ? MP6_QUICK_FREE_RUN_BASE_HZ : 0.0);
     int64_t now;
@@ -1648,17 +1648,19 @@ static int mp6_tick_quick_play_apply(void)
  * presented, and every pass nothing reads is dropped, while EFB copies and
  * other passes a later frame reads still render. Game logic runs every tick.
  *
- * Decided at frame begin, i.e. for the tick about to run: shown when a
- * refresh interval has passed since the last shown tick began, so a device
- * that cannot reach the full multiple simply shows more of its ticks. Off at
+ * Decided at frame begin, i.e. for the tick about to run: shown when the
+ * next refresh is due. The due time advances by whole refreshes, not from the
+ * last shown tick, so in-between speeds (1.25x is 75 ticks/s) still fill
+ * every refresh. A device that cannot reach the full multiple simply shows
+ * more of its ticks. Off at
  * normal speed (holds, menus, minigames) and whenever ticks already arrive
  * no faster than the display refreshes (a 240 Hz monitor at 4x). An
  * unreadable refresh rate counts as 60 Hz. */
-static int64_t g_quickShownNs = 0;
+static int64_t g_quickDueNs = 0;
 
 static int mp6_tick_quick_play_hide(void)
 {
-    static int lastFactor = 0;
+    static double lastFactor = 0.0;
     static int64_t intervalNs = 0;
     int64_t now;
     if (g_tickQuickFactor <= 1 || g_tickQuickBaseHz <= 0.0) {
@@ -1670,13 +1672,14 @@ static int mp6_tick_quick_play_hide(void)
         const double refresh = (mp6_display_info_get(&info) && info.refreshMilliHz > 0)
                                    ? info.refreshMilliHz / 1000.0 : 60.0;
         lastFactor = g_tickQuickFactor;
-        /* 10% early: a tick shown a little before the vblank is still on
-         * time, one shown a little after misses it entirely. */
-        intervalNs = (int64_t)(0.9 * (double)MP6_TICK_NS_PER_SEC / refresh);
+        intervalNs = (int64_t)((double)MP6_TICK_NS_PER_SEC / refresh);
     }
     if (!mp6_tick_clock_now(&now)) return 0;
-    if (g_quickShownNs != 0 && now - g_quickShownNs < intervalNs) return 1;
-    g_quickShownNs = now;
+    if (g_quickDueNs == 0 || now - g_quickDueNs > 2 * intervalNs || g_quickDueNs - now > 2 * intervalNs) g_quickDueNs = now;
+    /* 10% early: a tick shown a little before the vblank is still on
+     * time, one shown a little after misses it entirely. */
+    if (now + intervalNs / 10 < g_quickDueNs) return 1;
+    g_quickDueNs += intervalNs;
     return 0;
 }
 

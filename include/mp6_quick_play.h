@@ -61,6 +61,14 @@ int mp6_quick_play_speed(void);
 /* The launcher's published setting (clamped to 1..MP6_QUICK_PLAY_MAX). */
 void mp6_quick_play_set_speed(int speed);
 
+/* "Board Speed" (Settings > Extras > Game Speed), the plain multiplier: boards run this many percent of normal speed,
+ * 100 (default) .. 400, saved as game.board_speed; MP6_BOARD_SPEED=1.25 overrides it for a run. It uses the same
+ * speed-up as the mod, with the same drops to normal speed while a person decides, but no text or intro shortcuts, and
+ * leaves results screens alone. While the mod is on, the mod's own speed counts. */
+#define MP6_BOARD_SPEED_MAX 400
+void mp6_board_speed_set(int percent);
+int mp6_board_speed_env_override(void);
+
 /* 1 when MP6_QUICK_PLAY is set, so the Settings row cannot change it. */
 int mp6_quick_play_env_override(void);
 
@@ -100,10 +108,10 @@ void mp6_quick_play_countdown(void);
 
 /* Once per tick (VIWaitForRetrace): settles and returns this tick's board time
  * scale (1 = normal speed). Consumes the hold window above. */
-int mp6_quick_play_tick_factor(void);
+double mp6_quick_play_tick_factor(void);
 
 /* This tick's board time scale, as last settled (1 = normal speed). */
-int mp6_quick_play_time_scale(void);
+double mp6_quick_play_time_scale(void);
 
 /* A board-script duration in ticks, shortened by the time scale (never below
  * one tick; 0 and negative values, which mean "now" and "forever", pass). */

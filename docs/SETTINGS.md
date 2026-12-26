@@ -8,7 +8,7 @@ what changes during play. Existing saved configuration keys remain compatible.
 | Video | Original / Classic+ / Modern presets, picture quality, smoothness, FPS counter; desktop window and monitor controls |
 | Audio | Volume and More Sound Effects |
 | Game | Guided game selection; desktop save-folder shortcut |
-| Mods | Fast Forward, Quick Party, Protect Orbs, Fix Shop Odds, Free Camera and Unlock All |
+| Mods | Fast Forward, Board Speed, Quick Party, Protect Orbs, Fix Shop Odds, Free Camera and Unlock All |
 | Advanced | Extra Memory and Graphics Driver (only when multiple real drivers exist) |
 | Touch Controls (Android) | Full GameCube touch controller, size/opacity, floating sticks, layout editor and individual control visibility |
 | Save States | Numbered slots, Quick Save / Load, compatibility and trusted-file guidance; available during play |
@@ -41,6 +41,16 @@ options; the preset description explains this.
 Fast Forward speeds up gameplay. Unlocked FPS smooths motion at normal speed;
 these are intentionally separate controls. Explicit launch overrides still
 take priority without changing the saved configuration.
+
+## Board Speed
+
+Extras > Game Speed > **Board Speed** (1.00x to 4.00x in steps of 0.05) runs the
+boards, custom ones included, faster and changes nothing else: no text or intro is
+skipped, and minigames, results screens and menus keep normal speed. Like Quick Party
+it drops to normal speed for the ticks the board waits on a person. It is 1.00x by
+default, applies live and is saved as `game.board_speed` (percent);
+`MP6_BOARD_SPEED=1.25` overrides it for a run. While Quick Party is on, its speed
+counts.
 
 ## Quick Party
 

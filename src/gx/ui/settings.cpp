@@ -90,7 +90,7 @@ bool SettingsWindow::StorybookSource::operator==(const StorybookSource &other) c
         touchEnabled == other.touchEnabled && touchSize == other.touchSize &&
         touchOpacity == other.touchOpacity && touchFloating == other.touchFloating &&
         touchVisible == other.touchVisible && freecam == other.freecam &&
-        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && quickMatch == other.quickMatch && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay &&
+        unlockAll == other.unlockAll && protectOrbs == other.protectOrbs && fixShopOdds == other.fixShopOdds && quickMatch == other.quickMatch && eightPlayer == other.eightPlayer && quickPlay == other.quickPlay && boardSpeed == other.boardSpeed &&
         minigames == other.minigames &&
         microphone == other.microphone &&
         disabledFlags == other.disabledFlags &&
@@ -1537,6 +1537,23 @@ void SettingsWindow::build_extras(Rml::Element *content)
                 .isModified = [] { return cfg().tickHz != 60.0; },
             });
 
+        leftPane.register_control(leftPane.add_child<SliderButton>(SliderButton::Props {
+            .key = "Board Speed",
+            .getValue = [] { return cfg().boardSpeed; },
+            .setValue = [](int value) { cfg().boardSpeed = std::clamp(value, 100, MP6_BOARD_SPEED_MAX); cfg_save(); },
+            .isDisabled = [] { return mp6_board_speed_env_override() != 0 || mp6_quick_play_speed() > MP6_QUICK_PLAY_OFF; },
+            .isModified = [] { return cfg().boardSpeed != 100; },
+            .min = 100, .max = MP6_BOARD_SPEED_MAX, .step = 5,
+            .format = [](int value) { return Rml::String { fmt::format("{}.{:02}x", value / 100, value % 100) }; },
+        }), rightPane, [](Pane &pane) {
+            pane.clear();
+            pane.add_rml("How fast boards play, from 1.00x to 4.00x in steps of 0.05: walking, camera moves, animations, "
+                         "messages and CPU turns. Nothing is skipped."
+                         "<br/><br/>The game drops to normal speed whenever it waits for you to choose, hit a block or stop "
+                         "a roulette. Minigames, results and menus are not affected."
+                         "<br/><br/>Applies right away. While Quick Party is on, its speed is used instead.");
+        });
+
         leftPane.register_control(leftPane.add_select_button({
                                       .key = "Quick Party",
                                       .getValue = [] {
@@ -1816,6 +1833,7 @@ void SettingsWindow::update()
     source.quickMatch = config.quickMatch;
     source.eightPlayer = config.eightPlayer;
     source.quickPlay = config.quickPlay;
+    source.boardSpeed = config.boardSpeed;
     source.minigames = config.minigames;
     source.microphone = config.microphone;
     // Launch-only overrides never change during this process. In particular,

@@ -23,6 +23,7 @@ public:
         int step = 1;
         Rml::String prefix;
         Rml::String suffix;
+        std::function<Rml::String(int)> format; /* sliders: the value as text */
     };
 
     NumberButton(Rml::Element *parent, Props props);
