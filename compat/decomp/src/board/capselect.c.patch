@@ -2,6 +2,22 @@
 +++ b/src/board/capselect.c
 @@ -23,0 +24 @@
 +#include "mp6_quick_play.h" /* [MP6] Quick Party mod */
-@@ -662,0 +664,2 @@
+@@ -221,0 +223,4 @@
++/* MOD: a custom board has the player give an orb away, not throw it out (mp4/boards/custom/present.c): the
++ * question to ask, 0 = MP6's own; nothing blows up. */
++u32 mp6_cap_give_mes;
++
+@@ -263 +268 @@
+-                MESSNUM(MESS_CAPSULE_MASU, 2), -1, 0);
++                mp6_cap_give_mes != 0 ? mp6_cap_give_mes : MESSNUM(MESS_CAPSULE_MASU, 2), -1, 0);
+@@ -276 +281 @@
+-            } else {
++            } else if (mp6_cap_give_mes == 0) {
+@@ -662,0 +668,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("orb menu");
+@@ -1303,0 +1311 @@
++    extern u32 mp6_cap_give_mes;
+@@ -1346 +1354 @@
+-            winId = mbWinCreateHelp(MESSNUM(MESS_CAPSULE_EX99, 47));
++            winId = mbWinCreateHelp(mp6_cap_give_mes != 0 ? MESSNUM(MESS_SHOP_EVENT, 29) : MESSNUM(MESS_CAPSULE_EX99, 47));

@@ -200,9 +200,11 @@ inline constexpr uint64_t IndexBufferSize = 524288;      // 512kb
 inline constexpr uint64_t StorageBufferSize = 4194304;   // 4mb
 #else
 inline constexpr uint64_t UniformBufferSize = 25165824;  // 24mb
-inline constexpr uint64_t VertexBufferSize = 5242880;    // 5mb
-inline constexpr uint64_t IndexBufferSize = 1048576;     // 1mb
-inline constexpr uint64_t StorageBufferSize = 8388608;   // 8mb
+// A frame that outgrows one of these aborts. Twice upstream's: eight players on a big custom board
+// (Chrismouth) went past them. MP6_GFX_PEAK=1 logs how much the fullest frame took.
+inline constexpr uint64_t VertexBufferSize = 10485760;   // 10mb
+inline constexpr uint64_t IndexBufferSize = 2097152;     // 2mb
+inline constexpr uint64_t StorageBufferSize = 16777216;  // 16mb
 #endif
 inline constexpr uint64_t TextureUploadSize = 25165824;  // 24mb
 

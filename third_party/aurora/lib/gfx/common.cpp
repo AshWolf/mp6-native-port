@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <deque>
@@ -2670,6 +2671,23 @@ void end_frame(EndFrameCallback callback) {
   frame.stats.lastUniformSize = frame.uniforms.size();
   frame.stats.lastIndexSize = frame.indices.size();
   frame.stats.lastStorageSize = frame.storage.size();
+  static const bool logPeak = std::getenv("MP6_GFX_PEAK") != nullptr;
+  if (logPeak) {
+    static size_t peak[4];
+    const size_t now[4] = {frame.verts.size(), frame.uniforms.size(), frame.indices.size(), frame.storage.size()};
+    bool grown = false;
+    for (int i = 0; i < 4; ++i) {
+      if (now[i] > peak[i] + peak[i] / 50) {
+        peak[i] = now[i];
+        grown = true;
+      }
+    }
+    if (grown) {
+      Log.info("frame peak: vertices {} of {}, uniforms {} of {}, indices {} of {}, storage {} of {} KB", peak[0] >> 10,
+               VertexBufferSize >> 10, peak[1] >> 10, UniformBufferSize >> 10, peak[2] >> 10, IndexBufferSize >> 10,
+               peak[3] >> 10, StorageBufferSize >> 10);
+    }
+  }
   frame.stats.lastTextureUploadSize = frame.textureUpload.size();
 
   const size_t frameSlot = g_recordingFrameSlot;

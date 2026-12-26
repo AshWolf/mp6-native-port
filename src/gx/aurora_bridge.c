@@ -3393,6 +3393,33 @@ void VIWaitForRetrace(void)
                 fflush(stdout);
             }
         }
+#else
+        /* Desktop: the same pile-up. A tick with no frame open leaves its drawing in Aurora's fifo, and the
+         * next frame then draws all of it at once: a big board overran the frame's buffers and the game
+         * aborted. Wait for the frame, but not for ever: a window that stays away runs on unseen as before. */
+        if (!frameBegan) {
+            const int64_t holdStart = (int64_t)mp6_host_monotonic_ns();
+            const char *why = aurora_begin_frame_fail_reason();
+            while (!frameBegan && (int64_t)mp6_host_monotonic_ns() - holdStart < 1000000000ll) {
+                const AuroraEvent *event;
+                mp6_host_sleep_ns(1000000ull);
+                for (event = aurora_update(); event != NULL && event->type != AURORA_NONE; ++event) {
+                    if (event->type == AURORA_EXIT) mp6_clean_shutdown_exit("window closed");
+                }
+                mp6_aurora_input_reset_transients();
+                frameBegan = aurora_begin_frame() ? 1 : 0;
+            }
+            {
+                static int logged = 0;
+                if (logged < 20) {
+                    ++logged;
+                    printf("[MP6-FRAME] tick %u: no frame at first (%s), %s after %lld ms\n", (unsigned)mp6_tick_count,
+                           why ? why : "?", frameBegan ? "opened" : "gave up",
+                           (long long)(((int64_t)mp6_host_monotonic_ns() - holdStart) / 1000000));
+                    fflush(stdout);
+                }
+            }
+        }
 #endif
         mp6_fi_note_begin_wait((int64_t)mp6_host_monotonic_ns() - tBegin);
     }

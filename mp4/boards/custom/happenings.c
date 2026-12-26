@@ -28,6 +28,7 @@
 
 #include "boo.h"
 #include "happenings.h"
+#include "present.h"
 #include "stages.h"
 #include "village.h"
 
@@ -318,6 +319,7 @@ static const HAPPENING eventTbl[] = {
     { "extra", ExtraRun },
     { "guest", GuestRun },
     { "boo", BooMeet },
+    { "present", PresentRun },
 };
 #define EVENT_NUM ((int)(sizeof(eventTbl) / sizeof(eventTbl[0])))
 
@@ -414,7 +416,7 @@ void HappeningsCreate(const MODBOARDINFO *boardInfo)
 /* Test lever: the player is put on one of the event's own spaces first. */
 static s16 TestSpace(int playerNo, s16 masuId)
 {
-    s16 to = strcmp(testName, "boo") == 0 ? BooSpaceGet() : 0;
+    s16 to = strcmp(testName, "boo") == 0 ? BooSpaceGet() : strcmp(testName, "present") == 0 ? PresentSpaceGet() : 0;
     int i;
 
     for (i = 0; i < info->happeningNum && to == 0; i++) {

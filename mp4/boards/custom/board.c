@@ -52,6 +52,7 @@
 #include "beam.h"
 #include "stages.h"
 #include "boo.h"
+#include "present.h"
 #include "happenings.h"
 #include "mp6_vtx_light.h"
 
@@ -314,6 +315,9 @@ static int ArchiveScan(void)
     for (i = 0; i < fileNum; i++) {
         if (boardInfo != NULL && i == boardInfo->shyGuyFile) {
             continue; /* village.c loads it when an event needs it */
+        }
+        if (boardInfo != NULL && i >= boardInfo->presentFile && i < boardInfo->presentFile + boardInfo->presentFileNum) {
+            continue; /* and present.c these */
         }
         int num = CUSTOM_FILE(i);
         s32 size = HuDataGetSize(num);
@@ -1948,6 +1952,7 @@ static void CustomCreate(void)
         mbev_MasuHatenaSet(CustomMasuHatena); /* a script sets its own */
     }
     BooCreate(boardInfo);
+    PresentCreate(boardInfo);
     if (getenv("MP6_MOD_TEST_ORBS") != NULL) {
         OrbOddsTest();
     }

@@ -151,6 +151,8 @@ typedef struct {
     int placeNum;
     int booF;                          /* boo = x y: Boo is met on the space nearest here (Blender), at night, and comes from place "boo" */
     float boo[2];
+    float present[2];                  /* present = x y | file num: the present shop is the shop space nearest here (Blender) */
+    int presentFile, presentFileNum;   /* files of the .bin with its presents and, last, its coal; 0: no such shop */
     MODBOARDARM arm[MOD_BOARD_ARM_MAX]; /* arm lines */
     int armNum;
     MODBOARDLOOSE loose[MOD_BOARD_LOOSE_MAX]; /* loose lines */

@@ -68,6 +68,8 @@
  *   place = altar | 170 1310 112        ; a named point (Blender x y z) for those events
  *   boo = -1531 1054                    ; Boo is met in passing on the space nearest here, at night; it
  *                                       ; comes out at place "boo" (mp4/boards/custom/boo.c)
+ *   present = 387 930 | 36 4            ; the shop space nearest here is the present shop (mp4/boards/custom/present.c);
+ *                                       ; its presents and coal are files 36 to 39 of the .bin, place "present" its counter
  *   arm = 2300 20 -90 | 2230 100 88 | 13 19 0
  *                                       ; an arm out of the water by night: root, what it holds, post radius
  *                                       ; (0 free, below 0 over it), thickness, the stages' arms= it starts at
@@ -620,6 +622,10 @@ static void IniRead(MODBOARDINFO *info)
             info->vertexLight = atoi(value) != 0;
         } else if (strcmp(key, "boo") == 0) {
             info->booF = sscanf(value, "%f %f", &info->boo[0], &info->boo[1]) == 2;
+        } else if (strcmp(key, "present") == 0) {
+            if (sscanf(value, "%f %f | %d %d", &info->present[0], &info->present[1], &info->presentFile, &info->presentFileNum) != 4) {
+                info->presentFileNum = 0;
+            }
         } else if (strcmp(key, "bowl") == 0) {
             info->bowlF = sscanf(value, "%f %f", &info->bowl[0], &info->bowl[1]) == 2;
         } else if (strcmp(key, "island_gap") == 0) {

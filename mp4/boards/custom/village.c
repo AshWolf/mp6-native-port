@@ -150,6 +150,11 @@ static MBMODELID ShyCreate(BOOL linkF)
     return id;
 }
 
+MBMODELID VillagerCreate(void)
+{
+    return ShyCreate(TRUE);
+}
+
 /* Up out of the snow (or back into it): num of them at once. */
 static void ShyRise(const MBMODELID *id, const HuVecF *at, int num, BOOL upF)
 {
