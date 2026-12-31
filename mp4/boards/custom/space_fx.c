@@ -85,7 +85,9 @@ static EMITTER emitter[EMIT_MAX];
 static OMOBJ *layerObj[LAYER_NUM];
 static int layerIdle[LAYER_NUM];
 static s16 tornadoMdl = -1;
-static HuVecF tornadoPos;
+static HuVecF tornadoPos; /* its foot */
+#define TORNADO_HIGH 144.0f /* the model is 207 tall; at scale 7 its foot stands just above the stars, 900 down */
+#define TORNADO_RIM 130.0f  /* how far its rim stands above the deck */
 static float tornadoScale;
 static s16 whirlMdl = -1;
 
@@ -237,11 +239,11 @@ static void EmitTick(EMITTER *e)
         }
         break;
     }
-    case EMIT_DUST: /* thrown up round a tornado's foot */
-        for (i = 0; i < 7; i++) {
-            float a = FxRange(0.0f, 2.0f * PI_F), r = e->radius * FxRange(0.35f, 0.65f), v = r * 0.09f;
+    case EMIT_DUST: /* carried round the rim of a tornado */
+        for (i = 0; i < 9; i++) {
+            float a = FxRange(0.0f, 2.0f * PI_F), r = e->radius * FxRange(0.85f, 1.05f), v = r * 0.07f;
 
-            Puff(LAYER_DUST, c.x + r * cosf(a), c.y + FxRange(10.0f, 60.0f), c.z + r * sinf(a), v * sinf(a),
+            Puff(LAYER_DUST, c.x + r * cosf(a), c.y + FxRange(-120.0f, 60.0f), c.z + r * sinf(a), v * sinf(a),
                 FxRange(1.0f, 5.0f), -v * cosf(a), 16, FxRange(70.0f, 150.0f), 0.0f, 215, 205, 195,
                 (u8)FxRange(60.0f, 120.0f));
         }
@@ -404,11 +406,11 @@ void FxViewSave(void)
     mbCameraOffsetGet(&viewOfs);
 }
 
-void FxViewWide(HuVecF *pos, float zoom, int time)
+void FxViewWide(HuVecF *pos, float pitch, float zoom, int time)
 {
     HuVecF rot;
 
-    rot.x = -38.0f;
+    rot.x = pitch;
     rot.y = rot.z = 0.0f;
     mbCameraMovePos(pos, &rot, NULL, zoom, -1.0f, (s16)time);
     mbCameraMoveWait();
@@ -437,12 +439,13 @@ static void TornadoFill(s16 mdl)
     }
     for (i = 0; i < hsf->materialNum; i++) {
         hsf->material[i].vtxMode = 0; /* its own colours: the board's light turns it grey */
+        hsf->material[i].flags |= 1 << 1; /* both sides: the inside of the far wall and the outside of the near one */
     }
     p = bmp->data; /* big-endian RGB5A3, in 4x4 tiles */
     for (i = 0; i < 256 * 128; i++, p += 2) {
         int x = i / 16 % 64 * 4 + i % 4, y = i / 1024 * 4 + i % 16 / 4;
         float w = 0.5f + 0.5f * sinf(2.0f * PI_F * (x / 256.0f + y / 32.0f)); /* bands that wind up it */
-        int a = 2 + (int)(4.4f * w), c = 9 + (int)(6.4f * w);
+        int a = 1 + (int)(4.4f * w), c = 9 + (int)(6.4f * w);
 
         if (!(p[0] & 0x80) && (p[0] >> 4) < a) {
             p[0] = (u8)(a << 4 | c);
@@ -451,12 +454,14 @@ static void TornadoFill(s16 mdl)
     }
 }
 
+/* pos: the middle of what it takes hold of. It stands far below, and its rim comes up round that. */
 void FxTornadoStart(const HuVecF *pos, float scale)
 {
     int mot[3] = { DATA_TORNADO_MOT_A, DATA_TORNADO_MOT_B, -1 };
 
     mp6_event_post("space.fx", 0, "tornado");
     tornadoPos = *pos;
+    tornadoPos.y += TORNADO_RIM - TORNADO_HIGH * scale;
     tornadoScale = scale;
     tornadoMdl = mbObjCreate(DATA_TORNADO, mot, FALSE);
     if (tornadoMdl > 0) {
@@ -470,7 +475,7 @@ void FxTornadoStart(const HuVecF *pos, float scale)
         mbObjAttrSet(whirlMdl, MOT_LOOP);
     }
     FxTornadoPose(0.0f);
-    EmitStart(EMIT_DUST, LAYER_DUST, -1, pos, scale * 120.0f);
+    EmitStart(EMIT_DUST, LAYER_DUST, -1, pos, scale * 100.0f);
     tornadoSe = mbAudFXPlay(MSM_SE_BRD00_TUMUJI_SPIN_LOOP);
 }
 
@@ -487,7 +492,8 @@ void FxTornadoPose(float k)
         return;
     }
     mbObjPosSet(tornadoMdl, tornadoPos.x, tornadoPos.y, tornadoPos.z);
-    mbObjScaleSet(tornadoMdl, tornadoScale * (0.4f + 0.6f * k), tornadoScale * k, tornadoScale * (0.4f + 0.6f * k));
+    mbObjScaleSet(tornadoMdl, tornadoScale * (0.4f + 0.6f * k),
+        tornadoScale * k * TORNADO_HIGH / 207.0f, tornadoScale * (0.4f + 0.6f * k));
 }
 
 void FxTornadoEnd(void)
@@ -709,13 +715,72 @@ void FxSparkle(int playerNo)
     FxWait(26);
 }
 
-/* A ? block drops in over the player, bounces, and bursts. */
+static int Rainbow(float hue, int shift) /* one channel, 0-255; not full strength, so it glows */
+{
+    float v = fabsf(fmodf(hue * 6.0f + shift, 6.0f) - 3.0f) - 1.0f;
+
+    v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+    return (int)(90.0f + 165.0f * v);
+}
+
+/* MP6's ? block made into a Mario Kart item box: a see-through rainbow cube with a white "?".
+ * Only this loaded copy changes. */
+static void BoxRainbow(s16 mdl)
+{
+    HSF_DATA *hsf = Hu3DData[mbObjModelIDGet(mdl)].hsf;
+    int i, k;
+
+    if (hsf == NULL || hsf->materialNum != 2 || hsf->bitmapNum != 2) {
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        HSF_BITMAP *bmp = &hsf->bitmap[i];
+        u8 *p = bmp->data;
+
+        hsf->material[i].vtxMode = 0; /* its own colours, unshaded */
+        if (p != NULL && bmp->dataFmt == 7) { /* the cube, CMPR: one colour to each 4x4 block */
+            hsf->material[i].pass = 1;
+            hsf->material[i].invAlpha = 0.25f;
+            for (k = 0; k < bmp->sizeX * bmp->sizeY / 16; k++, p += 8) {
+                int tile = k / 4, wide = bmp->sizeX / 8;
+                int x = tile % wide * 2 + k % 2, y = tile / wide * 2 + k % 4 / 2;
+                float hue = 0.8f * x / (wide * 2) + 2.6f * y / bmp->sizeY;
+                BOOL edgeF = x == 0 || y == 0 || y == bmp->sizeY / 4 - 1; /* the cube's edges shine */
+                int lift = edgeF ? 150 : 0;
+                int cr = Rainbow(hue, 0), cg = Rainbow(hue, 4), cb = Rainbow(hue, 2), c;
+
+                cr += (255 - cr) * lift / 255;
+                cg += (255 - cg) * lift / 255;
+                cb += (255 - cb) * lift / 255;
+                c = (cr >> 3) << 11 | (cg >> 2) << 5 | cb >> 3;
+
+                p[0] = p[2] = (u8)(c >> 8);
+                p[1] = p[3] = (u8)c;
+                p[4] = p[5] = p[6] = p[7] = 0;
+            }
+        } else if (p != NULL && bmp->dataFmt == 5) { /* the "?", RGB5A3: white, its black edge gone */
+            for (k = 0; k < bmp->sizeX * bmp->sizeY; k++, p += 2) {
+                int v = p[0] << 8 | p[1], a = (v & 0x8000) ? 7 : v >> 12;
+                int red = (v & 0x8000) ? (v >> 11 & 15) : (v >> 8 & 15);
+
+                p[0] = (u8)((a * red / 15) << 4 | 0xF);
+                p[1] = 0xFF;
+            }
+        }
+    }
+}
+
+/* An item box drops in over the player, bounces, and bursts. */
 void FxItemBox(int playerNo)
 {
     s16 mdl = mbObjCreate(DATA_BLOCK, NULL, FALSE);
     HuVecF at;
     int t;
 
+    if (mdl > 0) {
+        BoxRainbow(mdl);
+        mbObjLayerSet(mdl, 3);
+    }
     mp6_event_post("space.fx", playerNo, "box");
     mbPlayerPosGet(playerNo, &at);
     for (t = 0; t <= 54 && mdl > 0; t++) {
@@ -723,8 +788,8 @@ void FxItemBox(int playerNo)
         float y = t <= 18 ? 700.0f * (1.0f - w * w) : 60.0f * fabsf(sinf((t - 18) * PI_F / 18.0f)) * (54 - t) / 36.0f;
         float s = t < 44 ? 1.3f : 1.3f + 0.035f * (t - 44); /* swells before it goes */
 
-        mbObjPosSet(mdl, at.x, at.y + 270.0f + y, at.z);
-        mbObjRotSet(mdl, 0.0f, t < 44 ? 360.0f * Ease(t / 44.0f) : 6.0f * ((t & 2) - 1), 0.0f);
+        mbObjPosSet(mdl, at.x, at.y + 350.0f + y, at.z);
+        mbObjRotSet(mdl, -28.0f, t < 44 ? 360.0f * Ease(t / 44.0f) : 6.0f * ((t & 2) - 1), 0.0f);
         mbObjScaleSet(mdl, s, s, s);
         HuPrcVSleep();
     }

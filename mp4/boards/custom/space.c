@@ -1253,8 +1253,10 @@ int SpaceScriptStarMove(void)
 
 /* ---- Station turn (row 5) ---- */
 
-#define STATION_VIEW 4200.0f   /* camera distance that shows the whole station */
-#define STATION_TORNADO 4.5f
+#define STATION_VIEW 4700.0f   /* camera distance that shows the whole station */
+#define STATION_TORNADO 7.0f   /* 700 across the rim: the deck and its arms sit inside */
+#define STATION_PITCH -16.0f   /* low, so the funnel shows under the deck */
+#define STATION_LOOK 400.0f    /* look this far under the deck: the tornado comes up from below */
 
 static void StationTurn(int viewer)
 {
@@ -1263,13 +1265,15 @@ static void StationTurn(int viewer)
     BOOL starOnF = OnStation(starMasu);
     float base = save->turned ? 180.0f : 0.0f;
     int p, t, ridersOuter = 0, ridersInner = 0;
-    HuVecF centre;
+    HuVecF centre, look;
 
     centre.x = stationC[0];
     centre.y = stationIdNum > 0 ? stationPos[0].y : 0.0f;
     centre.z = stationC[1];
+    look = centre;
+    look.y -= STATION_LOOK;
     FxViewSave();
-    FxViewWide(&centre, STATION_VIEW, 24);
+    FxViewWide(&look, STATION_PITCH, STATION_VIEW, 24);
     FxTornadoStart(&centre, STATION_TORNADO);
     for (t = 1; t <= 16; t++) {
         FxTornadoPose(t / 16.0f);
@@ -1477,11 +1481,15 @@ static void CurseExec(int buyer, int area)
 {
     int p;
     u32 hitMask = 0; /* who the curse carries off: never the buyer, who is mid-walk at the Star spot */
-    HuVecF centre;
+    HuVecF centre, look;
 
     AreaCentre(area, &centre);
+    look = centre;
+    if (area == AREA_S) {
+        look.y -= STATION_LOOK;
+    }
     FxViewSave();
-    FxViewWide(&centre, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
+    FxViewWide(&look, area == AREA_S ? STATION_PITCH : -38.0f, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
     switch (area) {
     case AREA_S:
         Say("The Ztar's curse!\nA tornado flings everyone\noff the station!#");

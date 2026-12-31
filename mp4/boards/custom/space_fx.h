@@ -11,7 +11,7 @@ void FxKill(void);
 
 /* The view: pull back to see a whole planet, then return to what it was before. */
 void FxViewSave(void);
-void FxViewWide(HuVecF *pos, float zoom, int time);
+void FxViewWide(HuVecF *pos, float pitch, float zoom, int time);
 void FxViewRestore(int playerNo);
 
 /* Tornado: Start, Pose each frame (k 0..1 is its height), End. */
