@@ -29,3 +29,8 @@ int mbExtNextPlayer(int playerNo)
 {
     return board.nextPlayer != NULL ? board.nextPlayer(playerNo) : playerNo + 1;
 }
+
+u32 mbExtLine(u32 mess, int *speakerNo)
+{
+    return board.line != NULL ? board.line(mess, speakerNo) : mess;
+}

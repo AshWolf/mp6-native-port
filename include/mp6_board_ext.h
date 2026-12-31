@@ -12,6 +12,7 @@ typedef struct MbExtBoard_s {
     BOOL (*shopVisit)(int playerNo, int masuId); /* a shop is reached; TRUE: the visit has been seen to */
     BOOL (*turnStart)(int playerNo);             /* a turn starts; TRUE: it has been announced, no "Go, ...!" */
     int (*nextPlayer)(int playerNo);             /* their turn is over; who plays next, or GW_PLAYER_MAX: the round is over */
+    u32 (*line)(u32 mess, int *speakerNo);       /* a text box opens; the message to show, who says it can be changed */
 } MBEXTBOARD;
 
 /* For boards. */
@@ -22,6 +23,7 @@ void mbExtBoardClear(void);
 BOOL mbExtShopVisit(int playerNo, int masuId);
 BOOL mbExtTurnStart(int playerNo);
 int mbExtNextPlayer(int playerNo);
+u32 mbExtLine(u32 mess, int *speakerNo);
 
 /* MP6's own scenes with one thing more to say. */
 void mbev_CapCallTeresaAt(int playerNo, int masuId, const HuVecF *pos); /* mbev_CapCallTeresa, Boo floating at pos */

@@ -18,6 +18,7 @@
 #include "game/hu3d.h"
 #include "game/object.h"
 #include "game/window.h"
+#include "mp6_board_ext.h"
 #include "mp6_console.h"
 #include "msm_se.h"
 #include <stdio.h>
@@ -104,7 +105,6 @@ static int lineNum;
 static char text[FILE_MAX + 1];    /* the words stay where they were read */
 static char said[4][SAID_MAX];     /* what boxes on the screen show: a box keeps the address of its words */
 static int saidNo;
-static int boardOvl = -1;          /* the overlay that called LinesCreate */
 static BOOL hostF, keeperF, loudF;
 static char greeting[SAID_MAX];
 
@@ -300,25 +300,17 @@ static u32 Replace(u32 mess, int *speaker)
     return mess;
 }
 
-static BOOL OnBoard(void)
+static u32 BoardLine(u32 mess, int *speaker)
 {
-    return lineNum > 0 && boardOvl == omcurovl && ModBoardActiveGet() >= 0;
-}
-
-u32 mp6_board_line(u32 mess, int *speaker)
-{
-    if (!OnBoard()) {
-        return mess;
-    }
     if (hostF && mess == (u32)(uintptr_t)greeting) {
         *speaker = HUWIN_SPEAKER_HEIHO;
     }
     return Replace(mess, speaker);
 }
 
-int mp6_board_shopkeeper(void)
+BOOL LinesNightKeeper(void)
 {
-    return OnBoard() && keeperF;
+    return keeperF;
 }
 
 /* The rest of what the hosts would have said while he gives out the Stars: his voice is all capitals. Not the
@@ -404,7 +396,9 @@ void LinesCreate(void)
     const char *words;
 
     LinesRead();
-    boardOvl = omcurovl;
+    if (lineNum > 0) {
+        mbExtBoard()->line = BoardLine;
+    }
     mp6_console_register("coins", "coins <player 0-3> <number> -- hand out coins", CoinsCmd);
     words = WordsGet(DEF_WELCOME);
     if (words != NULL) {
@@ -413,9 +407,4 @@ void LinesCreate(void)
     }
     mbOpeningInstHookSet(TourRun);
     mbOpeningHostSet(hostF ? VillagerCreate : NULL, HostMotion, HostVoice);
-}
-
-void LinesKill(void)
-{
-    boardOvl = -1;
 }

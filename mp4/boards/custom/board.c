@@ -74,6 +74,7 @@ extern int mbCapMasuNextGet(int playerNo);            /* board/capsule.c: an orb
 static void OrbOddsTest(void);
 extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */
 extern void mbev_ShopScaleSet(float scale);           /* board/shopevent.c, Starlit patch */
+extern void mbev_ShopKeeperSet(BOOL nightF);          /* the same */
 extern BOOL mbSaveNewF;                               /* board/board.c */
 extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.c MOD patch */
 extern void mbOpeningWelcomeSet(u32 mess);                       /* board/opening.c MOD patch */
@@ -1934,9 +1935,10 @@ static void CustomCreate(void)
     mbOpeningInstHookSet(NULL);
     mbOpeningStarInstHookSet(NULL);
     WelcomeSet();
-    LinesCreate(); /* before the shops: it says who minds them */
+    LinesCreate(); /* before the shops: the file says who minds them */
     if (MasuTypeExists(9)) {
         mbev_ShopScaleSet(boardInfo->shopScale); /* shop_scale */
+        mbev_ShopKeeperSet(LinesNightKeeper());
         mbev_ShopInit(ShopDataNumGet(boardInfo->shop));
     }
 
@@ -2032,7 +2034,6 @@ static void OrbOddsTest(void)
 static void CustomKill(void)
 {
     ExtraKill();
-    LinesKill();
     mp6_vtx_light_clear();
     if (scriptF) {
         SpaceScriptKill();
