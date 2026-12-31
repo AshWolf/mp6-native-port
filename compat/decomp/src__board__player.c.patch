@@ -2,34 +2,38 @@
 +++ b/src/board/player.c
 @@ -1,0 +2 @@
 +#include "mp6_diag.h" /* MP6_TEST_CAPSULE_SWEEP */
-@@ -32,0 +34,2 @@
+@@ -32,0 +34,3 @@
 +#include "mp7_board.h" /* STARLIT: eight-player teams hold 5 Orbs */
 +#include "mp6_mods.h" /* [MP6] Quick Party mod */
-@@ -91,4 +93,0 @@
++#include "mp6_board_ext.h" /* [MP6] custom boards */
+@@ -91,4 +94,0 @@
 -    // Current board space used by the collision object.
 -    u8 masuId;
 -    // Destination board space used by the collision object.
 -    u8 masuIdNext;
-@@ -98,0 +98,6 @@
+@@ -98,0 +99,6 @@
 +    /* STARLIT: space ids are s16 (MASU_MAX 1024); with them the record still fits OMOBJ's
 +     * 16-byte work[]. */
 +    // Current board space used by the collision object.
 +    s16 masuId;
 +    // Destination board space used by the collision object.
 +    s16 masuIdNext;
-@@ -103,0 +109 @@
+@@ -103,0 +110 @@
 +_Static_assert(sizeof(PLAYERCOLWORK) <= sizeof(((OMOBJ *)0)->work), "PLAYERCOLWORK must fit OMOBJ work"); /* STARLIT */
-@@ -167,0 +174 @@
+@@ -167,0 +175 @@
 +#ifdef __MWERKS__
-@@ -182,0 +190,5 @@
+@@ -182,0 +191,5 @@
 +#else
 +    dstP->x = srcP->x * scaleP->x;
 +    dstP->y = srcP->y * scaleP->y;
 +    dstP->z = srcP->z * scaleP->z;
 +#endif
-@@ -250,0 +263 @@
+@@ -195 +208 @@
+-static void PlayerTurn(int playerNo);
++static int PlayerTurn(int playerNo); /* [MP6] who plays next */
+@@ -250,0 +264 @@
 +            mp7_board_orbs_clear(playerIndex); /* STARLIT */
-@@ -344,0 +358,16 @@
+@@ -344,0 +359,16 @@
 +/* STARLIT: eight-player partners stand beside the players (src/mp4/mp7_board.c). */
 +MBMODELID mbPlayerCharModelCreate(int charNo)
 +{
@@ -46,38 +50,49 @@
 +    return modelId;
 +}
 +
-@@ -406,0 +436,6 @@
+@@ -407,0 +438,2 @@
++static BOOL turnFirstF; /* [MP6] the round's first turn is starting */
 +
-+/* [MP6] For custom boards. Again: asked as a turn ends, TRUE gives the player another one at once.
-+ * Banner: TRUE when it showed one of its own in place of "Go, ...!". */
-+BOOL (*mp6_turn_again_hook)(int playerNo);
-+BOOL (*mp6_turn_banner_hook)(int playerNo);
-+static BOOL turnAgainF;
-@@ -432,0 +468,3 @@
-+        while (turnAgainF) { /* [MP6] mp6_turn_again_hook */
-+            PlayerTurn(playerNo);
-+        }
-@@ -451,0 +490 @@
-+    BOOL againF = turnAgainF; /* [MP6] */
-@@ -459,0 +499 @@
-+    turnAgainF = FALSE;
-@@ -479 +519 @@
+@@ -415,0 +448 @@
++    turnFirstF = !intrF; /* [MP6] */
+@@ -417 +450,2 @@
+-    for (; playerNo < 4; playerNo++) {
++    while (playerNo < 4) { /* [MP6] */
++        int nextNo; /* [MP6] */
+@@ -431 +465 @@
+-        PlayerTurn(playerNo);
++        nextNo = PlayerTurn(playerNo); /* [MP6] */
+@@ -432,0 +467,2 @@
++        turnFirstF = FALSE; /* [MP6] */
++        playerNo = nextNo; /* [MP6] */
+@@ -443,0 +480 @@
++    turnFirstF = TRUE; /* [MP6] */
+@@ -449 +486 @@
+-static void PlayerTurn(int playerNo)
++static int PlayerTurn(int playerNo) /* [MP6] */
+@@ -451,0 +489,2 @@
++    int nextNo = playerNo + 1; /* [MP6] */
++    BOOL startedF; /* [MP6] */
+@@ -479 +518 @@
 -        if (partyAtStartF && playerNo == 0) {
-+        if (partyAtStartF && playerNo == 0 && !againF) {
-@@ -487 +527 @@
++        if (partyAtStartF && turnFirstF) {
+@@ -487 +526 @@
 -            if (playerNo == 0) {
-+            if (playerNo == 0 && !againF) {
++            if (turnFirstF) { /* [MP6] */
+@@ -504,0 +544 @@
++        startedF = mbExtTurnStart(playerNo); /* [MP6] */
 @@ -507 +547,3 @@
 -            mbTelopPlayerCreate(playerNo);
-+            if (mp6_turn_banner_hook == NULL || !mp6_turn_banner_hook(playerNo)) { /* [MP6] */
++            if (!startedF) { /* [MP6] */
 +                mbTelopPlayerCreate(playerNo);
 +            }
-@@ -579,0 +622 @@
-+    turnAgainF = mp6_turn_again_hook != NULL && mp6_turn_again_hook(playerNo); /* [MP6] */
-@@ -582 +625 @@
+@@ -582 +624,2 @@
 -        if (playerNo != 4 - 1) {
-+        if (playerNo != GW_PLAYER_MAX - 1 || turnAgainF) {
-@@ -653,0 +697,9 @@
++        nextNo = mbExtNextPlayer(playerNo); /* [MP6] before the wipe: which one depends on it */
++        if (nextNo < GW_PLAYER_MAX) {
+@@ -591,0 +635 @@
++    return nextNo; /* [MP6] */
+@@ -653,0 +698,9 @@
 +    { /* MP6_TEST_CAPSULE_SWEEP (src/diag/test_capsule_sweep.c): hold the swept capsule. */
 +        const int mp6SweepCapsule = mp6_test_capsule_sweep_pick(playerNo, GwSystem.turnNo);
 +        if (mp6SweepCapsule >= 0 && GwPlayer[playerNo].comF && GwPlayer[playerNo].capsuleUse == -1) {
@@ -87,30 +102,30 @@
 +            mbPlayerCapsuleAdd(playerNo, mp6SweepCapsule);
 +        }
 +    }
-@@ -1060,0 +1113,6 @@
+@@ -1060,0 +1114,6 @@
 +    /* [MP6] Quick Party: walking, jumping and climbing between spaces take
 +     * 1/scale as many frames, and the run animation keeps pace with them. */
 +    if (mp6_quick_play_scale_ticks(maxTime) != maxTime && maxTime > 0) {
 +        motSpeed *= (float)maxTime / (float)mp6_quick_play_scale_ticks(maxTime);
 +        maxTime = (s16)mp6_quick_play_scale_ticks(maxTime);
 +    }
-@@ -1208,0 +1267,2 @@
+@@ -1208,0 +1268,2 @@
 +    /* [MP6] Quick Party: board turns-on-the-spot run at the board time scale. */
 +    maxTime = (s16)mp6_quick_play_scale_ticks(maxTime);
-@@ -2455,0 +2516,2 @@
+@@ -2455,0 +2517,2 @@
 +            /* omDelObjEx frees a non-null payload a second time. */
 +            objP->data = NULL;
-@@ -2996,0 +3059,2 @@
+@@ -2996,0 +3060,2 @@
 +            /* Keep the original release order and relinquish ownership. */
 +            objP->data = NULL;
-@@ -3969 +4033 @@
+@@ -3969 +4034 @@
 -    return (GWTeamFGet() == FALSE) ? 3 : 5;
 +    return (GWTeamFGet() == FALSE && !mp7_board_active()) ? 3 : 5;
-@@ -3976,0 +4041,3 @@
+@@ -3976,0 +4042,3 @@
 +        if (index >= 3 && mp7_board_active()) {
 +            return mp7_board_orb(playerNo, index - 3); /* STARLIT */
 +        }
-@@ -4081,0 +4149,5 @@
+@@ -4081,0 +4150,5 @@
 +
 +    if (mp7_board_active() && !GWTeamFGet() && capsuleCount == 3) { /* STARLIT */
 +        capsuleCount += *mp7_board_orb(playerNo, 0) != -1;

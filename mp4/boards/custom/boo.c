@@ -15,6 +15,7 @@
 #include "game/object.h"
 #include "game/process.h"
 #include "datadir_enum.h"
+#include "mp6_board_ext.h"
 #include "msm_se.h"
 #include <stdlib.h>
 #include <math.h>
@@ -35,10 +36,8 @@
 
 extern int mbBGRead(int dataNum);
 extern void mbBGReadWait(int readId);
-extern void mbev_CapCallTeresa(int playerNo, int masuId);
 extern void mbWipeDissolveFadeIn(void);
 extern void mbWipeDissolveFadeOutTime(int ticks);
-extern HuVecF *mp6_boo_at; /* board/capspecial.c patch: where the scene puts Boo; NULL: MP6's own way */
 
 static s16 booSpace;
 static HuVecF door, at;
@@ -139,9 +138,7 @@ void BooMeet(int playerNo, s16 masuId)
     }
     mbWipeDissolveFadeOutTime(1);
     mbObjDispSet(boo, FALSE); /* the scene has a Boo of its own */
-    mp6_boo_at = &to;
-    mbev_CapCallTeresa(playerNo, masuId);
-    mp6_boo_at = NULL;
+    mbev_CapCallTeresaAt(playerNo, masuId, &to);
     size = 0.0f; /* back in the doorway it grows out of nothing */
     awayF = FALSE;
     StagesLevelSet(0.0f); /* unseen: the scene ends on a still picture of itself */
@@ -169,7 +166,6 @@ void BooCreate(const MODBOARDINFO *info)
     awayF = FALSE;
     size = 0.0f;
     tick = 0;
-    mp6_boo_at = NULL;
     if (!info->booF) {
         return;
     }

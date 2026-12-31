@@ -10,33 +10,34 @@
 +extern void mbMtxRotYDeg(Mtx mtx, float angle);
 +extern void mbMtxRotZDeg(Mtx mtx, float angle);
 +extern void mbMtxTransCat(Mtx mtx, float x, float y, float z);
-@@ -33 +40 @@
+@@ -33 +40,2 @@
 -#include "game/board/window.h"
 +#include "mp6_board.h"
-@@ -36,0 +44,3 @@
++#include "mp6_board_ext.h" /* [MP6] custom boards */
+@@ -36,0 +45,3 @@
 +#include "mp6_world_bend.h" /* custom boards: pictures on the screen stay out of the fold */
 +extern void mbCoinObjStraightSet(s16 objId);
 +extern int mbStarObjModelGet(int objNo);
-@@ -237,0 +248,5 @@
+@@ -237,0 +249,5 @@
 +/* MP6_NATIVE_PORT: This view aliases CapEffParticleSystemWork below.
 + * Opaque byte padding cannot stand in for pointers on 64-bit hosts: the
 + * old gridNum offset overwrote the high half of the draw callback. Keep
 + * every pointer slot native-sized, including the ones this view skips. */
 +struct CapEffParticleSystemWork;
-@@ -243 +258,2 @@
+@@ -243 +259,2 @@
 -    u8 _unk28[20];
 +    u8 _unk28[16];
 +    ANIMDATA *animP;
-@@ -245 +261,4 @@
+@@ -245 +262,4 @@
 -    u8 _unk40[16];
 +    HuVecF *vertices;
 +    HuVec2f *texCoords;
 +    void *displayList;
 +    void (*_unk4C)(HU3D_MODEL *, struct CapEffParticleSystemWork *, Mtx);
-@@ -249 +268 @@
+@@ -249 +269 @@
 -    u8 _unk5C[4];
 +    HU3D_MODEL *_unk5C;
-@@ -279,0 +299,18 @@
+@@ -279,0 +300,18 @@
 +
 +/* These are two views of the same allocation, not serialized disk data. */
 +#define CAPEVENT_VIEW_FIELD(field) \
@@ -55,10 +56,33 @@
 +#undef CAPEVENT_VIEW_FIELD
 +_Static_assert(sizeof(CAPEFFGLOWKINOKOPARTICLESYSTEMWORK) ==
 +    sizeof(CAPEFFPARTICLESYSTEMWORK), "capsule particle system view size");
-@@ -1179 +1216 @@
+@@ -978,0 +1017,20 @@
++/* [MP6] mbev_CapCallTeresa with Boo at a place of the caller's, not beside the board's own Boo spaces. */
++static HuVecF capTeresaPos;
++static BOOL capTeresaPosF;
++
++void mbev_CapCallTeresaAt(int playerNo, int masuId, const HuVecF *pos)
++{
++    capTeresaPos = *pos;
++    capTeresaPosF = TRUE;
++    mbev_CapCallTeresa(playerNo, masuId);
++    capTeresaPosF = FALSE;
++}
++
++BOOL mbev_CapTeresaPosGet(HuVecF *pos)
++{
++    if (capTeresaPosF) {
++        *pos = capTeresaPos;
++    }
++    return capTeresaPosF;
++}
++
+@@ -1179 +1237 @@
 -    mbWinTopInsertMesSet((u32)ev_CapBonusCoinMes, 0);
 +    mp6_board_window_top_insert_text(ev_CapBonusCoinMes, 0);
-@@ -2977,2 +3014,7 @@
+@@ -1395,0 +1454 @@
++    capTeresaPosF = FALSE; /* [MP6] the board may have closed in the middle of the scene */
+@@ -2977,2 +3036,7 @@
 -        particleWorkP->color.a = 255.0f
 -            * (1.0f - (particleWorkP->fadeTime / 16.0f));
 +        /* MP6_NATIVE_PORT: fadeStep (0.33-0.99) rarely divides 16, so the
@@ -68,12 +92,12 @@
 +         * is switched off just below, so that last value is never drawn. */
 +        particleWorkP->color.a = ((int)(255.0f
 +            * (1.0f - (particleWorkP->fadeTime / 16.0f)))) & 255;
-@@ -4023 +4065,3 @@
+@@ -4023 +4087,3 @@
 -        particleWorkP->color.a = 255.0f * particleWorkP->time;
 +        /* MP6_NATIVE_PORT: time goes below 0 on its last step; same
 +         * int-then-low-byte conversion as mbev_CapEffExplodeOMExec. */
 +        particleWorkP->color.a = ((int)(255.0f * particleWorkP->time)) & 255;
-@@ -5034 +5078,13 @@
+@@ -5034 +5100,13 @@
 -    i >= 8;
 +    /* MP6_NATIVE_PORT: `i >= 8;` is a relational expression used as a
 +     * statement -- no code on MWCC, no code here, but clang's
@@ -88,13 +112,13 @@
 +     * so it belongs to its own investigation, not to a warning sweep.
 +     */
 +    (void)(i >= 8);
-@@ -5049 +5105,4 @@
+@@ -5049 +5127,4 @@
 -    i >= 8;
 +    /* MP6_NATIVE_PORT: same value-less comparison as
 +     * mbev_CapEffElectricKill above, same void cast, same reason. This one
 +     * does not go on to index with `i` at all. */
 +    (void)(i >= 8);
-@@ -5216,0 +5276,7 @@
+@@ -5216,0 +5298,7 @@
 +            /* MP6_NATIVE_PORT: t runs to 15/7, so for j = 8..13 the sine is
 +             * negative (j = 8 gives -110.6). Converting a negative double
 +             * straight to u8 is undefined in C and stops debug builds. Retail
@@ -102,10 +126,10 @@
 +             * truncate to int and keep the low byte, so do exactly that.
 +             * Values 0..255 are unchanged. These end colours' alpha is never
 +             * drawn: mbev_CapEffRayOMExec overwrites the lerped alpha. */
-@@ -5218 +5284 @@
+@@ -5218 +5306 @@
 -                255.0 * sin(M_PI * (180.0f * t) / 180.0);
 +                ((int)(255.0 * sin(M_PI * (180.0f * t) / 180.0))) & 255;
-@@ -5360,3 +5426,6 @@
+@@ -5360,3 +5448,6 @@
 -            GXSetArray(GX_VA_POS, particleWorkP->prevVtx, sizeof(HuVecF));
 -            GXSetArray(GX_VA_CLR0, particleWorkP->colorLerp,
 -                sizeof(GXColor));
@@ -115,40 +139,40 @@
 +            mp6_gxarray_bind_span(GX_VA_CLR0, particleWorkP->colorLerp,
 +                sizeof(particleWorkP->colorLerp), sizeof(GXColor));
 +
-@@ -6215,0 +6285 @@
+@@ -6215,0 +6307 @@
 +                mbCoinObjStraightSet((s16)workP->modelId);
-@@ -6309,0 +6380,3 @@
+@@ -6309,0 +6402,3 @@
 +    if (workP->screenSpaceF) {
 +        mp6_board_coin_set_ui((s16)workP->modelId);
 +    }
-@@ -6378,0 +6452 @@
+@@ -6378,0 +6474 @@
 +        mp6_board_coin_set_ui((s16)workP->modelId);
-@@ -6527,0 +6602 @@
+@@ -6527,0 +6624 @@
 +                mp6_world_bend_straight(mbStarObjModelGet(workP->modelId), 1);
-@@ -6610,0 +6686 @@
+@@ -6610,0 +6708 @@
 +    mp6_board_star_set_ui(workP->modelId, workP->screenSpaceF);
-@@ -6675,0 +6752 @@
+@@ -6675,0 +6774 @@
 +        mp6_board_star_set_ui(workP->modelId, TRUE);
-@@ -6728,0 +6806 @@
+@@ -6728,0 +6828 @@
 +        mp6_board_star_set_ui(workP->modelId, FALSE);
-@@ -7333 +7411,2 @@
+@@ -7333 +7433,2 @@
 -    GXSetArray(GX_VA_POS, workP->vertices, sizeof(HuVecF));
 +    mp6_gxarray_bind_span(GX_VA_POS, workP->vertices,
 +        workP->num * 4 * sizeof(HuVecF), sizeof(HuVecF));
-@@ -7336,2 +7415,3 @@
+@@ -7336,2 +7437,3 @@
 -    GXSetArray(GX_VA_CLR0, &workP->data->color,
 -        sizeof(CAPEFFGLOWPARTICLEWORK));
 +    mp6_gxarray_bind_span(GX_VA_CLR0, &workP->data->color,
 +        (workP->num - 1) * sizeof(*workP->data) + sizeof(GXColor),
 +        sizeof(*workP->data));
-@@ -7340 +7420,2 @@
+@@ -7340 +7442,2 @@
 -    GXSetArray(GX_VA_TEX0, workP->texCoords, sizeof(HuVec2f));
 +    mp6_gxarray_bind_span(GX_VA_TEX0, workP->texCoords,
 +        workP->num * 4 * sizeof(HuVec2f), sizeof(HuVec2f));
-@@ -8430 +8511 @@
+@@ -8430 +8533 @@
 -    int selectedIndex;
 +    int selectedIndex = -1;
-@@ -8434,0 +8516,3 @@
+@@ -8434,0 +8538,3 @@
 +    if (selectedPlayer < 0) {
 +        return -1;
 +    }

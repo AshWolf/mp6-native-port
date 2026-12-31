@@ -1,11 +1,12 @@
 --- a/src/board/shopevent.c
 +++ b/src/board/shopevent.c
-@@ -26,0 +27 @@
+@@ -26,0 +27,2 @@
 +#include "mp6_mods.h" /* [MP6] Quick Party mod */
-@@ -27,0 +29,2 @@
++#include "mp6_board_ext.h" /* [MP6] custom boards */
+@@ -27,0 +30,2 @@
 +#include "mp6_widescreen.h"
 +#include "mp6_rt_scene.h"
-@@ -94,0 +98,13 @@
+@@ -94,0 +99,13 @@
 +/* Keep the description carousel's parked panels beyond the visible canvas.
 + * The base positions and movement retain their native 576-unit coordinates;
 + * only their displacement from the selected panel grows with the live aspect.
@@ -19,90 +20,86 @@
 +}
 +
 +
-@@ -166,0 +183 @@
+@@ -166,0 +184 @@
 +int mp6_board_shopkeeper(void); /* MOD: mp4/boards/custom/lines.c, the night shopkeeper by day too */
-@@ -171,0 +189,2 @@
+@@ -171,0 +190,2 @@
 +static float ev_ShopScale = 1.0f; /* STARLIT: mbev_ShopScaleSet */
 +static float ev_ShopScaleNext = 1.0f;
-@@ -206,0 +226,2 @@
+@@ -206,0 +227,2 @@
 +    ev_ShopScale = ev_ShopScaleNext; /* STARLIT: this board's shops only */
 +    ev_ShopScaleNext = 1.0f;
-@@ -261 +282 @@
+@@ -261 +283 @@
 -            PSVECScale(&approachDirection, &approachDirection, 100.0f);
 +            PSVECScale(&approachDirection, &approachDirection, 100.0f * ev_ShopScale);
-@@ -270 +291 @@
+@@ -270 +292 @@
 -        PSVECScale(&approachDirection, &approachDirection, 100.0f);
 +        PSVECScale(&approachDirection, &approachDirection, 100.0f * ev_ShopScale);
-@@ -272,2 +293,2 @@
+@@ -272,2 +294,2 @@
 -        if (lbl_80265B70.curTime) {
 -            shopWork->capsulePos.y += 30.000002f;
 +        if (GwSystem.curTime || mp6_board_shopkeeper()) {
 +            shopWork->capsulePos.y += 30.000002f * ev_ShopScale;
-@@ -293,0 +315 @@
+@@ -293,0 +316 @@
 +            mbObjScaleSet(shopWork->modelId, ev_ShopScale, ev_ShopScale, ev_ShopScale);
-@@ -364,0 +387 @@
+@@ -364,0 +388 @@
 +            mbObjScaleSet(shopWork->backModelId[attachedModelSlot], ev_ShopScale, ev_ShopScale, ev_ShopScale);
-@@ -494,0 +518,3 @@
-+/* MOD: a custom board's own kind of shop (mp4/boards/custom/present.c); TRUE: it has seen to the visit. */
-+BOOL (*mp6_shop_hook)(int playerNo, int masuId);
-+
-@@ -501,0 +528,3 @@
-+    if (mp6_shop_hook != NULL && ev_ShopEnableF && mp6_shop_hook(playerNo, shopNo)) {
+@@ -501,0 +526,3 @@
++    if (ev_ShopEnableF && mbExtShopVisit(playerNo, shopNo)) { /* [MP6] */
 +        return 0;
 +    }
-@@ -578 +607 @@
+@@ -578 +605 @@
 -    if (!lbl_80265B70.curTime) {
 +    if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
-@@ -655 +684 @@
+@@ -655 +682 @@
 -            if (!lbl_80265B70.curTime) {
 +            if (!lbl_80265B70.curTime && !mp6_board_shopkeeper()) {
-@@ -698 +727 @@
+@@ -698 +725 @@
 -            if (!lbl_80265B70.curTime) {
 +            if (!lbl_80265B70.curTime && !mp6_board_shopkeeper()) {
-@@ -734 +763 @@
+@@ -734 +761 @@
 -        eventPos.y += 100.0f;
 +        eventPos.y += 100.0f * ev_ShopScale;
-@@ -735,0 +765 @@
+@@ -735,0 +763 @@
 +        displayOffset.y *= ev_ShopScale;
-@@ -751 +781 @@
+@@ -751 +779 @@
 -    if (!lbl_80265B70.curTime) {
 +    if (!GwSystem.curTime && !mp6_board_shopkeeper()) {
-@@ -789,0 +820 @@
+@@ -789,0 +818 @@
 +    mbObjScaleSet(shopModelId, ev_ShopScale, ev_ShopScale, ev_ShopScale); /* STARLIT */
-@@ -920 +951 @@
+@@ -920 +949 @@
 -        if (!lbl_80265B70.curTime) {
 +        if (!lbl_80265B70.curTime && !mp6_board_shopkeeper()) {
-@@ -928 +959 @@
+@@ -928 +957 @@
 -            if (!lbl_80265B70.curTime) {
 +            if (!lbl_80265B70.curTime && !mp6_board_shopkeeper()) {
-@@ -947 +978 @@
+@@ -947 +976 @@
 -                if (!lbl_80265B70.curTime) {
 +                if (!lbl_80265B70.curTime && !mp6_board_shopkeeper()) {
-@@ -1032 +1063 @@
+@@ -1032 +1061 @@
 -                if (!lbl_80265B70.curTime) {
 +                if (!lbl_80265B70.curTime && !mp6_board_shopkeeper()) {
-@@ -1192,0 +1224 @@
+@@ -1192,0 +1222 @@
 +            mp6_rt_scene_mark_ui(mbObjModelIDGet(modelId), TRUE);
-@@ -1234,2 +1266 @@
+@@ -1234,2 +1264 @@
 -        descriptionBasePos[loopIndex].x =
 -            (SHOP_SELECT_WINDOW_SPACING * loopIndex) + descriptionWindowPos.x;
 +        descriptionBasePos[loopIndex].x = (SHOP_SELECT_WINDOW_SPACING * loopIndex) + descriptionWindowPos.x;
-@@ -1238,2 +1269 @@
+@@ -1238,2 +1267 @@
 -        PSVECAdd(&descriptionBasePos[loopIndex], &descriptionScroll, &screenPos);
 -        mbWinPosSet(descWinId[loopIndex], screenPos.x, screenPos.y);
 +        ev_ShopDescPosSet(descWinId[loopIndex], &descriptionBasePos[loopIndex], descriptionScroll.x, loopIndex);
-@@ -1245,0 +1276,3 @@
+@@ -1245,0 +1274,3 @@
 +        for (loopIndex = 0; loopIndex < offerNum; loopIndex++) {
 +            ev_ShopDescPosSet(descWinId[loopIndex], &descriptionBasePos[loopIndex], descriptionScroll.x, loopIndex);
 +        }
-@@ -1246,0 +1280,2 @@
+@@ -1246,0 +1278,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        if (!lbl_80265750[visitWork->playerNo].comF) mp6_quick_play_hold("shop");
-@@ -1292,2 +1327 @@
+@@ -1292,2 +1325 @@
 -                    PSVECAdd(&descriptionBasePos[componentIndex], &descriptionScroll, &screenPos);
 -                    mbWinPosSet(descWinId[componentIndex], screenPos.x, screenPos.y);
 +                    ev_ShopDescPosSet(descWinId[componentIndex], &descriptionBasePos[componentIndex], descriptionScroll.x, componentIndex);
-@@ -1349,0 +1384,66 @@
+@@ -1349,0 +1382,66 @@
 +
 +/* STARLIT: the shop's size (custom boards' shop_scale). The model, the shopkeeper who comes out on
 + * a visit, the orbs shown and the distances between them all scale. For the next mbev_ShopCreate only,

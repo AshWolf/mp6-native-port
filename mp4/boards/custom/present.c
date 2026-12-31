@@ -33,6 +33,7 @@
 #include "game/process.h"
 #include "messdir_enum.h"
 #include "mp4_data.h"
+#include "mp6_board_ext.h"
 #include "mp6_events.h"
 #include "mp7_board.h"
 #include "msm_se.h"
@@ -70,8 +71,6 @@ extern void mbComChoiceUpSet(void);
 extern void mbComChoiceDownSet(void);
 extern s8 mbPadStkXGet(s32 padNo);
 extern s8 mbPadStkYGet(s32 padNo);
-extern int mbCapDelete(int capsuleNo, BOOL repeatF);
-extern u32 mp6_cap_give_mes; /* board/capselect.c patch: mbCapDelete asks this instead, and nothing blows up */
 extern int mbPlayerRankGet(int playerNo);
 extern void mbPlayerStarSet(int playerNo, int starNum);
 extern int mbPlayerStarGet(int playerNo);
@@ -97,7 +96,6 @@ extern float mp6_widescreen_scale_factor(void);
 extern int mbev_CapEffExplodeAnimGet(OMOBJ *obj);
 extern void mbev_CapEffExplodeKill(OMOBJ *obj);
 extern void mbev_Scroll(int playerNo, BOOL mapF);
-extern BOOL (*mp6_shop_hook)(int playerNo, int masuId); /* board/shopevent.c patch: TRUE: this shop has been seen to */
 
 enum { GIVE_COINS, GIVE_ORB, GIVE_TRAP, GIVE_STAR, GIVE_SOUL, GIVE_NONE };
 #define CAN(give) (1 << (give))
@@ -373,9 +371,7 @@ static int OrbAsk(int p)
     mbCameraPlayerViewSet(p, MB_CAMERA_VIEW_ZOOMIN);
     mbCameraMoveWait();
     do {
-        mp6_cap_give_mes = (u32)(uintptr_t)mes;
-        orb = mbCapDelete(-1, TRUE);
-        mp6_cap_give_mes = 0;
+        orb = mbCapGive((u32)(uintptr_t)mes, -1, TRUE);
         if (orb == -3 || orb == -4) {
             mbev_Scroll(p, orb == -4);
         }
@@ -1043,7 +1039,7 @@ void PresentRun(int p, s16 masuId)
     }
 }
 
-/* mp6_shop_hook: every shop space asks; only one of them is this one. */
+/* shopVisit: every shop space asks; only one of them is this one. */
 static BOOL ShopVisit(int playerNo, int masuId)
 {
     if (shopSpace == 0 || masuId != shopSpace) {
@@ -1091,7 +1087,6 @@ void PresentCreate(const MODBOARDINFO *boardInfo)
     shopSpace = 0;
     keeper = MB_MODEL_NONE;
     keeperTurn = 0.0f;
-    mp6_shop_hook = NULL;
     if (info->presentFileNum < 2 || !HappeningPlace("present", &counter)) {
         return;
     }
@@ -1119,7 +1114,7 @@ void PresentCreate(const MODBOARDINFO *boardInfo)
     keeper = VillagerCreate();
     mbObjPosSet(keeper, counter.x + 4.0f, counter.y - COUNTER + KEEPER_UP, counter.z - KEEPER_BACK);
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, KeeperExec);
-    mp6_shop_hook = ShopVisit;
+    mbExtBoard()->shopVisit = ShopVisit;
     if (getenv("MP6_MOD_TEST_PRESENT_ODDS") != NULL) {
         OddsTest();
     }

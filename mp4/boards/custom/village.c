@@ -35,6 +35,7 @@
 #include "game/sprite.h"
 #include "game/wipe.h"
 #include "mp4_data.h"
+#include "mp6_board_ext.h"
 #include "mp6_events.h"
 #include "msm_se.h"
 #include <math.h>
@@ -48,6 +49,7 @@
 #include "happenings.h"
 #include "present.h"
 #include "stages.h"
+#include "turns.h"
 #include "village.h"
 
 #define VILLAGE_PI 3.14159265f
@@ -67,8 +69,6 @@ extern void mbWipeFadeIn(void);
 extern void mbStarObjDispSetAll(BOOL dispF);
 extern int mbCapMasuNextGet(int playerNo);
 extern BOOL mbReturnMgCheck(void);
-extern BOOL (*mp6_turn_again_hook)(int playerNo);
-extern BOOL (*mp6_turn_banner_hook)(int playerNo);
 extern void mp6_costume_guest_set(int charNo, const char *name, const char *folder);
 extern BOOL shadowModelDrawF;
 extern BOOL mbSaveNewF;
@@ -1306,8 +1306,6 @@ static struct {
     int motion, hold; /* what he is doing; ticks to leave him at it */
 } extra[GW_PLAYER_MAX];
 static int extraTurnNo;     /* the round they belong to */
-static int extraAgain = -1; /* this player's turn is not over: he takes another */
-static int extraNow = -1;   /* and that is the turn being played */
 static s16 extraBack[GW_PLAYER_MAX]; /* > 0: this player is on their way up again, so many ticks; 1 waits */
 
 /* What tells him from the villagers: a paper crown round his hat and, when it is not his turn, a question
@@ -1694,7 +1692,6 @@ static void ExtraEnd(BOOL boardF)
         extra[p].mdl = -1;
         extraBack[p] = 1;
     }
-    extraAgain = extraNow = -1;
 }
 
 void ExtraSetup(void)
@@ -1710,7 +1707,6 @@ void ExtraKill(void)
     BOOL roundF = mbReturnMgCheck() && GwSystem.turnNo == extraTurnNo; /* only a duel or the like */
     int p;
 
-    mp6_turn_again_hook = mp6_turn_banner_hook = NULL;
     for (p = 0; p < GW_PLAYER_MAX; p++) {
         extra[p].mdl = -1;
         extra[p].hiddenF = FALSE;
@@ -1725,15 +1721,6 @@ void ExtraKill(void)
     }
 }
 
-static BOOL ExtraAgain(int playerNo)
-{
-    BOOL againF = extraAgain == playerNo;
-
-    extraNow = againF ? playerNo : -1;
-    extraAgain = -1;
-    return againF;
-}
-
 static void ExtraStart(int playerNo, BOOL againF);
 static u8 *SoulOf(int p);
 static BOOL SoulDue(int p);
@@ -1742,7 +1729,7 @@ static void SoulBack(int p);
 
 static BOOL ExtraGo(int playerNo)
 {
-    if (extraNow != playerNo) {
+    if (!extra[playerNo].onF || extraTurnNo != GwSystem.turnNo) { /* else it is the turn he was given */
         SoulBack(playerNo);
         if (!SoulDue(playerNo)) {
             return FALSE;
@@ -1777,6 +1764,8 @@ static void ExtraStand(int p)
 
 static void ExtraCreate(void)
 {
+    BOOL againF = HappeningUsed("extra");
+    HuVecF at;
     int p;
 
     crownRestF = FALSE;
@@ -1786,8 +1775,12 @@ static void ExtraCreate(void)
             ExtraStand(p); /* the board was away for a duel */
         }
     }
-    mp6_turn_again_hook = ExtraAgain;
-    mp6_turn_banner_hook = ExtraGo;
+    if (againF) {
+        TurnAgainCreate();
+    }
+    if (againF || HappeningPlace("present", &at)) { /* the present shop: a soul given there is a turn of his too */
+        mbExtBoard()->turnStart = ExtraGo;
+    }
     propMdl = Hu3DHookFuncCreate(PropDraw);
     Hu3DModelCameraSet(propMdl, HU3D_CAM0);
     Hu3DModelLayerSet(propMdl, 4);
@@ -1847,7 +1840,7 @@ static void ExtraStart(int playerNo, BOOL againF)
     extra[playerNo].onF = TRUE;
     extraTurnNo = GwSystem.turnNo;
     if (againF) {
-        extraAgain = playerNo;
+        TurnAgain(playerNo);
     }
     ExtraComSet(playerNo, TRUE, dif);
     GwPlayerConf[playerNo].type = TRUE;

@@ -1893,6 +1893,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/os/board_mgcall_abi.c",  # caller-typed mgcall.c exports (see
                                   # BOARD_NATIVE_ABI_FLAGS["src/board/mgcall.c"])
     "src/os/board_runtime.c",  # board lifecycle marker/state bridge used by W01
+    "src/board_ext/board_ext.c",  # what the board code asks a custom board (include/mp6_board_ext.h)
     "src/os/board_telemetry.c",  # MP6_BOARD_LOG board state for tests (mods branch)
     "src/os/test_commands.c",  # control-channel command registry (include/mp6_console.h)
     "src/os/log.c",

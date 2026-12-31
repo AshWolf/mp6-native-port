@@ -1,15 +1,18 @@
 --- a/src/board/board.c
 +++ b/src/board/board.c
-@@ -3,0 +4 @@
+@@ -3,0 +4,2 @@
 +#include "mp7_board.h" /* STARLIT: eight-player teams */
-@@ -40,0 +42,2 @@
++#include "mp6_board_ext.h" /* [MP6] custom boards */
+@@ -40,0 +43,2 @@
 +#include "mp6_mg_mode.h" /* STARLIT: board view after a minigame */
 +extern void mbev_Scroll(int playerNo, BOOL mapF);
-@@ -298 +301,2 @@
+@@ -177,0 +182 @@
++    mbExtBoardClear(); /* [MP6] */
+@@ -298 +303,2 @@
 -    if (mbReturnMgCheck()) {
 +    BOOL returnMgF = mbReturnMgCheck(); /* STARLIT */
 +    if (returnMgF) {
-@@ -325,0 +330,8 @@
+@@ -325,0 +332,8 @@
 +    /* STARLIT: MP6_MAP_AFTER_MG -- the scrollable board view, for player 1's controller, each time
 +     * play comes back from a minigame (include/mp6_mg_mode.h). */
 +    if (returnMgF && GWPartyGet() != FALSE && mp6_map_after_mg_enabled()) {
@@ -18,9 +21,11 @@
 +        mp6_map_after_mg_end();
 +    }
 +    mp7_board_pick(); /* STARLIT: eight-player partners, once a party */
-@@ -549,0 +562 @@
+@@ -549,0 +564 @@
 +    mp7_board_restore(); /* STARLIT: before the players load */
-@@ -550,0 +564 @@
+@@ -550,0 +566 @@
 +    mp7_board_follow_create(); /* STARLIT: the partners */
-@@ -754,0 +769 @@
+@@ -599,0 +616 @@
++    mbExtBoardClear(); /* [MP6] */
+@@ -754,0 +772 @@
 +        mp7_board_orbs_clear(playerNo); /* STARLIT */

@@ -8,10 +8,9 @@
 @@ -26 +30 @@
 -#include "game/board/window.h"
 +#include "mp6_board.h"
-@@ -36,0 +41 @@
+@@ -36,0 +41,2 @@
 +#include "mp6_mods.h" /* [MP6] Quick Party mod */
-@@ -273,0 +279 @@
-+HuVecF *mp6_boo_at; /* MOD: custom boards (mp4/boards/custom/boo.c); NULL = the board's own Boo spaces */
++#include "mp6_board_ext.h" /* [MP6] custom boards */
 @@ -306 +312 @@
 -extern MBMODELID mbGuideModelGet(OMOBJ *obj);
 +extern int mbGuideModelGet(OMOBJ *obj);
@@ -26,8 +25,8 @@
 +static u16 ev_CapKoopaDicePadBtnHook(int playerNo);
 @@ -420 +426,3 @@
 -    if (linkMasu != -1) {
-+    if (mp6_boo_at != NULL) {
-+        objectPos = *mp6_boo_at; /* MOD: a custom board says where Boo floats */
++    if (mbev_CapTeresaPosGet(&objectPos)) {
++        /* [MP6] mbev_CapCallTeresaAt said where */
 +    } else if (linkMasu != -1) {
 @@ -558 +566 @@
 -                    mbWinTopInsertMesSet((u32)customMes, 1);

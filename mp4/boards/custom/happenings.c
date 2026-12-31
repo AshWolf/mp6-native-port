@@ -359,6 +359,21 @@ static const HAPPENING *EventFind(const char *name)
     return NULL;
 }
 
+BOOL HappeningUsed(const char *name)
+{
+    int i;
+
+    if (testName != NULL && strcmp(testName, name) == 0) {
+        return TRUE;
+    }
+    for (i = 0; i < info->happeningNum; i++) {
+        if (strcmp(info->happening[i].name, name) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 BOOL HappeningPlace(const char *name, HuVecF *pos)
 {
     int i;
