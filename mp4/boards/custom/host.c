@@ -16,6 +16,7 @@
 
 #include "../../../src/mp4/god_face.h"
 #include "../../../src/mp4/mod_board.h"
+#include "mp6_board_ext.h"
 #include "awaken.h"
 #include "host.h"
 
@@ -157,7 +158,7 @@ static void *ModelRead(const MODBOARDINFO *info, int n, int want)
 void mp6_ceremony_open(void *parent)
 {
     const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* the ceremony alone, as after a party on w3n */
-    int n = test != NULL ? atoi(test) : ModBoardActiveGet(), model, k;
+    int n = test != NULL ? atoi(test) : mbExtActiveGet(), model, k;
     const MODBOARDINFO *info = n >= 0 ? ModBoardInfoGet(n) : NULL;
     HU3D_MODEL *m;
     void *data;

@@ -24,10 +24,10 @@
 +/* MOD: custom boards w30-w39 from the mod folder (src/mp4/mod_board.c). Y on the board picker
 + * opens their list; the chosen board plays on the shared custom-board overlay. */
 +extern int ModBoardFeaturedGet(void);
-+extern int ModBoardActiveGet(void);
++extern int mbExtActiveGet(void);
 +extern void mp6_menu_board_dress(int n, ANIMDATA **pictures); /* src/mp4/board_pictures.c */
 +extern ANIMDATA *mp6_menu_board_card(int n, ANIMDATA **cards);
-+extern void ModBoardActiveSet(int n);
++extern void mbExtActiveSet(int n);
 +extern void ModBoardPendingSet(int n);
 +extern int ModBoardPendingGet(void);
 +extern unsigned int ModBoardPickerMes(void);
@@ -36,7 +36,7 @@
 +
 @@ -429 +457,2 @@
 -    status = fn_80007F20(lbl_1_data_BFC[lbl_80265B70.boardNo]);
-+    status = HuDataDirReadAsync(ModBoardActiveGet() >= 0 ? ModBoardDataDirGet() /* MOD */
++    status = HuDataDirReadAsync(mbExtActiveGet() >= 0 ? ModBoardDataDirGet() /* MOD */
 +                                                          : lbl_1_data_BFC[GwSystem.boardNo]);
 @@ -458,0 +488,10 @@
 +/* MOD: the second characters of an eight-player party's pairs, or -1. */
@@ -56,14 +56,14 @@
 -    lbl_80265E30.confTag = lbl_1_bss_9F4.tagMode;
 +    GwCommon.confTag = lbl_1_bss_9F4.tagMode == MODE_TEAM; /* MOD */
 @@ -514,0 +554,3 @@
-+    ModBoardActiveSet(ModBoardPendingGet()); /* MOD: custom board, after mbSaveInit clears boardWork */
++    mbExtActiveSet(ModBoardPendingGet()); /* MOD: custom board, after mbSaveInit clears boardWork */
 +    Mp6PartySet(lbl_1_bss_9F4.tagMode == MODE_EIGHT); /* MOD */
 +    mp6_eight_player_remember(lbl_1_bss_9F4.tagMode == MODE_EIGHT);
 @@ -539,0 +582 @@
 +    Mp6PartySet(FALSE); /* MOD */
 @@ -571,0 +615,3 @@
 +            /* MOD: a party on a custom board goes to the custom-board overlay */
-+            OMOVL boardOvl = ModBoardActiveGet() >= 0 ? DLL_modw30dll : boardDll[GwSystem.boardNo];
++            OMOVL boardOvl = mbExtActiveGet() >= 0 ? DLL_modw30dll : boardDll[GwSystem.boardNo];
 +
 @@ -573 +619 @@
 -                0, boardDll[lbl_80265B70.boardNo], history->evtno,
@@ -305,7 +305,7 @@
 +        for (i = 25; i >= 0; i--) { /* MOD: 24 */
 @@ -3177,0 +3427,2 @@
 +        /* MOD: a party on a custom board shows that board's own name and picture */
-+        mp6_menu_board_dress(ModBoardActiveGet(), lbl_1_bss_93C);
++        mp6_menu_board_dress(mbExtActiveGet(), lbl_1_bss_93C);
 @@ -3179 +3430 @@
 -        fn_1_C200(21, lbl_1_bss_9F4.tagMode + 20);
 +        fn_1_C200(21, Mp6ModeCard()); /* MOD */

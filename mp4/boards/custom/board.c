@@ -46,6 +46,7 @@
 #include "mp4_data.h"
 #include "../../../src/mp4/mp4_board.h"
 #include "../../../src/mp4/mod_board.h"
+#include "mp6_board_ext.h"
 #include "board_script.h"
 #include "arms.h"
 #include "loose.h"
@@ -95,7 +96,7 @@ typedef struct {
     u8 starOrder[CUSTOM_STAR_MAX];
     u8 script[BOARD_SCRIPT_SAVE_SIZE]; /* the board script's own bytes */
 } CUSTOMWORK;
-typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MOD_BOARD_WORK_OFS ? 1 : -1];
+typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MBEXT_WORK_OFS ? 1 : -1];
 
 static int boardIndex;                  /* n of data/w3n.bin */
 static const MODBOARDINFO *boardInfo;   /* its settings */
@@ -1861,7 +1862,7 @@ static void CustomCreate(void)
     float dist;
 
     HuAudSndGrpSetSet(MSM_GRP_BRD01);
-    work = (CUSTOMWORK *)((u8 *)GwSystem.boardWork + MOD_BOARD_WORK_OFS);
+    work = (CUSTOMWORK *)((u8 *)GwSystem.boardWork + MBEXT_WORK_OFS);
     if (mbSaveNewF) {
         memset(work, 0, sizeof(CUSTOMWORK));
         if (getenv("MP6_MOD_TEST_NIGHT") != NULL && atoi(getenv("MP6_MOD_TEST_NIGHT")) != 0) {
@@ -2056,7 +2057,7 @@ static void CustomKill(void)
 static void BoardSelect(void)
 {
     const char *env = getenv("MP6_MOD_BOARD");
-    int n = ModBoardActiveGet();
+    int n = mbExtActiveGet();
 
     if (n < 0 && env != NULL && env[0] != '\0') {
         n = atoi(env);
@@ -2077,7 +2078,7 @@ static void BoardSelect(void)
     }
     boardIndex = n;
     boardInfo = ModBoardInfoGet(n);
-    ModBoardActiveSet(n);
+    mbExtActiveSet(n);
     OSReport("[CUSTOM] playing %s \"%s\" (MP6 tables of board %d)\n", boardInfo->id, boardInfo->name,
         boardInfo->base);
 }

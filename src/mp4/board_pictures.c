@@ -15,6 +15,7 @@
 #include "datadir_enum.h"
 
 #include "mod_board.h"
+#include "mp6_board_ext.h"
 #include "mp4_data.h" /* mod_file_read */
 
 #include <stdio.h>
@@ -65,7 +66,7 @@ static u32 Be32(const unsigned char *p)
 int mp6_board_logo_has(void)
 {
     char path[48];
-    int n = ModBoardActiveGet();
+    int n = mbExtActiveGet();
 
     if (n < 0) return 0;
     snprintf(path, sizeof(path), "data/w3%d_logo.tex", n);
@@ -80,7 +81,7 @@ void mp6_board_logo_patch(int dataNum, void *data)
     int dir = dataNum & ~0xFFFF, no = (dataNum & 0xFFFF) - LOGO_FIRST, n;
 
     if (no < 0 || no >= MOD_MP6_BOARD_NUM || (dir != DATA_board && dir != DATA_board_us) || anim == NULL) return;
-    n = ModBoardActiveGet();
+    n = mbExtActiveGet();
     if (n < 0 || ModBoardBaseGet(n) != no || Be32(anim + 16) > 0x1000) return;
     bmp = anim + Be32(anim + 16);
     /* 256 colours, and as many texels as ours: anything else is not the picture this expects */

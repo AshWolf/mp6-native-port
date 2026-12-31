@@ -145,10 +145,10 @@ static void LinesRead(void)
 
     lineNum = 0;
     hostF = keeperF = loudF = FALSE;
-    if (ModBoardActiveGet() < 0) {
+    if (mbExtActiveGet() < 0) {
         return;
     }
-    sprintf(path, "data/%s_lines.txt", ModBoardInfoGet(ModBoardActiveGet())->id);
+    sprintf(path, "data/%s_lines.txt", ModBoardInfoGet(mbExtActiveGet())->id);
     len = mod_file_read(path, text, FILE_MAX);
     if (len < 0) {
         return;

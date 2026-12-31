@@ -18,6 +18,13 @@ typedef struct MbExtBoard_s {
 /* For boards. */
 MBEXTBOARD *mbExtBoard(void);
 
+/* Which custom board the party is on; -1: one of MP6's. A tag at the start of GwSystem.boardWork, so it is
+ * kept through minigames and in saved parties, and mbSaveInit, which empties that, comes before Set. The
+ * board's own saved bytes begin at MBEXT_WORK_OFS. */
+#define MBEXT_WORK_OFS 4
+int mbExtActiveGet(void);
+void mbExtActiveSet(int no);
+
 /* For the core. */
 void mbExtBoardClear(void);
 BOOL mbExtShopVisit(int playerNo, int masuId);

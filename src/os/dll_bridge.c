@@ -453,6 +453,7 @@ extern void mp4w01_reset(void);
 /* Custom board w30, built in Blender (mp4/boards/custom/board.c). */
 extern void modw30_reset(void);
 #include "../mp4/mod_board.h" /* custom boards w30-w39 */
+#include "mp6_board_ext.h"
 #define MOD_W30_CTORS { modw30_reset, 0 }
 /* MP7 8-player minigames (mp7/rel), rows written by porting/mg7port.py. */
 /* mg7port begin */
@@ -1171,7 +1172,7 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
         if (n >= 30) n -= 30;
         if (ModBoardInfoGet(n) == NULL) n = ModBoardListBoard(0);
         memset(GwSystem.boardWork, 0, sizeof(GwSystem.boardWork));
-        ModBoardActiveSet(n);
+        mbExtActiveSet(n);
         board = ModBoardBaseGet(n);
     }
     GwSystem.boardNo = board;

@@ -29,7 +29,7 @@ void _ClearFlag(u32 flag) { (void)flag; }
 void _SetFlag(u32 flag) { (void)flag; }
 BOOL fn_8006A124(u32 flag) { (void)flag; return FALSE; }
 void _InitFlag(void) {}
-int ModBoardActiveGet(void) { return -1; } /* src/mp4/mod_board.c: no custom board here */
+int mbExtActiveGet(void) { return -1; } /* src/mp4/mod_board.c: no custom board here */
 MGDATA MgDataTbl[MG_TBL_CAPACITY]; /* read for ported minigames only */
 s32 omcurovl;
 int omPadErrChk(int padNo) { (void)padNo; return 0; }

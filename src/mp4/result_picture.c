@@ -11,6 +11,7 @@
 #include "game/sprite.h"
 
 #include "mod_board.h"
+#include "mp6_board_ext.h"
 #include "mp4_data.h" /* mod_file_read */
 #include "mp6_widescreen.h"
 
@@ -32,7 +33,7 @@ void mp6_result_picture_kill(void);
 int mp6_result_picture_show(int nightF)
 {
     const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* as mod_board.c: the screen alone, for w3n */
-    int board = test != NULL ? atoi(test) : ModBoardActiveGet();
+    int board = test != NULL ? atoi(test) : mbExtActiveGet();
     unsigned char head[RP_HEAD], *file;
     char path[48];
     int size, w, h;

@@ -146,9 +146,9 @@ static const int shyMotTbl[] = { MP4_DATANUM(DIR_W03, 28), MP4_DATANUM(DIR_W03, 
 
 static MBMODELID ShyCreate(BOOL linkF)
 {
-    const MODBOARDINFO *info = ModBoardInfoGet(ModBoardActiveGet());
+    const MODBOARDINFO *info = ModBoardInfoGet(mbExtActiveGet());
     BOOL ownF = info != NULL && info->shyGuyFile >= 0; /* the board's own, in a Santa hat (porting/village/shy_guy.py) */
-    MBMODELID id = mbObjCreate(ownF ? MOD_DATANUM(ModBoardActiveGet(), info->shyGuyFile) : MP4_DATANUM(DIR_W03, 27), shyMotTbl, linkF);
+    MBMODELID id = mbObjCreate(ownF ? MOD_DATANUM(mbExtActiveGet(), info->shyGuyFile) : MP4_DATANUM(DIR_W03, 27), shyMotTbl, linkF);
 
     mbObjMotionSet(id, SHY_IDLE, HU3D_MOTATTR_LOOP);
     return id;
@@ -1740,12 +1740,6 @@ static BOOL ExtraGo(int playerNo)
     mp6_event_post("board.extra", playerNo, "turn");
     ExtraBanner();
     return TRUE;
-}
-
-/* Pairs (src/mp4/mp7_board.c): he is the one of the two who took the turn, so he plays the minigame too. */
-int mp6_extra_player_char(int p)
-{
-    return p >= 0 && p < GW_PLAYER_MAX && extra[p].onF ? extra[p].charNo : -1;
 }
 
 BOOL ExtraIs(int p)

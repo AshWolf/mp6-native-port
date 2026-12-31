@@ -18,6 +18,7 @@ void mbObjPosSet(MBMODELID modelId, float x, float y, float z);
 #include "game/process.h"
 #include "mp6_eight_player.h"
 #include "mp7_board.h"
+#include "../dvd/dvd_overlay.h" /* guests */
 
 #include "mp7_data.h"
 #include "mp7_mglist.h"
@@ -400,9 +401,6 @@ int mp7_board_draw(void)
     return g_draw8;
 }
 
-/* The one of the pair a custom board's Extra Player stands in for, or -1 (mp4/boards/custom/village.c): nobody to ask, he plays. */
-int mp6_extra_player_char(int player);
-
 /* "Mario or Toad: who plays?" for board player `i`; returns the one chosen. */
 static int AskWho(int i, int a, int b)
 {
@@ -431,11 +429,12 @@ void mp7_board_played(int no)
     for (i = 0; i < 4; i++) {
         first[i] = GwPlayer[i].charNo;
         second[i] = mp7_board_partner(i);
-        set[i] = mp6_extra_player_char(i);
-        if (set[i] != first[i] && set[i] != second[i]) set[i] = -1;
+        /* The one of them a guest stands in for: nobody to ask, the guest plays. */
+        set[i] = mp6_dvd_overlay_guest_get(first[i]) != NULL ? first[i]
+                 : mp6_dvd_overlay_guest_get(second[i]) != NULL ? second[i] : -1;
         /* A duel is between two teams; the others sit it out. */
         plays[i] = MgDataTbl[no].type != MG_TYPE_KETTOU || GwPlayerConf[i].grpNo < 2;
-        asks[i] = plays[i] && set[i] < 0; /* the Extra Player plays whatever comes: his team is not on the screen */
+        asks[i] = plays[i] && set[i] < 0; /* a guest plays whatever comes: that team is not on the screen */
         ask += asks[i];
         art = art && mp7_pick_has_art(first[i]) && mp7_pick_has_art(second[i]);
     }

@@ -136,7 +136,7 @@ static float Facing(const HuVecF *from, const HuVecF *to)
 
 static MBMODELID FileModel(int k)
 {
-    return mbObjCreate(MOD_DATANUM(ModBoardActiveGet(), info->presentFile + k), NULL, TRUE);
+    return mbObjCreate(MOD_DATANUM(mbExtActiveGet(), info->presentFile + k), NULL, TRUE);
 }
 
 static void WrappedCreate(void)

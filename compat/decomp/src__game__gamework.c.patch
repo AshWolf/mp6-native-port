@@ -8,23 +8,23 @@
 +#include "game/object.h" /* STARLIT: omcurovl */
 @@ -225,0 +231,3 @@
 +/* STARLIT: a custom board borrows one of MP6's for its number; its parties are not that board's records. */
-+extern int ModBoardActiveGet(void); /* src/mp4/mod_board.c */
++#include "mp6_board_ext.h"
 +
 @@ -228,0 +237,3 @@
-+    if(ModBoardActiveGet() >= 0) {
++    if(mbExtActiveGet() >= 0) {
 +        return;
 +    }
 @@ -245,0 +257,3 @@
-+    if(ModBoardActiveGet() >= 0) {
++    if(mbExtActiveGet() >= 0) {
 +        return;
 +    }
 @@ -257,0 +272,3 @@
-+    if(ModBoardActiveGet() >= 0) {
++    if(mbExtActiveGet() >= 0) {
 +        return;
 +    }
 @@ -271,0 +289,4 @@
 +
-+    if(ModBoardActiveGet() >= 0) {
++    if(mbExtActiveGet() >= 0) {
 +        return playCount - 1;
 +    }
 @@ -290,0 +312,29 @@

@@ -103,6 +103,7 @@
 #include "game/gamework.h"
 #include "mp4_data.h"
 #include "mod_board.h"
+#include "mp6_board_ext.h"
 #include "mp4_board.h"
 #include "mp4_music.h"
 
@@ -129,7 +130,6 @@ static int boardScanned;
 static int boardPending = -1;
 static char pickerText[MOD_BOARD_WELCOME_MAX * 2];
 
-static const unsigned char modTag[3] = { 'M', 'O', 'D' };
 
 static char *Trim(char *s)
 {
@@ -797,30 +797,6 @@ int ModBoardListBoard(int listIndex)
     return -1;
 }
 
-int ModBoardActiveGet(void)
-{
-    const unsigned char *tag = (const unsigned char *)GwSystem.boardWork;
-
-    if (memcmp(tag, modTag, sizeof(modTag)) != 0 || tag[3] >= MOD_BOARD_MAX) {
-        return -1;
-    }
-    return tag[3];
-}
-
-void ModBoardActiveSet(int n)
-{
-    unsigned char *tag = (unsigned char *)GwSystem.boardWork;
-
-    if (n < 0 || n >= MOD_BOARD_MAX) {
-        if (memcmp(tag, modTag, sizeof(modTag)) == 0) {
-            memset(tag, 0, MOD_BOARD_WORK_OFS);
-        }
-        return;
-    }
-    memcpy(tag, modTag, sizeof(modTag));
-    tag[3] = (unsigned char)n;
-}
-
 void ModBoardPendingSet(int n)
 {
     boardPending = (n >= 0 && n < MOD_BOARD_MAX) ? n : -1;
@@ -863,7 +839,7 @@ void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, in
     if (test != NULL && !boardScanned) {
         ModBoardScan();
     }
-    info = ModBoardInfoGet(test != NULL ? atoi(test) : ModBoardActiveGet());
+    info = ModBoardInfoGet(test != NULL ? atoi(test) : mbExtActiveGet());
     if (info == NULL || width != 136 || (dataFmt & 0xF) != 1 || boardNo < 0 || (boardNo + 1) * 40 > height) {
         return;
     }
@@ -877,7 +853,7 @@ void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, in
 
 int ModBoardDataDirGet(void)
 {
-    int n = ModBoardActiveGet();
+    int n = mbExtActiveGet();
 
     return n < 0 ? -1 : MOD_DATANUM(n, 0);
 }

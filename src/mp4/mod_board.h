@@ -3,8 +3,7 @@
  *
  * Each board n is data/w3n.bin in the mod folder (see include/mp4_data.h), optionally with a
  * settings file data/w3n.ini next to it. One overlay (modw30dll, mp4/boards/custom/board.c)
- * plays whichever board is active. The active board is remembered in the first bytes of
- * GwSystem.boardWork, so it survives minigames and saved parties.
+ * plays whichever board is active (mbExtActiveGet, include/mp6_board_ext.h).
  *
  * Plain types only: Party Mode's board picker (mdparty.c patch) includes this too. */
 #ifndef MOD_BOARD_H
@@ -14,9 +13,6 @@
 #define MOD_BOARD_NAME_MAX 40
 #define MOD_BOARD_WELCOME_MAX 200
 
-/* The custom board keeps its own save data in GwSystem.boardWork from this offset on; the bytes
- * before it hold the active-board tag. */
-#define MOD_BOARD_WORK_OFS 4
 #define MOD_BOARD_ISLAND_MAX 32
 #define MOD_BOARD_STAGE_MAX 16
 #define MOD_BOARD_HAPPENING_MAX 8
@@ -188,11 +184,6 @@ const MODBOARDINFO *ModBoardInfoGet(int n);
 /* Board n's index in the list of existing boards, and the reverse. -1 when out of range. */
 int ModBoardListIndex(int n);
 int ModBoardListBoard(int listIndex);
-
-/* The custom board picked for the current party (0-9), or -1 when the party is on an MP6 board.
- * ModBoardActiveSet(-1) clears it. Call it after mbSaveInit, which clears boardWork. */
-int ModBoardActiveGet(void);
-void ModBoardActiveSet(int n);
 
 /* Party Mode's board picker (mdparty.c patch). The board chosen from the custom list waits here
  * until the party's save data is set up (-1 = an MP6 board). */
