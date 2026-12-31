@@ -53,7 +53,6 @@
 #include "beam.h"
 #include "stages.h"
 #include "boo.h"
-#include "present.h"
 #include "happenings.h"
 #include "lines.h"
 #include "mp6_vtx_light.h"
@@ -1498,13 +1497,13 @@ static void StarMasuActivate(void)
     GhostSync();
 }
 
-static BOOL scriptF; /* a board script (settings "script") runs this board's rules */
+static const BOARDSCRIPT *script; /* the board's own rules (board_script.h); NULL none */
 
 /* mbStarMoveHookSet: after a star purchase the old space reverts and the next candidate is used. */
 static void StarMove(void)
 {
-    if (scriptF) {
-        starMasuId = (s16)SpaceScriptStarMove();
+    if (script != NULL && script->starMove != NULL) {
+        starMasuId = (s16)script->starMove();
         return;
     }
     if (starMasuId > 0) {
@@ -1520,7 +1519,7 @@ s16 BoardStarMove(void)
     s16 was = starMasuId;
     int k, p;
 
-    if (scriptF || starMasuId <= 0) {
+    if ((script != NULL && script->starMove != NULL) || starMasuId <= 0) {
         return 0;
     }
     for (k = 1; k < work->starCount; k++) {
@@ -1848,11 +1847,6 @@ static void MapCameraFit(void)
     mbMapCameraSet(NULL, &centre, dist);
 }
 
-u8 *BoardSaveGet(void)
-{
-    return work != NULL && boardInfo->script[0] == '\0' ? work->script : NULL;
-}
-
 /* ---- Board setup ---- */
 
 static void CustomCreate(void)
@@ -1894,7 +1888,7 @@ static void CustomCreate(void)
     if (spaceNum < 0) {
         OSPanic(__FILE__, __LINE__, "custom board: no space file in data/%s.bin", CUSTOM_BOARD_ID);
     }
-    StagesCreate(boardInfo, modelMdl, modelNum);
+    StagesCreate(boardInfo, modelMdl, modelNum, script != NULL ? script->night : NULL);
     if (boardInfo->vertexLight) {
         int m;
 
@@ -1905,12 +1899,9 @@ static void CustomCreate(void)
     mbMasuInit(spaceNum);
     WrapSetup();
     size = SpacesPrepare();
-    HappeningsCreate(boardInfo);
-    BeamCreate();
-    ArmsCreate(boardInfo);
-    LooseCreate(boardInfo, modelMdl, modelNum);
-    scriptF = FALSE;
-    if (strcmp(boardInfo->script, "space") == 0) {
+    HappeningsCreate(boardInfo, script != NULL ? script->happening : NULL);
+    mbev_MasuHatenaSet(CustomMasuHatena); /* a script may set its own */
+    if (script != NULL) {
         BOARDSCRIPTCTX ctx;
 
         ctx.boardIndex = boardIndex;
@@ -1919,11 +1910,13 @@ static void CustomCreate(void)
         ctx.modelNum = modelNum;
         ctx.save = work->script;
         ctx.newF = mbSaveNewF;
-        scriptF = SpaceScriptCreate(&ctx);
-    } else if (boardInfo->script[0] != '\0') {
-        OSReport("[CUSTOM] %s.ini: unknown board script \"%s\"\n", CUSTOM_BOARD_ID, boardInfo->script);
+        if (!script->create(&ctx)) {
+            script = NULL;
+        }
     }
-
+    BeamCreate();
+    ArmsCreate(boardInfo);
+    LooseCreate(boardInfo, modelMdl, modelNum);
     if (boardInfo->orbNum > 0) {
         mbCapListInit((void *)boardInfo->orb); /* orb lines, in place of the base board's list */
         OSReport("[CUSTOM] the board's own orbs: %d\n", boardInfo->orbNum);
@@ -1946,8 +1939,8 @@ static void CustomCreate(void)
     if (mbSaveNewF) {
         StarOrderShuffle();
     }
-    if (scriptF) {
-        starMasuId = (s16)SpaceScriptStarActivate();
+    if (script != NULL && script->starActivate != NULL) {
+        starMasuId = (s16)script->starActivate();
     } else {
         StarMasuActivate();
     }
@@ -1960,11 +1953,10 @@ static void CustomCreate(void)
         EdgeCopySetup(TRUE);
     }
     mbev_MasuMp4CustomSet(Mp4OrbGiftMasuExec);
-    if (!scriptF) {
-        mbev_MasuHatenaSet(CustomMasuHatena); /* a script sets its own */
-    }
     BooCreate(boardInfo);
-    PresentCreate(boardInfo);
+    if (script != NULL && script->ready != NULL) {
+        script->ready();
+    }
     if (getenv("MP6_MOD_TEST_ORBS") != NULL) {
         OrbOddsTest();
     }
@@ -2034,12 +2026,10 @@ static void OrbOddsTest(void)
 
 static void CustomKill(void)
 {
-    ExtraKill();
-    mp6_vtx_light_clear();
-    if (scriptF) {
-        SpaceScriptKill();
-        scriptF = FALSE;
+    if (script != NULL && script->kill != NULL) {
+        script->kill();
     }
+    mp6_vtx_light_clear();
     StagesKill();
     freeLookF = FALSE;
     lightMatNum = 0;
@@ -2083,11 +2073,26 @@ static void BoardSelect(void)
         boardInfo->base);
 }
 
+/* Before any player is loaded. The script of the board before this one hears of it too: a party that was left
+ * in a minigame never closed its board. */
+static void ScriptSelect(void)
+{
+    const BOARDSCRIPT *was = script;
+
+    script = BoardScriptFind(boardInfo);
+    if (was != NULL && was != script && was->setup != NULL) {
+        was->setup();
+    }
+    if (script != NULL && script->setup != NULL) {
+        script->setup();
+    }
+}
+
 static void ObjectSetup(void)
 {
     GWPartySet(TRUE);
     BoardSelect();
-    ExtraSetup();
+    ScriptSelect();
     mbObjectSetup(boardInfo->base, CustomCreate, CustomKill);
 }
 

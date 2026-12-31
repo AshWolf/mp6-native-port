@@ -46,6 +46,7 @@
 #include "happenings.h"
 #include "present.h"
 #include "present_odds.h"
+#include "shy_guy.h"
 #include "stages.h"
 #include "village.h"
 
@@ -1111,7 +1112,7 @@ void PresentCreate(const MODBOARDINFO *boardInfo)
     if (shopSpace == 0) {
         return;
     }
-    keeper = VillagerCreate();
+    keeper = ShyGuyCreate(TRUE);
     mbObjPosSet(keeper, counter.x + 4.0f, counter.y - COUNTER + KEEPER_UP, counter.z - KEEPER_BACK);
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, KeeperExec);
     mbExtBoard()->shopVisit = ShopVisit;

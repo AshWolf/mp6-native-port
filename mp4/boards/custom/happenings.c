@@ -1,11 +1,11 @@
 /* Named happenings (happenings.h).
  *
- * To add one: write its function, and add it to eventTbl under the name the settings file uses.
+ * To add one that any board can use: write its function, and add it to eventTbl under the name the settings
+ * file uses. One board's own go in its script's table instead (board_script.h).
  *
  *   fold   The far half of the board folds over like the page of a book and hangs above the player. They
  *          leap up and land on it, the world turns over, and the half they left opens out again. No
  *          choice: any blue or red space on the far side, and landing on it does nothing more.
- *   blink, pull, extra, guest   Chrismouth's others: village.c.
  *   boo    Meets the board's Boo (boo.c) by landing. The "boo" line does it in passing.
  *
  * Test lever: MP6_MOD_TEST_HAPPENING=<name> makes every blue space run that event, from one of the
@@ -28,18 +28,12 @@
 
 #include "boo.h"
 #include "happenings.h"
-#include "present.h"
 #include "stages.h"
-#include "village.h"
 
 extern int mp6_quick_play_scale_ticks(int ticks);
 
-typedef struct {
-    const char *name;
-    void (*run)(int playerNo, s16 masuId);
-} HAPPENING;
-
 static const MODBOARDINFO *info;
+static const HAPPENING *scriptTbl; /* the board script's, or NULL */
 static s16 spaceId[MOD_BOARD_HAPPENING_MAX][MOD_BOARD_HAPPENING_SPACE_MAX];
 static const char *testName; /* test lever, NULL off */
 static int testNext;
@@ -314,12 +308,25 @@ static void FoldRun(int playerNo, s16 masuId)
 
 extern int mbev_Shop(int playerNo, int shopNo); /* board/shopevent.c */
 
+/* A happening of the board's script has this space. */
+static BOOL ScriptSpaceIs(int id)
+{
+    const HAPPENING *h;
+
+    for (h = scriptTbl; h != NULL && h->name != NULL; h++) {
+        if (h->space != NULL && h->space() == id) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static s16 ShopTestSpace(void)
 {
     int i, skip = getenv("MP6_MOD_TEST_SHOP") != NULL ? atoi(getenv("MP6_MOD_TEST_SHOP")) : 0; /* the first, second... */
 
     for (i = 1; i <= mbMasuRawNumGet(); i++) {
-        if (mbMasuTypeGet((s16)i) == 9 && i != PresentSpaceGet() && skip-- <= 0) {
+        if (mbMasuTypeGet((s16)i) == 9 && !ScriptSpaceIs(i) && skip-- <= 0) {
             return (s16)i;
         }
     }
@@ -336,24 +343,25 @@ static void ShopTest(int playerNo, s16 masuId)
 }
 
 static const HAPPENING eventTbl[] = {
-    { "fold", FoldRun },
-    { "blink", BlinkRun },
-    { "pull", PullRun },
-    { "extra", ExtraRun },
-    { "guest", GuestRun },
-    { "boo", BooMeet },
-    { "present", PresentRun },
-    { "shop", ShopTest }, /* tests only: MP6's own shop, to compare */
+    { "fold", FoldRun, NULL },
+    { "boo", BooMeet, BooSpaceGet },
+    { "shop", ShopTest, ShopTestSpace }, /* tests only: MP6's own shop, to compare */
 };
 #define EVENT_NUM ((int)(sizeof(eventTbl) / sizeof(eventTbl[0])))
 
 static const HAPPENING *EventFind(const char *name)
 {
+    const HAPPENING *h;
     int i;
 
     for (i = 0; i < EVENT_NUM; i++) {
         if (strcmp(eventTbl[i].name, name) == 0) {
             return &eventTbl[i];
+        }
+    }
+    for (h = scriptTbl; h != NULL && h->name != NULL; h++) {
+        if (strcmp(h->name, name) == 0) {
+            return h;
         }
     }
     return NULL;
@@ -413,11 +421,12 @@ static s16 SpaceNear(const float *xy)
     return id;
 }
 
-void HappeningsCreate(const MODBOARDINFO *boardInfo)
+void HappeningsCreate(const MODBOARDINFO *boardInfo, const HAPPENING *boardScriptTbl)
 {
     int i, k;
 
     info = boardInfo;
+    scriptTbl = boardScriptTbl;
     memset(spaceId, 0, sizeof(spaceId));
     for (i = 0; i < info->happeningNum; i++) {
         const MODBOARDHAPPENING *h = &info->happening[i];
@@ -449,13 +458,12 @@ void HappeningsCreate(const MODBOARDINFO *boardInfo)
             }
         }
     }
-    VillageCreate();
 }
 
 /* Test lever: the player is put on one of the event's own spaces first. */
-static s16 TestSpace(int playerNo, s16 masuId)
+static s16 TestSpace(const HAPPENING *event, int playerNo, s16 masuId)
 {
-    s16 to = strcmp(testName, "boo") == 0 ? BooSpaceGet() : strcmp(testName, "present") == 0 ? PresentSpaceGet() : strcmp(testName, "shop") == 0 ? ShopTestSpace() : 0;
+    s16 to = event->space != NULL ? event->space() : 0;
     int i;
 
     for (i = 0; i < info->happeningNum && to == 0; i++) {
@@ -485,7 +493,7 @@ BOOL HappeningRun(int playerNo, s16 masuId)
 
     if (testName != NULL) {
         event = EventFind(testName);
-        masuId = TestSpace(playerNo, masuId);
+        masuId = TestSpace(event, playerNo, masuId);
     }
     for (i = 0; i < info->happeningNum && event == NULL; i++) {
         for (k = 0; k < info->happening[i].num; k++) {

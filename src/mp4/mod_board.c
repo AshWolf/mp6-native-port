@@ -56,8 +56,9 @@
  *                                       ; light_grid room, rows from the south-west going east
  *   day_models = 1                      ; models shown only by day (here the sun)
  *   night_models = 2 3                  ; models shown only by night (black hole, Rainbow Road)
- *   script = space                      ; board script (mp4/boards/custom/space.c: Aurora Lane
- *                                       ; Galaxy's rules; reads data/w3n.layout.json)
+ *   script = space                      ; board script, the board's own rules (mp4/boards/custom/board_script.h).
+ *                                       ; space: Aurora Lane Galaxy's, reads data/w3n.layout.json. village:
+ *                                       ; Chrismouth's, also without this line if the file uses its happenings
  *   stage = Dusk | fold=1100 350 | camera=14 1.3 | show=6 7
  *                                       ; one line per stage of the party, in order: how the board looks then
  *                                       ; (mp4/boards/custom/stages.c). when=day, night, last_night or after;

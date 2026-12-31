@@ -191,14 +191,15 @@ BOOL AwakenHas(const MODBOARDINFO *b)
     return Cast(b, &a, &c, &d);
 }
 
-BOOL AwakenTest(void)
+/* MP6_MOD_TEST_AWAKEN=1: it plays at the start of any turn 22. */
+static BOOL AwakenTest(void)
 {
     const char *env = getenv("MP6_MOD_TEST_AWAKEN");
 
     return env != NULL && env[0] == '1' && GwSystem.turnNo == 1;
 }
 
-BOOL AwakenCamera(void)
+static BOOL AwakenCamera(void)
 {
     return cameraF;
 }
@@ -958,7 +959,7 @@ static s16 Hook(void (*draw)(HU3D_MODEL *modelP, Mtx *mtx), int layer)
     return mdl;
 }
 
-void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
+static void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
 {
     HSF_DATA *hsf;
     int i, stage;
@@ -1011,3 +1012,5 @@ void AwakenCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
         }
     }
 }
+
+const STAGENIGHT awakenNight = { AwakenHas, AwakenTest, AwakenCreate, AwakenCamera };

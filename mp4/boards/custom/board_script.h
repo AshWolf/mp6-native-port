@@ -1,14 +1,18 @@
-/* Board scripts: board-specific rules that run inside the generic custom board (board.c), switched
- * on by the board's settings file ("script = <name>"). The Blender pipeline stays as it is; a script
- * reads what it needs beyond the space file from a sidecar next to the board (data/w3n.layout.json).
+/* Board scripts: one board's own rules on top of the generic custom board. A script is one BOARDSCRIPT in
+ * its own file and one line in boards.c; board.c and the other shared files never name a board.
  *
- * board.c calls these at fixed points. Scripts: "space" (space.c, the space board w38, Aurora Lane
- * Galaxy). What a board looks like by day, by night and as the turns pass needs no script: stages.h. */
+ * It starts on the boards whose settings file asks for it: "script = <name>", or without such a line
+ * anything of the script's that the file uses (one of its happenings, or what `wanted` looks for).
+ *
+ * Scripts: "space" (space.c, Aurora Lane Galaxy, w38), "village" (village.c, Chrismouth, w39). What a board
+ * looks like by day, by night and as the turns pass needs no script: stages.h. */
 #ifndef CUSTOM_BOARD_SCRIPT_H
 #define CUSTOM_BOARD_SCRIPT_H
 
 #include "dolphin.h"
 #include "../../../src/mp4/mod_board.h"
+#include "happenings.h"
+#include "stages.h"
 
 #define BOARD_SCRIPT_SAVE_SIZE 8 /* bytes of GwSystem.boardWork kept for the script */
 
@@ -21,14 +25,21 @@ typedef struct {
     BOOL newF;                   /* a new party (mbSaveNewF): save was just cleared */
 } BOARDSCRIPTCTX;
 
-/* "space" script (space.c). Create runs in CustomCreate once the spaces are read and the board's
- * hooks are set; it may replace the Happening and move-end hooks. FALSE: the script could not
- * start (no sidecar), and the board plays as a plain custom board. */
-BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *ctx);
-/* The Star: creates it (by day the Star, by night the Ztar) and returns its space. */
-int SpaceScriptStarActivate(void);
-/* mbStarMoveHookSet: after a Star purchase. Returns the Star's new space. */
-int SpaceScriptStarMove(void);
-void SpaceScriptKill(void);
+/* Any entry but name and create may be NULL. */
+typedef struct {
+    const char *name;
+    const HAPPENING *happening;                 /* its own named happenings, up to one without a name */
+    const STAGENIGHT *night;                    /* its scene for the party's last night */
+    BOOL (*wanted)(const MODBOARDINFO *info);   /* the settings use something of its besides happenings */
+    void (*setup)(void);                        /* before any player is loaded, and when another script follows it */
+    BOOL (*create)(const BOARDSCRIPTCTX *ctx);  /* the spaces are read; it may set MP6's hooks. FALSE: it cannot run,
+                                                 * and the board plays without it */
+    void (*ready)(void);                        /* the shops, the Star and Boo are there too */
+    int (*starActivate)(void);                  /* its own Star, with starMove: puts it up, returns its space */
+    int (*starMove)(void);                      /* it was bought: returns its new space */
+    void (*kill)(void);                         /* the board goes, for a minigame too */
+} BOARDSCRIPT;
+
+const BOARDSCRIPT *BoardScriptFind(const MODBOARDINFO *info); /* boards.c; NULL: a plain custom board */
 
 #endif

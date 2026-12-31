@@ -29,7 +29,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "awaken.h"
 #include "loose.h"
 #include "mp4_data.h" /* mod_file_read */
 #include "mp6_console.h"
@@ -247,16 +246,28 @@ static float Mix(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+static const STAGENIGHT *night; /* the script's scene for the last night, or NULL */
+
+static BOOL NightHas(void)
+{
+    return night != NULL && night->has(info);
+}
+
+static BOOL NightTest(void)
+{
+    return night != NULL && night->test();
+}
+
 /* The night that is starting is the party's last. curTime and nextTime only differ until the change of
  * time has been shown (board/board.c mbMain), so a loaded game does not see it again. */
 static int SceneLineGet(int was)
 {
     int line = LineNow(0);
 
-    if (line < 0 || info->stage[line].when != MOD_STAGE_LAST_NIGHT || !AwakenHas(info)) {
+    if (line < 0 || info->stage[line].when != MOD_STAGE_LAST_NIGHT || !NightHas()) {
         return -1;
     }
-    if (AwakenTest()) {
+    if (NightTest()) {
         return line;
     }
     return line != was && GwSystem.curTime != FALSE && GwSystem.curTime != GwSystem.nextTime ? line : -1;
@@ -505,11 +516,12 @@ static void PiecesRead(void)
     pieces.num = pieces.w * pieces.h;
 }
 
-void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum)
+void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelNum, const STAGENIGHT *scriptNight)
 {
     int i, start;
 
     info = boardInfo;
+    night = scriptNight;
     mdl = modelMdl;
     mdlNum = modelNum;
     tick = 0;
@@ -530,10 +542,10 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
     memset(&scene, 0, sizeof(scene));
     sceneLine = SceneLineGet(start);
     PiecesRead();
-    if (sceneLine >= 0 && AwakenTest()) {
+    if (sceneLine >= 0 && NightTest()) {
         start = LineGet(21, 25);
         nightNow = TRUE;
-    } else if (sceneLine < 0 && AwakenHas(info) && LineNow(0) >= 0 && info->stage[LineNow(0)].when == MOD_STAGE_LAST_NIGHT) {
+    } else if (sceneLine < 0 && NightHas() && LineNow(0) >= 0 && info->stage[LineNow(0)].when == MOD_STAGE_LAST_NIGHT) {
         start = LineNow(0); /* it has been seen: back from a duel, or a loaded game */
     } else if (sceneLine < 0 && GwSystem.curTime != GwSystem.nextTime) {
         start = LineNow(0); /* "Nighttime!" comes next: the new shape is there when the picture comes up, it does not bend into place under it */
@@ -563,7 +575,9 @@ void StagesCreate(const MODBOARDINFO *boardInfo, const s16 *modelMdl, int modelN
         mbev_NextTimeSet(StagesChangeTime);
         if (getenv("MP6_MOD_TEST_CHANGE") != NULL) mbev_TurnStartSet(ChangeTestTurn);
     }
-    AwakenCreate(info, mdl, mdlNum); /* its own takes that one's place on the last night */
+    if (night != NULL) {
+        night->create(info, mdl, mdlNum); /* its hook takes that one's place on the last night */
+    }
 }
 
 int StagesSceneLine(void)
@@ -641,7 +655,7 @@ void StagesCamera(float *pitch, float *zoom)
 {
     LOOK s = LookNow();
 
-    if (changeF || AwakenCamera()) {
+    if (changeF || (night != NULL && night->camera())) {
         return; /* the scene's own */
     }
     *pitch += s.pitch;

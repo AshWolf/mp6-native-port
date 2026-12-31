@@ -1,4 +1,4 @@
-/* Chrismouth's happenings (happenings.h names them).
+/* Board script "village": Chrismouth (w39), its happenings and its Extra Player. The table is at the end.
  *
  *   blink  The eye in the chapel window looks round, then at you. It blinks, and with it the screen.
  *          When it opens again something is different: the players have changed places, the Star is
@@ -45,15 +45,17 @@
 
 #include "../../../src/mp4/mod_board.h"
 #include "../../../src/mp4/mp4_board.h"
+#include "awaken.h"
 #include "banner.h"
+#include "board_script.h"
 #include "happenings.h"
 #include "present.h"
+#include "shy_guy.h"
 #include "stages.h"
 #include "turns.h"
 #include "village.h"
 
 #define VILLAGE_PI 3.14159265f
-#define DIR_W03 119                  /* MP4's w03.bin: Shy Guy's Jungle Jam */
 #define MASU_FLAG_SHOP_STAND 0x0020  /* MP6's shop path link */
 #define SE_RUMBLE 1053               /* stand-in sounds, all of them */
 #define SE_HOP MSM_SE_BRD00_40
@@ -74,6 +76,9 @@ extern BOOL shadowModelDrawF;
 extern BOOL mbSaveNewF;
 
 /* ---- Shared ---- */
+
+static const MODBOARDINFO *info;
+static u8 *save; /* the script's saved bytes; NULL before the first board */
 
 static char mesBuf[4][200];
 static int mesNo;
@@ -136,28 +141,9 @@ static void PlayerPlace(int p, s16 id)
     mbPlayerPosSetV(p, &pos);
 }
 
-/* ---- Shy Guys (MP4) ---- */
+/* ---- Shy Guys (shy_guy.c) ---- */
 
-enum { SHY_IDLE = 1, SHY_WALK, SHY_MOT3, SHY_MOT4 };
 #define SHY_SINK 170.0f /* this far under the snow they cannot be seen */
-
-static const int shyMotTbl[] = { MP4_DATANUM(DIR_W03, 28), MP4_DATANUM(DIR_W03, 29), MP4_DATANUM(DIR_W03, 30),
-    MP4_DATANUM(DIR_W03, 31), -1 };
-
-static MBMODELID ShyCreate(BOOL linkF)
-{
-    const MODBOARDINFO *info = ModBoardInfoGet(mbExtActiveGet());
-    BOOL ownF = info != NULL && info->shyGuyFile >= 0; /* the board's own, in a Santa hat (porting/village/shy_guy.py) */
-    MBMODELID id = mbObjCreate(ownF ? MOD_DATANUM(mbExtActiveGet(), info->shyGuyFile) : MP4_DATANUM(DIR_W03, 27), shyMotTbl, linkF);
-
-    mbObjMotionSet(id, SHY_IDLE, HU3D_MOTATTR_LOOP);
-    return id;
-}
-
-MBMODELID VillagerCreate(void)
-{
-    return ShyCreate(TRUE);
-}
 
 /* Up out of the snow (or back into it): num of them at once. */
 static void ShyRise(const MBMODELID *id, const HuVecF *at, int num, BOOL upF)
@@ -762,7 +748,7 @@ static BOOL PlacesSwap(void)
     return changedF;
 }
 
-void BlinkRun(int playerNo, s16 masuId)
+static void BlinkRun(int playerNo, s16 masuId)
 {
     static HuVecF rot;
     int roll = Roll(), was = GwPlayer[playerNo].masuId;
@@ -1202,7 +1188,7 @@ static BOOL ComPullsAgain(int haul)
     return getenv(ROLL_TEST) != NULL || haul < 7 || (haul < 18 && mbRandMod(100) < 45);
 }
 
-void PullRun(int playerNo, s16 masuId)
+static void PullRun(int playerNo, s16 masuId)
 {
     static HuVecF home, at, hole, look, rot;
     static char text[100];
@@ -1694,7 +1680,7 @@ static void ExtraEnd(BOOL boardF)
     }
 }
 
-void ExtraSetup(void)
+static void ExtraSetup(void)
 {
     memset(extraBack, 0, sizeof(extraBack));
     if (!_CheckFlag(FLAG_BOARD_SAVEINIT) || GwSystem.turnNo != extraTurnNo) {
@@ -1702,7 +1688,7 @@ void ExtraSetup(void)
     }
 }
 
-void ExtraKill(void)
+static void ExtraKill(void)
 {
     BOOL roundF = mbReturnMgCheck() && GwSystem.turnNo == extraTurnNo; /* only a duel or the like */
     int p;
@@ -1749,7 +1735,7 @@ BOOL ExtraIs(int p)
 
 static void ExtraStand(int p)
 {
-    extra[p].mdl = ShyCreate(FALSE);
+    extra[p].mdl = ShyGuyCreate(FALSE);
     extra[p].hiddenF = FALSE;
     extra[p].motion = SHY_IDLE;
     extra[p].still = 100;
@@ -1781,8 +1767,10 @@ static void ExtraCreate(void)
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, PropExec);
 }
 
-void VillageCreate(void)
+static BOOL VillageCreate(const BOARDSCRIPTCTX *ctx)
 {
+    info = ctx->info;
+    save = ctx->save;
     eyeMdl = lidMdl = maskMdl = pullMdl = propMdl = -1;
     eyeHeldF = FALSE;
     eyeOpen = 0.0f;
@@ -1801,6 +1789,7 @@ void VillageCreate(void)
         omAddObjEx(mbObjMan, 0x100, 0, 0, -1, MaskExec);
     }
     ExtraCreate();
+    return TRUE;
 }
 
 /* againF: he takes another turn at once. Otherwise the one that is just beginning is his. */
@@ -1859,7 +1848,7 @@ static void ExtraStart(int playerNo, BOOL againF)
     mp6_event_post("board.extra", playerNo, "done");
 }
 
-void ExtraRun(int playerNo, s16 masuId)
+static void ExtraRun(int playerNo, s16 masuId)
 {
     ExtraStart(playerNo, TRUE);
 }
@@ -1878,8 +1867,6 @@ static struct {
 
 static u8 *SoulOf(int p)
 {
-    u8 *save = BoardSaveGet();
-
     return save != NULL && p >= 0 && p < GW_PLAYER_MAX ? &save[p] : NULL;
 }
 
@@ -2150,7 +2137,7 @@ static int GuestChoose(int playerNo)
     return other[choice];
 }
 
-void GuestRun(int playerNo, s16 masuId)
+static void GuestRun(int playerNo, s16 masuId)
 {
     static HuVecF altar, from, to, at[CHOIR], start;
     int guest, roll, coins, k;
@@ -2174,7 +2161,7 @@ void GuestRun(int playerNo, s16 masuId)
     mbPlayerPosGet(guest, &from);
     ChoirAround(&from, at);
     for (k = 0; k < CHOIR; k++) {
-        choirMdl[k] = ShyCreate(TRUE);
+        choirMdl[k] = ShyGuyCreate(TRUE);
         mbObjPosSet(choirMdl[k], at[k].x, at[k].y - SHY_SINK, at[k].z);
         mbObjRotYSet(choirMdl[k], Facing(&at[k], &from));
     }
@@ -2258,3 +2245,36 @@ void GuestRun(int playerNo, s16 masuId)
     mbWipeFadeIn();
     mp6_event_post("board.guest", guest, "done");
 }
+
+/* ---- The script ---- */
+
+static const HAPPENING happeningTbl[] = {
+    { "blink", BlinkRun, NULL },
+    { "pull", PullRun, NULL },
+    { "extra", ExtraRun, NULL },
+    { "guest", GuestRun, NULL },
+    { "present", PresentRun, PresentSpaceGet },
+    { NULL, NULL, NULL },
+};
+
+/* The present shop, the awakening and the eye in the window work without a happening. */
+static BOOL VillageWanted(const MODBOARDINFO *boardInfo)
+{
+    int i;
+
+    for (i = 0; i < boardInfo->placeNum; i++) {
+        if (strcmp(boardInfo->place[i].name, "god") == 0 || strcmp(boardInfo->place[i].name, "eye") == 0) {
+            return TRUE;
+        }
+    }
+    return boardInfo->presentFileNum > 0;
+}
+
+static void VillageReady(void)
+{
+    PresentCreate(info);
+}
+
+const BOARDSCRIPT villageScript = {
+    "village", happeningTbl, &awakenNight, VillageWanted, ExtraSetup, VillageCreate, VillageReady, NULL, NULL, ExtraKill,
+};

@@ -23,6 +23,16 @@ class BoardExt(unittest.TestCase):
             result=subprocess.run([str(exe)],capture_output=True,text=True,timeout=10)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_which_board_runs_which_script(self):
+        with tempfile.TemporaryDirectory(prefix='board-scripts-',dir=ROOT/'build') as temp:
+            exe=Path(temp)/'test.exe'
+            result=subprocess.run([build.ZIG,'cc',*build.COMMON_FLAGS,'-O2','-UNDEBUG',
+                'tests/native/board_scripts_selftest.c','mp4/boards/custom/boards.c','-o',str(exe)],
+                cwd=ROOT,capture_output=True,text=True,timeout=120)
+            self.assertEqual(result.returncode,0,result.stderr)
+            result=subprocess.run([str(exe)],capture_output=True,text=True,timeout=10)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
 
 if __name__=='__main__':
     unittest.main()

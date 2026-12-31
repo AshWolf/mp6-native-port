@@ -31,7 +31,7 @@
 #include "../../../src/mp4/mp4_board.h"
 #include "host.h"
 #include "lines.h"
-#include "village.h"
+#include "shy_guy.h"
 
 #define DIR_RESULTS 14 /* message directories (messdir_table.h) */
 #define DIR_STAR 39
@@ -356,6 +356,11 @@ static void HostVoice(int cue)
     HuAudFXPlay(cue == 950 ? MSM_SE_GUIDE_36 : MSM_SE_GUIDE_37); /* the Shy Guy of MP6's shops: hello, and talking */
 }
 
+static MBMODELID HostCreate(void)
+{
+    return ShyGuyCreate(TRUE);
+}
+
 /* MP6's host stands (1), talks (12) and hands out coins (6). */
 static void HostMotion(MBMODELID id, int motion)
 {
@@ -406,5 +411,5 @@ void LinesCreate(void)
         mbOpeningWelcomeSet((u32)(uintptr_t)greeting);
     }
     mbOpeningInstHookSet(TourRun);
-    mbOpeningHostSet(hostF ? VillagerCreate : NULL, HostMotion, HostVoice);
+    mbOpeningHostSet(hostF ? HostCreate : NULL, HostMotion, HostVoice);
 }

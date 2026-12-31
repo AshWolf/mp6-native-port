@@ -1208,7 +1208,7 @@ static int SpotPick(int notArea)
     return cand[mbRandMod(n)];
 }
 
-int SpaceScriptStarActivate(void)
+static int SpaceStarActivate(void)
 {
     int area;
 
@@ -1239,7 +1239,7 @@ int SpaceScriptStarActivate(void)
     return starMasu;
 }
 
-int SpaceScriptStarMove(void)
+static int SpaceStarMove(void)
 {
     int area = AreaOf(starMasu);
 
@@ -1248,7 +1248,7 @@ int SpaceScriptStarMove(void)
     }
     save->spot = (u8)SpotPick(area); /* another area's spot */
     OSReport("[SPACE] Star bought: it leaves the %s\n", area >= 0 ? areaName[area] : "?");
-    return SpaceScriptStarActivate();
+    return SpaceStarActivate();
 }
 
 /* ---- Station turn (row 5) ---- */
@@ -1596,7 +1596,7 @@ static void ZtarMove(void)
     mbMasuTypeSet(starMasu, 1);
     save->spot = (u8)SpotPick(area);
     OSReport("[SPACE] Ztar used: it leaves the %s\n", area >= 0 ? areaName[area] : "?");
-    SpaceScriptStarActivate();
+    SpaceStarActivate();
     mbCameraFocusMasuSet(starMasu);
     mbCameraMoveWait();
     Say("The Ztar has moved to\nanother planet!#");
@@ -1907,7 +1907,7 @@ static void PinnedApply(void)
     }
 }
 
-BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
+static BOOL SpaceCreate(const BOARDSCRIPTCTX *c)
 {
     const MODBOARDINFO *info = c->info;
 
@@ -1965,7 +1965,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     return TRUE;
 }
 
-void SpaceScriptKill(void)
+static void SpaceKill(void)
 {
     if (activeF) {
         mbStarMasuFuncSet(NULL);
@@ -1974,3 +1974,7 @@ void SpaceScriptKill(void)
     }
     activeF = FALSE;
 }
+
+const BOARDSCRIPT spaceScript = {
+    "space", NULL, NULL, NULL, NULL, SpaceCreate, NULL, SpaceStarActivate, SpaceStarMove, SpaceKill,
+};
