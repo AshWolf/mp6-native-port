@@ -36,6 +36,7 @@
  *   SPACE_TEST_WEATHER=S|R|A|M|RR|all  that area's blue spaces become Happening spaces
  *   SPACE_TEST_ODDS=bad|good rings and moons always roll that result
  *   SPACE_TEST_ROAD=coins|orb|boost|chomp  Rainbow Road Happenings always give that
+ *   SPACE_TEST_AS=S|R|M      every Happening off the road plays that area's weather
  *   SPACE_TEST_COINS=n       every player starts with n coins
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
@@ -63,6 +64,7 @@
 #include "mp4_data.h"
 #include "../../../src/mp4/mp4_board.h"
 #include "board_script.h"
+#include "space_fx.h"
 
 extern void mbStarMasuNextSet(int masuId);
 extern void mbStarMasuFuncSet(void (*func)(void));
@@ -179,6 +181,7 @@ typedef struct {
 static MOVER mover[MOVER_MAX];
 static int moverNum;
 static u32 moverTick;
+static int moverHeld = -1; /* the shuttle, while an effect flies it */
 
 /* ---- Text ---- */
 
@@ -877,14 +880,21 @@ static void SpaceTurnStart(void)
         }
         lakituPending[p] = 0;
         fee = mbPlayerCoinGet(p) < LAKITU_FEE ? mbPlayerCoinGet(p) : LAKITU_FEE;
-        mbCameraFocusPlayerSet(p);
+        /* The "Daytime!" picture is still frozen on the screen here; the round's first turn clears it.
+         * So show the board for this, and freeze it again after. */
+        mbPlayerDispSet(p, FALSE);
+        mbCameraPlayerViewSetFast(p, MB_CAMERA_VIEW_WALK);
         mbCameraMoveWait();
+        mbStatusDispForceSetAll(TRUE);
+        mbWipeDissolveFadeIn();
+        FxLakituDrop(p);
         Say("Dawn came while you were on\nRainbow Road! Lakitu fished\nyou out, for a fee.#");
         if (fee > 0) {
             mbCoinAddExec(p, -fee);
         }
         OSReport("[SPACE] Lakitu: player %d pays %d\n", p, fee);
         mp6_event_post("space.lakitu", p, "fee");
+        mbWipeDissolveFadeOut();
     }
     RoadOrient(GwSystem.turnPlayerNo); /* night: the crossings, for whoever moves now */
 }
@@ -932,10 +942,12 @@ static void RoadHappening(int playerNo, s16 masuId)
     case ROAD_FX_COINS:
         sprintf(text, "An item box!\nYou get %d coins!#", ROAD_COINS);
         Say(text);
+        FxItemBox(playerNo);
         mbCoinAddExec(playerNo, ROAD_COINS);
         break;
     case ROAD_FX_ORB:
         Say("An item box!\nThere's an orb inside!#");
+        FxItemBox(playerNo);
         OrbGain(playerNo);
         break;
     case ROAD_FX_BOOST: {
@@ -943,6 +955,8 @@ static void RoadHappening(int playerNo, s16 masuId)
 
         sprintf(text, "A Mushroom!\nBoost ahead %d spaces!#", ROAD_BOOST);
         Say(text);
+        FxMushroom(playerNo);
+        FxTrailStart(playerNo);
         for (i = 0; i < ROAD_BOOST && ent >= 0; i++) {
             s16 next = RoadStepOn(ent / 2, ent % 2, id);
 
@@ -952,6 +966,7 @@ static void RoadHappening(int playerNo, s16 masuId)
             id = next; /* the way they're walking, on into the next area */
             mbPlayerMasuMoveSpeed(playerNo, id, 12, TRUE);
         }
+        FxStop();
         PlayerPlace(playerNo, id);
         mbPlayerMotIdleSet(playerNo);
         if (!OnRoad(id) && ent >= 0) {
@@ -968,15 +983,18 @@ static void RoadHappening(int playerNo, s16 masuId)
 
         sprintf(text, "A Chain Chomp rolls by and\nknocks you off the road!\nLakitu fishes you out: %d coins.#", fee);
         Say(text);
-        if (fee > 0) {
-            mbCoinAddExec(playerNo, -fee);
-        }
+        FxChomp(playerNo);
         mbWipeFadeOut();
         PlayerPlace(playerNo, exitId);
         save->roadEntry[playerNo] = 0;
         roadExit[playerNo] = -1;
         mbCameraPlayerViewSetFast(playerNo, MB_CAMERA_VIEW_WALK);
+        mbCameraMoveWait();
         mbWipeFadeIn();
+        FxLakituDrop(playerNo);
+        if (fee > 0) {
+            mbCoinAddExec(playerNo, -fee);
+        }
         OSReport("[SPACE] road chomp: player %d pays %d, back to %s\n", playerNo, fee, Name(exitId));
         break;
     }
@@ -1110,6 +1128,9 @@ static void MoversPose(void)
         s16 mdl = ctx.modelMdl[m->model];
         float lift = 0.0f, spin = 0.0f;
 
+        if (i == moverHeld) {
+            continue;
+        }
         if (m->bobTicks > 0) {
             float turn = (float)(moverTick % (u32)m->bobTicks) / m->bobTicks + m->phase / 360.0f;
 
@@ -1132,8 +1153,33 @@ static void MoversExec(OMOBJ *obj)
     }
 }
 
+/* The UFO waiting at an area's shuttle stop: the bobbing mover nearest to it, as built. */
+static int UfoAt(int area)
+{
+    HuVecF pos;
+    float bestD = 1.0e12f;
+    int i, best = -1;
+
+    mbMasuPosGet(sd.stop[area], &pos);
+    for (i = 0; i < stationIdNum; i++) {
+        if (stationId[i] == sd.stop[area]) {
+            pos = stationPos[i];
+        }
+    }
+    for (i = 0; i < moverNum; i++) {
+        float dx = mover[i].x - pos.x, dz = mover[i].z - pos.z;
+
+        if (mover[i].bob > 0 && mover[i].spinTicks == 0 && dx * dx + dz * dz < bestD) {
+            bestD = dx * dx + dz * dz;
+            best = i;
+        }
+    }
+    return best;
+}
+
 static void MoversCreate(void)
 {
+    moverHeld = -1;
     if (moverNum == 0) {
         return;
     }
@@ -1207,13 +1253,28 @@ int SpaceScriptStarMove(void)
 
 /* ---- Station turn (row 5) ---- */
 
-static void StationTurn(void)
+#define STATION_VIEW 4200.0f   /* camera distance that shows the whole station */
+#define STATION_TORNADO 4.5f
+
+static void StationTurn(int viewer)
 {
     s16 from[GW_PLAYER_MAX];
     float px[GW_PLAYER_MAX], pz[GW_PLAYER_MAX], py[GW_PLAYER_MAX];
     BOOL starOnF = OnStation(starMasu);
     float base = save->turned ? 180.0f : 0.0f;
     int p, t, ridersOuter = 0, ridersInner = 0;
+    HuVecF centre;
+
+    centre.x = stationC[0];
+    centre.y = stationIdNum > 0 ? stationPos[0].y : 0.0f;
+    centre.z = stationC[1];
+    FxViewSave();
+    FxViewWide(&centre, STATION_VIEW, 24);
+    FxTornadoStart(&centre, STATION_TORNADO);
+    for (t = 1; t <= 16; t++) {
+        FxTornadoPose(t / 16.0f);
+        HuPrcVSleep();
+    }
 
     for (p = 0; p < GW_PLAYER_MAX; p++) {
         HuVecF pos;
@@ -1247,6 +1308,11 @@ static void StationTurn(void)
         }
         HuPrcVSleep();
     }
+    for (t = 16; t >= 0; t--) {
+        FxTornadoPose(t / 16.0f);
+        HuPrcVSleep();
+    }
+    FxTornadoEnd();
     save->turned ^= 1;
     StationSpacesPose(save->turned ? 180.0f : 0.0f);
     for (p = 0; p < GW_PLAYER_MAX; p++) {
@@ -1261,6 +1327,7 @@ static void StationTurn(void)
         mbev_ShopPosRefresh();
     }
     RoadLinksApply(); /* the roads (at night) meet the station at new spaces */
+    FxViewRestore(viewer);
     OSReport("[SPACE] station turned (now %s): %d riders on the outer ring, %d on the hub; roads and the "
              "shuttle now meet %s and %s%s\n",
         save->turned ? "turned" : "back", ridersOuter, ridersInner, Name(StationNow(sd.outer[0])),
@@ -1281,7 +1348,11 @@ static BOOL OddsBad(void)
 static int SpaceHatena(int playerNo, s16 masuId)
 {
     int area = AreaOf(masuId);
+    int as = TestArea("SPACE_TEST_AS");
 
+    if (area >= 0 && as >= 0 && as != AREA_A) { /* the sandstorm needs the airship's own spaces */
+        area = as;
+    }
     mbMoveNumDispSet(playerNo, FALSE);
     FaceCamera(playerNo);
     switch (area) {
@@ -1291,7 +1362,7 @@ static int SpaceHatena(int playerNo, s16 masuId)
         int after;
 
         Say("A tornado!\nThe whole station is\nspinning round!#");
-        StationTurn();
+        StationTurn(playerNo);
         after = mbMasuFind_IdStepGet(GwPlayer[playerNo].masuId, StopGet(AREA_S)); /* the stop moved */
         OSReport("[SPACE] weather station: player %d now %d steps from the exit (was %d)\n", playerNo,
             after, before);
@@ -1303,6 +1374,7 @@ static int SpaceHatena(int playerNo, s16 masuId)
 
         Say(badF ? "Lightning strikes you!\nYou lose 5 coins.#" : "Golden lightning!\nYou get 5 coins!#");
         OSReport("[SPACE] lightning: player %d %+d\n", playerNo, badF ? -5 : 5);
+        FxBolt(playerNo, !badF);
         mbCoinAddExec(playerNo, badF ? -5 : 5);
         mp6_event_post("space.weather", playerNo, badF ? "lightning-bad" : "lightning-good");
         break;
@@ -1322,7 +1394,15 @@ static int SpaceHatena(int playerNo, s16 masuId)
         }
         dest = sd.area[AREA_A][j];
         Say("A sandstorm!\nThe wind blows you along\nthe deck!#");
+        {
+            HuVecF to;
+
+            mbMasuPosGet(dest, &to);
+            FxSandStart(playerNo, NULL, &to, 420.0f);
+        }
+        FxWait(24);
         PlayerSlide(playerNo, dest, 45);
+        FxStop();
         OSReport("[SPACE] sandstorm: player %d blown %s -> %s\n", playerNo, Name(masuId), Name(dest));
         mp6_event_post("space.weather", playerNo, k < half ? "sand-back" : "sand-ahead");
         break;
@@ -1331,6 +1411,14 @@ static int SpaceHatena(int playerNo, s16 masuId)
         BOOL badF = OddsBad();
 
         Say(badF ? "Hail pounds you!\nYou lose an orb.#" : "Crystal hail!\nYou get an orb!#");
+        FxHailStart(playerNo, NULL, 260.0f, !badF);
+        FxWait(55);
+        if (badF) {
+            FxHit(playerNo);
+        } else {
+            FxSparkle(playerNo);
+        }
+        FxStop();
         if (badF) {
             OrbLose(playerNo);
         } else {
@@ -1365,25 +1453,60 @@ static int PlayersIn(int area, int except)
     return n;
 }
 
+#define CURSE_VIEW 4600.0f /* camera distance for a whole planet */
+
+static void AreaCentre(int area, HuVecF *out)
+{
+    HuVecF pos;
+    int i, n = sd.areaNum[area];
+
+    out->x = out->y = out->z = 0.0f;
+    for (i = 0; i < n; i++) {
+        mbMasuPosGet(sd.area[area][i], &pos);
+        out->x += pos.x / n;
+        out->y += pos.y / n;
+        out->z += pos.z / n;
+    }
+    if (area == AREA_S) {
+        out->x = stationC[0];
+        out->z = stationC[1];
+    }
+}
+
 static void CurseExec(int buyer, int area)
 {
-    int p, mid = sd.areaNum[area] / 2;
+    int p;
+    u32 hitMask = 0; /* who the curse carries off: never the buyer, who is mid-walk at the Star spot */
+    HuVecF centre;
 
-    mbCameraFocusMasuSet(sd.area[area][mid]);
-    mbCameraMoveWait();
+    AreaCentre(area, &centre);
+    FxViewSave();
+    FxViewWide(&centre, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
     switch (area) {
     case AREA_S:
         Say("The Ztar's curse!\nA tornado flings everyone\noff the station!#");
-        mbWipeFadeOut();
+        FxTornadoStart(&centre, STATION_TORNADO);
+        for (p = 1; p <= 20; p++) {
+            FxTornadoPose(p / 20.0f);
+            HuPrcVSleep();
+        }
         for (p = 0; p < GW_PLAYER_MAX; p++) {
-            /* The buyer is mid-walk at the Star spot: only the others are moved. */
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_S) {
+                hitMask |= 1 << p;
+            }
+        }
+        FxLift(hitMask, 50);
+        mbWipeFadeOut();
+        FxTornadoEnd();
+        for (p = 0; p < GW_PLAYER_MAX; p++) {
+            if (hitMask & (1 << p)) {
                 int to = 1 + mbRandMod(AREA_NUM - 1); /* a random other area */
 
                 PlayerPlace(p, StopGet(to));
                 OSReport("[SPACE] curse station: player %d flung to the %s\n", p, areaName[to]);
             }
         }
+        FxLiftEnd(hitMask);
         mbWipeFadeIn();
         break;
     case AREA_R:
@@ -1391,13 +1514,24 @@ static void CurseExec(int buyer, int area)
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (AreaOf(GwPlayer[p].masuId) == AREA_R) {
                 OSReport("[SPACE] curse rings: player %d -10\n", p);
+                mbCameraPlayerViewSet(p, MB_CAMERA_VIEW_WALK);
+                mbCameraMoveWait();
+                FxBolt(p, FALSE);
                 mbCoinAddExec(p, -10);
             }
         }
         break;
     case AREA_A:
         Say("The Ztar's curse!\nA sandstorm blows everyone\nback to the tail!#");
+        {
+            HuVecF tail;
+
+            mbMasuPosGet(sd.tail, &tail);
+            FxSandStart(-1, &centre, &tail, 1000.0f);
+        }
+        FxWait(70);
         mbWipeFadeOut();
+        FxStop();
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_A) {
                 PlayerPlace(p, sd.tail);
@@ -1408,13 +1542,18 @@ static void CurseExec(int buyer, int area)
         break;
     case AREA_M:
         Say("The Ztar's curse!\nHail pounds the moons!\nEveryone there loses an orb.#");
+        FxHailStart(-1, &centre, 1100.0f, FALSE);
+        FxWait(70);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (AreaOf(GwPlayer[p].masuId) == AREA_M) {
+                FxHit(p);
                 OrbLose(p);
             }
         }
+        FxStop();
         break;
     }
+    FxViewRestore(buyer);
     mp6_event_post("space.curse", area, areaName[area]);
 }
 
@@ -1572,10 +1711,18 @@ static void ShuttleOffer(int p, int area)
     dest = dests[choice];
     mbCoinAddExec(p, -sd.priceShuttle);
     Say("All aboard!#");
+    moverHeld = UfoAt(area);
+    if (moverHeld >= 0) {
+        FxShuttleBoard(p, ctx.modelMdl[mover[moverHeld].model]);
+    }
     mbWipeFadeOut();
     PlayerPlace(p, StopGet(dest));
     mbCameraPlayerViewSetFast(p, MB_CAMERA_VIEW_WALK);
     mbWipeFadeIn();
+    if (moverHeld >= 0) {
+        FxShuttleLand(p, ctx.modelMdl[mover[moverHeld].model]);
+        moverHeld = -1; /* back to its own stop */
+    }
     StarLandCheck(p, StopGet(dest));
     OSReport("[SPACE] shuttle: player %d rides from the %s to the %s\n", p, areaName[area], areaName[dest]);
     mp6_event_post("space.shuttle", dest, "ride");
@@ -1787,6 +1934,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     StationSpacesPose(save->turned ? 180.0f : 0.0f); /* before the shops are set up on them */
     StationPoseSet(save->turned ? 180.0f : 0.0f);
     MoversCreate();
+    FxInit();
     PinnedApply();
     ShopsCheck();
     if (!nightF) {
@@ -1814,6 +1962,7 @@ void SpaceScriptKill(void)
     if (activeF) {
         mbStarMasuFuncSet(NULL);
         mbBranchComStarHookSet(NULL);
+        FxKill();
     }
     activeF = FALSE;
 }
