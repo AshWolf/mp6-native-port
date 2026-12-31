@@ -4,7 +4,7 @@ Workflow: copy build/patched-src/<rel> somewhere, edit it, then
 
     python tools/make_decomp_patch.py src/board/masu.c path/to/edited/masu.c
 
-writes compat/decomp/<rel>.patch as a zero-context unified diff of the pinned decomp file ->
+writes compat/decomp/<rel, "/" as "__">.patch as a zero-context unified diff of the pinned decomp file ->
 the edited file (the format the existing patches use), and verifies that apply_patches turns
 the pinned file back into exactly the edited text. Not for src/REL files that carry a
 src/rel_state block (those are appended after the patch).
@@ -46,7 +46,7 @@ def main():
     patch_text = "".join(out)
     if apply_patches.apply_unified_diff(original, patch_text, label=rel) != edited:
         raise SystemExit("round trip failed: the generated patch does not reproduce the edited file")
-    patch_path = os.path.join(NATIVE_ROOT, "compat", "decomp", *rel.split("/")) + ".patch"
+    patch_path = os.path.join(NATIVE_ROOT, "compat", "decomp", apply_patches.flat_name(rel) + ".patch")
     os.makedirs(os.path.dirname(patch_path), exist_ok=True)
     with open(patch_path, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
         f.write(patch_text)

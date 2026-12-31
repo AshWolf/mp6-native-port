@@ -1,0 +1,94 @@
+--- a/src/game/gamework.c
++++ b/src/game/gamework.c
+@@ -4,0 +5,5 @@
++/* MP6 native port: the Unlock All mod answers every unlock query as owned
++ * without touching GwCommon (include/mp6_mods.h has the contract). */
++#include "mp6_mods.h"
++#include "game/mgdata.h" /* STARLIT: MgDataTbl, MG_FLAG_PORTED */
++#include "game/object.h" /* STARLIT: omcurovl */
+@@ -225,0 +231,3 @@
++/* STARLIT: a custom board borrows one of MP6's for its number; its parties are not that board's records. */
++extern int ModBoardActiveGet(void); /* src/mp4/mod_board.c */
++
+@@ -228,0 +237,3 @@
++    if(ModBoardActiveGet() >= 0) {
++        return;
++    }
+@@ -245,0 +257,3 @@
++    if(ModBoardActiveGet() >= 0) {
++        return;
++    }
+@@ -257,0 +272,3 @@
++    if(ModBoardActiveGet() >= 0) {
++        return;
++    }
+@@ -271,0 +289,4 @@
++
++    if(ModBoardActiveGet() >= 0) {
++        return playCount - 1;
++    }
+@@ -290,0 +312,29 @@
++/* STARLIT: whether MgDataTbl row idx is a minigame ported from another game. */
++static BOOL MgPortedRow(int idx)
++{
++    return idx >= 0 && idx < MG_TBL_CAPACITY && MgDataTbl[idx].ovl != (u16)DLL_NONE
++        && (MgDataTbl[idx].flag & MG_FLAG_PORTED) != 0;
++}
++
++/* STARLIT: ported games are playable from the board rotation and Free Play. The other minigame
++ * modes keep per-game records and lists sized for MP6's own games, so they see ported games as
++ * locked until each is checked. */
++static BOOL MgPortedHiddenFrom(OMOVL ovl)
++{
++    switch(ovl) {
++    case DLL_mgmtournamentdll:
++    case DLL_mgmbingodll:
++    case DLL_mgmbattledll:
++    case DLL_mgmrenshodll:
++    case DLL_mgmdecathlondll:
++    case DLL_mdsingdll:
++    case DLL_mdmicdll:
++    case DLL_mdminidll:
++    case DLL_optiondll:
++    case DLL_miraclebookdll:
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
+@@ -295,0 +346,3 @@
++    if(mp6_unlock_all_enabled()) {
++        return TRUE;
++    }
+@@ -297,0 +351,6 @@
++    if(MgPortedRow(mgNo)) { /* STARLIT: ported games have no save bit and are always unlocked */
++        return !MgPortedHiddenFrom(omcurovl);
++    }
++    if((mgNo >> 5) >= 4) {
++        return FALSE;
++    }
+@@ -311,0 +371,3 @@
++    if(mp6_unlock_all_enabled()) {
++        return;
++    }
+@@ -313,0 +376,3 @@
++    if(MgPortedRow(mgNo) || (mgNo >> 5) >= 4) { /* STARLIT: ported games have no save bit */
++        return;
++    }
+@@ -322 +387,2 @@
+-
++    (void)mgNo;
++    return FALSE;
+@@ -433,0 +500,3 @@
++    }
++    if(mp6_unlock_all_enabled()) {
++        return TRUE;
+@@ -512,0 +582,3 @@
++    if(flag != MP6_UNLOCK_ALL_BANK_OPTION_FLAG && mp6_unlock_all_enabled()) {
++        return;
++    }
+@@ -530,0 +603,3 @@
++    }
++    if(flag != MP6_UNLOCK_ALL_BANK_OPTION_FLAG && mp6_unlock_all_enabled()) {
++        return TRUE;

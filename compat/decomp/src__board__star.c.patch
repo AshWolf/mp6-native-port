@@ -1,0 +1,92 @@
+--- a/src/board/star.c
++++ b/src/board/star.c
+@@ -1,0 +2,2 @@
++#include <stdlib.h>
++#include "mp6_rt_scene.h"
+@@ -27,0 +30 @@
++#include "mp6_world_bend.h" /* custom boards: pictures on the screen stay out of the fold */
+@@ -181,2 +184,2 @@
+-/* This owner consumes the target's signed 16-bit guide-model return view. */
+-MBMODELID mbGuideModelGet(OMOBJ *obj);
++/* Native declarations must match the recovered provider's full int return. */
++int mbGuideModelGet(OMOBJ *obj);
+@@ -248,0 +252,12 @@
++}
++
++/* The model that draws a Star object. */
++int mbStarObjModelGet(int objNo)
++{
++    return mbObjModelIDGet(starOMObj[objNo]->mdlId[0]);
++}
++
++void mp6_board_star_set_ui(int objNo, BOOL enabled)
++{
++    OMOBJ *obj = starOMObj[objNo];
++    mp6_rt_scene_mark_ui(mbObjModelIDGet(obj->mdlId[0]), enabled);
+@@ -707,3 +722,4 @@
+-        /* This passes &pos (a pointer-to-pointer), not pos; StarPlayerCreate interprets the pointer
+-         * bytes as vector coordinates. */
+-        objNo = StarPlayerCreate(playerNo, (HuVecF *)&pos);
++        /* Native: the retail parameter-address path depends on the PPC stack.
++         * A host pointer object is not a HuVecF; retain the port's explicit
++         * position input rather than interpreting pointer/adjacent stack bytes. */
++        objNo = StarPlayerCreate(playerNo, pos);
+@@ -1092 +1108,13 @@
+-            dataP->color.a = 255.0f * (1.0f - weight);
++            /* MP6_NATIVE_PORT: the SIXTH site of the trap class in
++             * include/mp6_hwcast.h, and the one the extended board drive
++             * hit once the five projection sites were fixed -- an IMPLICIT
++             * float->u8 conversion, which is why a grep for casts never saw
++             * it. `weight` is `dataP->time++ / (float)dataP->activeF`, and a
++             * particle slot that is still zero-filled has activeF == 0: the
++             * `dataP->activeF < 0` re-seed above does not fire for 0, so the
++             * division yields NaN (time 0) or +inf, and 255 * (1 - that) then
++             * converted out of range and aborted the process at
++             * board/star.c:1008. fctiwz maps both to 0x80000000, whose low
++             * byte is 0 -- an invisible particle, which is exactly what the
++             * console showed. */
++            dataP->color.a = (u8)MP6_FCTIWZ_S32(255.0f * (1.0f - weight));
+@@ -1599,0 +1628 @@
++    mp6_rt_scene_mark_ui(modelId, TRUE);
+@@ -1607,0 +1637,3 @@
++    for (i = 0; i < 4; i++) {
++        mp6_world_bend_straight(mbObjModelIDGet(work->modelId[i]), 1); /* on the screen: the fold leaves it alone */
++    }
+@@ -1608,0 +1641 @@
++        mp6_rt_scene_mark_ui(mbObjModelIDGet(work->modelId[i]), TRUE);
+@@ -2355,3 +2388,3 @@
+-        /* This passes &pos (a pointer-to-pointer), not pos; ZtarPlayerCreate interprets the pointer
+-         * bytes as vector coordinates. */
+-        objNo = ZtarPlayerCreate(playerNo, (HuVecF *)&pos);
++        /* Native: as above, use the supplied vector, not host pointer bytes.
++         * The previous port already used this input for positioned awards. */
++        objNo = ZtarPlayerCreate(playerNo, pos);
+@@ -2575,0 +2609,28 @@
++
++/* STARLIT: a board that moves a space (Aurora Lane Galaxy's turning station) keeps the Star or Ztar
++ * over it: their objects follow the space's position across the board (height unchanged). */
++void mbStarMasuObjFollow(int masuId)
++{
++    HuVecF pos;
++    int objNo;
++
++    mbMasuPosGet(masuId, &pos);
++    if ((objNo = StarMasuNoGet(masuId)) >= 0) {
++        STARWORK *work = starOMObj[objNo]->data;
++
++        work->pos.x = pos.x;
++        work->pos.z = pos.z;
++    }
++    if ((objNo = ZtarMasuNoGet(masuId)) >= 0) {
++        STARWORK *work = ztarOMObj[objNo]->data;
++
++        work->pos.x = pos.x;
++        work->pos.z = pos.z;
++    }
++}
++
++/* STARLIT: a board event takes the Star off its space without a sale; mbStarMasuNextSet puts it elsewhere. */
++void mbStarMasuObjKill(int masuId)
++{
++    StarMasuKill(masuId);
++}

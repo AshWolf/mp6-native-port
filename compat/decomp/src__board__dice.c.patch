@@ -1,0 +1,179 @@
+--- a/src/board/dice.c
++++ b/src/board/dice.c
+@@ -1 +1,4 @@
+-// Runs the board's dice rolls, dice effects, and floating result numbers.
++#include <stdio.h>
++#include "mp6_events.h" /* [MOD] test events */
++#include "mp7_board.h" /* STARLIT: eight-player team dice */
++#include "mp6_quick_match.h" /* [MP6] Quick Matching Dice setting */
+@@ -14 +17 @@
+-#include "game/board/window.h"
++#include "mp6_board.h"
+@@ -27,0 +31 @@
++#include "mp6_world_bend.h" /* custom boards: pictures on the screen stay out of the fold */
+@@ -29,0 +34 @@
++#include "mp6_mods.h" /* [MP6] Quick Party mod */
+@@ -63 +68 @@
+-    int tutorialVal[3]; // Tutorial face values, with -1 for unused entries.
++    int tutorialVal[6]; /* STARLIT: six blocks */ // Tutorial face values, with -1 for unused entries.
+@@ -65 +70 @@
+-    s8 result[3]; // Resolved value for each die in the roll sequence.
++    s8 result[6]; // Resolved value for each die in the roll sequence.
+@@ -159 +164 @@
+-static OMOBJ *diceNumOMObj[DICE_MAX][3] = {};
++static OMOBJ *diceNumOMObj[DICE_MAX][6] = {}; /* STARLIT: a team rolls up to six */
+@@ -176 +181,12 @@
+-static HuVecF *dicePosTbl[] = { dice1PosTbl, dice2PosTbl, dice3PosTbl };
++/* STARLIT: a team's Orb rolls, four and six blocks, in two rows. */
++static HuVecF dice4PosTbl[] = {
++    -200, 340, 0,  200, 340, 0,
++    -200, 200, 0,  200, 200, 0
++};
++
++static HuVecF dice6PosTbl[] = {
++    -250, 340, 0,  0, 340, 0,  250, 340, 0,
++    -250, 200, 0,  0, 200, 0,  250, 200, 0
++};
++
++static HuVecF *dicePosTbl[] = { dice1PosTbl, dice2PosTbl, dice3PosTbl, dice4PosTbl, dice6PosTbl, dice6PosTbl };
+@@ -299 +315 @@
+-        for (j = 0; j < 3; j++) {
++        for (j = 0; j < 6; j++) {
+@@ -350,2 +366,2 @@
+-        for (i = 0; i < 3; i++) {
+-            work->tutorialVal[i] = tutorialVal[i];
++        for (i = 0; i < 6; i++) {
++            work->tutorialVal[i] = i < 3 ? tutorialVal[i] : -1;
+@@ -354 +370,3 @@
+-        work->tutorialVal[0] = work->tutorialVal[1] = work->tutorialVal[2] = -1;
++        for (i = 0; i < 6; i++) {
++            work->tutorialVal[i] = -1;
++        }
+@@ -460 +478 @@
+-    memset(&work->result[0], 0, 3);
++    memset(&work->result[0], 0, sizeof(work->result));
+@@ -498,0 +517 @@
++            mp6_event_post("board.match", work->playerNo, "start"); /* [MOD] test events */
+@@ -499,0 +519,3 @@
++            mp6_event_post("board.match", work->playerNo, "end");
++        } else {
++            mp6_event_post("board.match", work->playerNo, "none");
+@@ -716 +738 @@
+-                        if (work->no == 2) {
++                        if (work->no == 2 && work->max == 3) {
+@@ -886,0 +909,3 @@
++    if (work->playerNo < GW_PLAYER_MAX && !GwPlayer[work->playerNo].comF) {
++        mp6_event_post("board.dice", work->playerNo, "wait"); /* [MOD] test scripts: a human's die is up */
++    }
+@@ -941,0 +967,2 @@
++        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
++        mp6_quick_play_hold("dice block");
+@@ -942,0 +970,4 @@
++        /* STARLIT: the teammates on one pad hit their blocks with L and R (A works too). */
++        if ((ret == PAD_TRIGGER_L || ret == PAD_TRIGGER_R) && mp7_board_active()) {
++            ret = PAD_BUTTON_A;
++        }
+@@ -1146,0 +1178,3 @@
++    if (mp7_board_team_dice(type)) {
++        return 2 * diceMaxTbl[type]; /* STARLIT: each teammate rolls the Orb's blocks: 2, 4 or 6 */
++    }
+@@ -1152,0 +1187,3 @@
++    if (mp7_board_team_dice(type)) {
++        return type == 3 ? 3 : 5; /* STARLIT: 1-5, as MP7's team blocks */
++    }
+@@ -1237,0 +1275 @@
++        mp6_world_bend_straight(engineModelId, 1); /* a number on the screen: the fold leaves it alone */
+@@ -1475,0 +1514,13 @@
++    /* Native OM slots are reusable: a deleted opening/roll number must not
++     * remain in the lookup table and make a later special die wait on the
++     * unrelated object now occupying that slot. Detach before deletion;
++     * leave every other live number and its animation state untouched. */
++    for (int playerNo = 0; playerNo < DICE_MAX; playerNo++) {
++        for (int no = 0; no < 6; no++) {
++            if (diceNumOMObj[playerNo][no] == obj) {
++                diceNumOMObj[playerNo][no] = NULL;
++            }
++        }
++    }
++
++
+@@ -1521 +1572 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1554 +1605 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1574 +1625 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1592 +1643 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1624 +1675 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1652 +1703 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1666,0 +1718 @@
++            mp6_world_bend_straight(obj->mdlId[2], 1);
+@@ -1679 +1731 @@
+-    for (i = 0; i < 3; i++) {
++    for (i = 0; i < 6; i++) {
+@@ -1729,0 +1782,10 @@
++        case 4: /* STARLIT: MP7's amounts for a team's four and six blocks */
++            coin = 50;
++            streamId = MSM_STREAM_WINNING_TOGETHER;
++            break;
++
++        case 6:
++            coin = 300;
++            streamId = MSM_STREAM_WINNING_TOGETHER;
++            break;
++
+@@ -1731,0 +1794,23 @@
++    }
++    if (work->max == 2 && mp7_board_active()) {
++        coin = 5; /* STARLIT: MP7's team bonus; 1-5 blocks match one roll in five */
++    }
++    if (mp6_quick_match_enabled()) { /* [MP6] one spin of the numbers while the coins fall; the music plays on */
++        int i;
++
++        DiceNumObjBendStart(work->playerNo);
++        for (i = 0; i < 6; i++) {
++            if (diceNumOMObj[work->playerNo][i] != NULL) {
++                DICE_NUM_WORK *numWork = omObjGetWork(diceNumOMObj[work->playerNo][i], DICE_NUM_WORK);
++
++                numWork->bendMode = 1;
++                numWork->maxTime = 30;
++                numWork->bendF = FALSE; /* and no more after it */
++            }
++        }
++        ev_DiceZoromeCoin(work->playerNo, coin);
++        while (!mbDiceNumStopCheck(work->playerNo)) {
++            HuPrcVSleep();
++        }
++        DiceNumObjBendStop(work->playerNo);
++        return;
+@@ -1743 +1828 @@
+-    mbWinTopInsertMesSet(MESSNUM_PTR(diceMatchCoinStr), 0);
++    mp6_board_window_top_insert_text(diceMatchCoinStr, 0);
+@@ -1776 +1861,4 @@
+-        if (coinNum != 0) {
++        /* [MP6] retail lets one fall each frame; the quick bonus all of them within six */
++        int fall = mp6_quick_match_enabled() ? 1 + (coin - 1) / 6 : 1;
++
++        while (coinNum != 0 && fall-- > 0) {
+@@ -1817 +1905 @@
+-    mbCoinAddExec(playerNo, coin);
++    mbCoinAddDispExec(playerNo, coin, FALSE, mp6_quick_match_enabled()); /* [MP6] retail counts one by one */
+@@ -2469 +2557,8 @@
+-    DICE_NUM_VTX *vtxBuf;
++    /* MP6_NATIVE_PORT: vtxBuf is assigned only inside the HSF_OBJ_MESH branch
++     * of the object loop, so a model with no mesh returned an indeterminate
++     * pointer (-Werror=sometimes-uninitialized). NULL is safe here for a
++     * specific, checkable reason: the only consumer, DiceNumObjMdlBend, walks
++     * the SAME object list under the SAME `obj->type == HSF_OBJ_MESH`
++     * predicate, so a model that made this return NULL also makes Bend
++     * dereference nothing. */
++    DICE_NUM_VTX *vtxBuf = NULL;

@@ -77,5 +77,7 @@ void mp6_world_bend_drift(const float *from, const float *to, float *out);
 int mp6_world_bend_point(float *x, float *y, float *z);
 /* The same for a point as the camera sees it, while the bent board is being drawn (else returns 0). */
 int mp6_world_bend_view(float *x, float *y, float *z);
+/* 1 while what is drawn next gets bent (mp6_native_draw.c). */
+int mp6_world_bend_drawing(void);
 
 #endif

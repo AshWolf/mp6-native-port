@@ -40,9 +40,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mp6_exit.h"
 #include "mp6_host_section.h"
 
-#if defined(MP6_HEADLESS_BUILD) || defined(__ANDROID__)
+#if defined(MP6_HEADLESS_BUILD) || defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 
 void mp6_test_harness_tick(void) {}
 void mp6_test_harness_event(const char *text) { (void)text; }
@@ -292,7 +293,7 @@ static void th_rec_start(void)
     if (s_recCsv != NULL) fprintf(s_recCsv, "frame,tick,wall_ms\n");
     s_recStartNs = mp6_host_monotonic_ns();
     s_recState = 1;
-    atexit(th_rec_close);
+    mp6_at_exit(th_rec_close);
     printf("[RECORD] recording %ux%u every %d ticks (%d fps of game time) to '%s'\n", s_recW, s_recH,
            s_recStride, fps, s_recPath);
     fflush(stdout);

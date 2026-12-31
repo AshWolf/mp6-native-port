@@ -1,0 +1,187 @@
+--- a/src/board/mgcall.c
++++ b/src/board/mgcall.c
+@@ -3 +3 @@
+-#include "game/board/window.h"
++#include "mp6_board.h"
+@@ -33,0 +34,9 @@
++#include "mp6_boot.h" /* STARLIT: mp6_test_mg_battle */
++#include "mp7_board.h" /* STARLIT: eight-player teams */
++#include "mp6_mg_weights.h" /* STARLIT: weighted draws, history kept across parties */
++#include "mp6_texture.h" /* STARLIT: battle cards for ported games */
++#include "mp6_world_bend.h" /* custom boards: pictures on the screen stay out of the fold */
++#include "mp6_mods.h" /* [MP6] Quick Party mod */
++#include "mp6_rt_scene.h"
++
++HU3D_MODELID mbObjModelIDGet(MBMODELID modelId);
+@@ -169 +178,3 @@
+-#define MGCALL_MESSAGE_POINTER_BASE (1u << 31)
++/* STARLIT: text pointers start at the window code's encoded-message limit, not at 2 GB: ported
++ * games' names (src/mp4/) live in the exe image below that. */
++#define MGCALL_MESSAGE_POINTER_BASE 0x01000000u
+@@ -327,0 +339,3 @@
++    mp7_board_init(); /* STARLIT: before the history, which names games by row */
++    /* STARLIT: refill the memory from the saved history, so repeats don't return at a new party. */
++    mp6_mgw_party_start(mgCallHisPtr, mgCallHisSize, mgCallHisOfsTbl, 9);
+@@ -434,0 +449,4 @@
++    if (mp7_board_draw()) {
++        espDispOff(workP->sprId[0]); /* STARLIT: the art says "4-Player" */
++        mp7_board_banner();
++    }
+@@ -441 +459,3 @@
+-    if (workP->type == MG_TYPE_4P && mbRandMod(100) < 10 && mbPlayerMaxCoinGet() >= 10) {
++    /* STARLIT: MP6_TEST_MG_BATTLE=1 (test only) turns every 4-player roll into a Battle. */
++    if (workP->type == MG_TYPE_4P && (mp6_test_mg_battle() || mbRandMod(100) < 10)
++        && mbPlayerMaxCoinGet() >= 10 && !mp7_board_drew8()) {
+@@ -500,0 +521,16 @@
++    /* STARLIT: take the roulette down before the teams' pick screen. */
++    if (mp7_board_wants_pick(result)) {
++        for (i = 0; i < 10; i++) {
++            if (workP->sprId[i] >= 0) espDispOff(workP->sprId[i]);
++        }
++        for (i = 0; i < 3; i++) { /* Battle's three cards and their names */
++            if (workP->battleSprId[i] >= 0) espDispOff(workP->battleSprId[i]);
++            if (workP->battleNameSprId[i] >= 0) espDispOff(workP->battleNameSprId[i]);
++            if (workP->battleWinId[i] >= 0) {
++                mbWinKill(workP->battleWinId[i]);
++                workP->battleWinId[i] = -1;
++            }
++        }
++        mp7_board_banner_kill();
++        HuPrcSleep(10);
++    }
+@@ -501,0 +538 @@
++    mp7_board_banner_kill(); /* STARLIT */
+@@ -538,0 +576,3 @@
++    if (mp7_board_active()) {
++        type = MG_TYPE_4P; /* STARLIT: eight players are always four teams */
++    }
+@@ -846,0 +887 @@
++    mp6_mgw_reset(); /* STARLIT: drop a pick left by an earlier list (Battle, counting) */
+@@ -1001 +1042 @@
+-    focusNo = mbRandMod(listNum);
++    focusNo = mp6_mgw_focus(mbRandMod(listNum), listNum); /* STARLIT: the weighted pick's slot */
+@@ -1067,0 +1109,8 @@
++    }
++    /* STARLIT: a Duel, DK or Bowser list owns its window; take it down before the pick screen. */
++    if (workP == &work && mp7_board_wants_pick(mgTbl[mgCallFocus])) {
++        for (i = 0; i < 10; i++) {
++            if (workP->sprId[i] >= 0) {
++                espDispOff(workP->sprId[i]);
++            }
++        }
+@@ -1116,0 +1166 @@
++    int freshNum; /* STARLIT */
+@@ -1132,2 +1182,2 @@
+-    for (mgData = MgDataTbl; mgData->ovl != (u16)-1; mgData++, no++) {
+-        if (mgData->type != type) {
++    for (mgData = MgDataTbl; mgData->ovl != (u16)DLL_NONE; mgData++, no++) {
++        if (mgData->type != type || !mp7_board_offers(type, no) || !mp6_mgw_offers(no)) { /* STARLIT */
+@@ -1152,0 +1203 @@
++    freshNum = num; /* STARLIT: games not in the memory come first in tempTbl */
+@@ -1159 +1210 @@
+-                skipF = FALSE;
++                skipF = !mp7_board_offers(type, historyNo) || !mp6_mgw_offers(historyNo); /* STARLIT */
+@@ -1186,0 +1238,8 @@
++    /* STARLIT: choose the game the roulette will land on by weight (mgweights.txt). */
++    if (num == 0) { /* STARLIT: none here (Bowser): he settles it without a minigame */
++        for (i = 0; i < height; i++) {
++            noTbl[i] = -1;
++        }
++        return 0;
++    }
++    mp6_mgw_select(type, tempTbl, freshNum);
+@@ -1193,0 +1253 @@
++    mp6_mgw_place(tempTbl, num, height); /* STARLIT: put it in a random shown slot */
+@@ -1362,0 +1423,3 @@
++        if (!mp6_mgw_offers(no)) { /* STARLIT */
++            continue;
++        }
+@@ -1373,0 +1437 @@
++    mp6_mgw_select(type, tempTbl, num); /* STARLIT: weighted pick, as MgRouletteNumGet */
+@@ -1380,0 +1445 @@
++    mp6_mgw_place(tempTbl, num, height);
+@@ -1850 +1915 @@
+-    mbWinTopInsertMesSet((u32)str, 0);
++    mp6_board_window_top_insert_text(str, 0);
+@@ -1940,0 +2006,35 @@
++/* STARLIT: ported MP4 Battle games (MG_FLAG_PORTED rows that Mp4MgTypeMap types MG_TYPE_BATTLE:
++ * m438, m439, m440, m441, m455) join this list but have no card in battleMgDataTbl -- the lookup
++ * below ran off the table's end (j == 6). They show their MP4 instruction picture instead
++ * (MgDataTbl.instPic, an MP4 data number the data layer loads), shrunk to about an MP6 card's
++ * size (MP6's cards are 128x128 with a frame; MP4's pictures are 320x320 -> 0.35). */
++#define MGCALL_BATTLE_CARD_W 152.0f
++#define MGCALL_BATTLE_CARD_H 112.0f
++
++static float MgCallBattlePicScaleGet(s16 espId)
++{
++    HUSPRITE *sp;
++    ANIMPAT *pat;
++    float scale;
++
++    if (espId < 0) {
++        return 1.0f;
++    }
++    sp = &HuSprData[HuSprGrpData[espGrpIDGet()].sprId[espId]];
++    if (sp->data == NULL || sp->data->patNum <= 0 || sp->data->pat == NULL) {
++        return 1.0f;
++    }
++    pat = &sp->data->pat[0];
++    if (pat->sizeX <= 0 || pat->sizeY <= 0) {
++        return 1.0f;
++    }
++    if (pat->sizeX == 128 && pat->sizeY == 128) { /* a card (battle_card.c) */
++        return 1.0f;
++    }
++    scale = MGCALL_BATTLE_CARD_W / pat->sizeX;
++    if (MGCALL_BATTLE_CARD_H / pat->sizeY < scale) {
++        scale = MGCALL_BATTLE_CARD_H / pat->sizeY;
++    }
++    return scale > 1.0f ? 1.0f : scale;
++}
++
+@@ -1942,0 +2043 @@
++    float picScale[3]; /* STARLIT: card scale (1 for MP6's own cards) */
+@@ -1994 +2095,9 @@
+-        if (!lbl_80265B70.curTime) {
++        picScale[i] = 1.0f;
++        if (j >= 6) { /* STARLIT: not one of MP6's six (a ported game): its instruction picture */
++            mp6_battle_card_begin(mbBoardDataNumGet(battleMgDataTbl[0][1])); /* in the frame of one of theirs */
++            workP->battleSprId[i] = espEntry(
++                MgDataTbl[list[i]].instPic[GwSystem.curTime ? 1 : 0][0], 200, 0);
++            mp6_battle_card_end();
++            picScale[i] = MgCallBattlePicScaleGet(workP->battleSprId[i]);
++            espScaleSet(workP->battleSprId[i], picScale[i], picScale[i]);
++        } else if (!GwSystem.curTime) {
+@@ -2011 +2120 @@
+-        workP->battleWinId[i] = mbWinCreateHelp(battleMgDataTbl[j][0]);
++        workP->battleWinId[i] = mbWinCreateHelp(MgDataTbl[list[i]].nameMes); /* STARLIT: same name for MP6's */
+@@ -2108,0 +2218,2 @@
++                    /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
++                    mp6_quick_play_hold("minigame pick");
+@@ -2198 +2309 @@
+-                    time * scaleX, time);
++                    picScale[i] * time * scaleX, picScale[i] * time); /* STARLIT: picScale */
+@@ -2611 +2722,14 @@
+-    dataNum = 0x260000;
++    mp6_mgw_played(type, no); /* STARLIT: saved history and comeback */
++    /* STARLIT: take the game list down (every kind of minigame) before the teams' pick screen. */
++    if (mp7_board_wants_pick(no)) {
++        int i;
++        for (i = 0; i < GW_PLAYER_MAX; i++) {
++            if (mgListObj[i] != NULL) {
++                ((MGLISTWORK *)omObjGetWork(mgListObj[i], MGLISTWORK))->killF = TRUE;
++                mgListObj[i] = NULL;
++            }
++        }
++        HuPrcSleep(10);
++    }
++    mp7_board_played(no); /* STARLIT: each team chooses who plays */
++    dataNum = DATA_inst;
+@@ -2768,0 +2893,2 @@
++    /* The burst replaces the versus banner in screen space. */
++    mp6_rt_scene_mark_ui(mbObjModelIDGet(workP->sprId[3]), TRUE);
+@@ -2769,0 +2896 @@
++    mp6_world_bend_straight(mbObjModelIDGet(workP->sprId[3]), 1); /* on the screen: the fold leaves it alone */
+@@ -2807 +2934 @@
+-        if ((u32)mgListObj[i] != 0) {
++        if (mgListObj[i] != NULL) {

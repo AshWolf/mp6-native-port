@@ -1,0 +1,65 @@
+--- a/src/game/mggamemes.c
++++ b/src/game/mggamemes.c
+@@ -21,2 +21,3 @@
+-static float WinnerMesNameY[4];
+-static float WinnerMesNameX[4];
++/* Entry zero is the heading. Entries 1 through 4 hold player names. */
++static float WinnerMesNameY[5];
++static float WinnerMesNameX[5];
+@@ -51,0 +53,2 @@
++/* src/audio/costume_voice.c: a costume's name in the banner's capitals, or NULL. */
++extern char *mp6_costume_banner_name(int charNo);
+@@ -2414,3 +2417,14 @@
+-    /* This condition rejects no value; the consumed type does not select text,
+-     * which is always the winner message. */
+-    if(type < 0 && type >= 6) {
++    if(type < 0 || type >= 6) {
++        return FALSE;
++    }
++    charCount = 0;
++    chars[0] = chars[1] = chars[2] = chars[3] = -1;
++    for(i=0; i<4; i++) {
++        charNo = va_arg(args, int);
++        if(charNo >= 0 && charNo < (int)(sizeof(WinnerMesNameTbl)/sizeof(WinnerMesNameTbl[0])/6)) {
++            chars[charCount] = charNo;
++            charCount++;
++        }
++    }
++    /* Do not allocate a heading group if no valid player can be printed. */
++    if(charCount == 0) {
+@@ -2431,9 +2444,0 @@
+-    charCount = 0;
+-    chars[0] = chars[1] = chars[2] = chars[3] = -1;
+-    for(i=0; i<4; i++) {
+-        charNo = va_arg(args, int);
+-        if(charNo >= 0) {
+-            chars[charCount] = charNo;
+-            charCount++;
+-        }
+-    }
+@@ -2461,0 +2467,3 @@
++        if (GameMesLanguageNo != 0 && mp6_costume_banner_name(charNo)) {
++            nameMes = mp6_costume_banner_name(charNo);
++        }
+@@ -2462,0 +2471,3 @@
++        /* GameMesStrCreate packs real sprites first. Spaces only count
++         * toward the layout width and have no priority to change. */
++        WinnerMesSprNum[WinnerMesCharNum+1] = mes->charNum;
+@@ -2478,0 +2490,3 @@
++        if (GameMesLanguageNo != 0 && mp6_costume_banner_name(charNo)) {
++            mes->charNum = strlen(nameMes); /* letters and spaces, whatever the base name had */
++        }
+@@ -2482,4 +2495,0 @@
+-        WinnerMesSprNum[WinnerMesCharNum] = mes->charNum;
+-    }
+-    if(WinnerMesCharNum == 0) {
+-        return FALSE;
+@@ -2559 +2569 @@
+-        } else if(WinnerMesCharNum == 4) {
++        } else { /* four winners */
+@@ -2581,2 +2590,0 @@
+-        /* Four winners and the heading make five entries, indexing one past the four-entry X/Y
+-         * arrays. */
+@@ -2736,2 +2743,0 @@
+-        /* Restored name spaces include an empty member with sprite ID -1 in this loop; HuSprPriSet
+-         * does not skip it. */

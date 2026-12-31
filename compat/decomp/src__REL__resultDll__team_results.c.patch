@@ -1,0 +1,58 @@
+--- a/src/REL/resultDll/team_results.c
++++ b/src/REL/resultDll/team_results.c
+@@ -0,0 +1,7 @@
++#include "mp6_board_compat.h"
++#include "mp6_rt_scene.h"
++#include "mp6_widescreen.h"
++extern int mp6_result_picture_show(int nightF); /* src/mp4/result_picture.c */
++extern void mp6_result_picture_kill(void);
++#include "game/hsfex.h"
++#include "game/esprite.h"
+@@ -42,0 +50 @@
++extern s32 lbl_1_bss_620; /* Results animation running, shared with individual results. */
+@@ -145,0 +154 @@
++    lbl_1_bss_620 = 1;
+@@ -199,0 +209,3 @@
++    /* The save screen resets the sprite manager and can yield to the child. */
++    lbl_1_bss_620 = 0;
++    fn_1_60F8();
+@@ -202 +213,0 @@
+-    fn_1_60F8();
+@@ -230 +241 @@
+-    while (1) {
++    while (lbl_1_bss_620 != 0) {
+@@ -269,0 +281 @@
++        mp6_widescreen_esp_scroll_update(&lbl_1_bss_950[0][0]);
+@@ -271,0 +284 @@
++    HuPrcEnd();
+@@ -392,0 +406 @@
++            mp6_rt_scene_mark_ui(displayId, 1);
+@@ -400,0 +415 @@
++        mp6_rt_scene_mark_ui(displayId, 1);
+@@ -410,0 +426 @@
++        mp6_rt_scene_mark_ui(displayId, 1);
+@@ -418,0 +435 @@
++        mp6_rt_scene_mark_ui(displayId, 1);
+@@ -448,0 +466,11 @@
++    /* 80-unit tiles wrap after 697 x 601 units: one seamless grid in the
++     * wide view, moving with the native tiles. */
++    /* A custom board's own picture, if it has one, in place of the checker. */
++    if (mp6_result_picture_show(lbl_802C0278 /* GwMgNightF */)) {
++        int tile;
++        for (tile = 0; tile < 9 * 10; tile++) {
++            espAttrSet((&lbl_1_bss_950[0][0])[tile], 4); /* hidden */
++        }
++    } else {
++        mp6_widescreen_esp_scroll_begin(&lbl_1_bss_950[0][0], 80.0f, 697.0f, 601.0f);
++    }
+@@ -452,2 +480 @@
+-/* Runs after fn_1_4694 has cleared model and sprite state, issuing cleanup calls with the
+- * retained team handles and windows. */
++/* Release the team display while the original sprite, model and window handles are live. */
+@@ -476,0 +504,2 @@
++    mp6_widescreen_esp_scroll_forget(&lbl_1_bss_950[0][0]);
++    mp6_result_picture_kill();
+@@ -835,0 +865,3 @@
++
++/* Native overlay storage is restored only at the REL load boundary. */
++

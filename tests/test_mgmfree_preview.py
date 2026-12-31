@@ -15,6 +15,7 @@ import tempfile
 import unittest
 
 from tools import apply_patches, build
+from tests.test_native_modes import sprite_anim_data_read_macro
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +76,7 @@ def _balanced_function(source: str, name: str) -> str:
 def _patched_menu() -> str:
     decomp = Path(apply_patches.require_pinned_decomp())
     original = (decomp / MENU_REL).read_text()
-    patch = ROOT / "compat/decomp" / f"{MENU_REL}.patch"
+    patch = ROOT / "compat/decomp" / f"{MENU_REL.replace('/', '__')}.patch"
     return apply_patches.apply_unified_diff(original, patch.read_text(), MENU_REL)
 
 
@@ -99,6 +100,7 @@ typedef int HU3D_ANIMID;
 
 typedef struct AnimBitmap {
     void *data;
+    int dataFmt;
 } ANIMBMP;
 
 typedef struct AnimData {
@@ -132,6 +134,15 @@ static s16 lbl_1_bss_9D0[4];
 static HU3D_ANIMID lbl_1_bss_4B0[7];
 static ANIMDATA *lbl_1_bss_554[11];
 static MgDataEntry MgDataTbl[8];
+
+/* This fork shows the instruction still until a movie frame replaces it
+ * (compat/decomp/src__REL__mgmfreedll__menu.c.patch). Off here: the probe
+ * checks the movie and capture path behind it. */
+enum { FALSE, TRUE };
+static int mgmfreeStillActive;
+static ANIMDATA *mgmfreeStillShown;
+#define mgmfreeStillToTexture(anim, out) 1
+#define OSReport(...) ((void)0)
 
 static int g_render_width;
 static int g_copy_src[4];
@@ -286,14 +297,15 @@ void HuSprAnimKill(ANIMDATA *anim)
     (void)anim;
 }
 
-void Hu3DAnimAnimSet(HU3D_ANIMID anim_id, ANIMDATA *anim)
+#define Hu3DAnimAnimSet fn_80030D50
+void fn_80030D50(HU3D_ANIMID anim_id, ANIMDATA *anim)
 {
     (void)anim_id;
     g_last_anim = anim;
     g_anim_set_calls++;
 }
 
-int HuDataSelHeapReadNum(int number, int heap, int model)
+int fn_80008DD0(int number, int heap, int model)
 {
     (void)number;
     (void)heap;
@@ -467,7 +479,9 @@ class MgmfreePreviewNative(unittest.TestCase):
             name: _balanced_function(menu, name)
             for name in ("fn_1_16B4", "fn_1_1218", "fn_1_1400")
         }
-        probe = _PROBE_PREFIX + "\n".join(functions.values()) + _PROBE_SUFFIX
+        # The bodies load through game/sprite.h's HuSprAnimDataRead macro.
+        probe = (_PROBE_PREFIX + sprite_anim_data_read_macro() + "\n"
+                 + "\n".join(functions.values()) + _PROBE_SUFFIX)
 
         with tempfile.TemporaryDirectory(
             prefix="mgmfree-preview-", dir=ROOT / "build"

@@ -1,0 +1,27 @@
+--- a/src/game/hsfex.c
++++ b/src/game/hsfex.c
+@@ -6,0 +7 @@
++#include "mp6_world_bend.h"
+@@ -554 +555 @@
+-    HU3D_CAMERA *camera;
++    HU3D_CAMERA *camera = NULL;
+@@ -564,0 +566 @@
++    if(samples == NULL || sampleCount < 2) return;
+@@ -570,0 +573 @@
++    if(camera == NULL) return;
+@@ -584 +587 @@
+-        for(selectedIndex=0; selectedIndex<sampleCount; selectedIndex++, sample++) {
++        for(selectedIndex=0; selectedIndex<sampleCount-1; selectedIndex++, sample++) {
+@@ -589 +592 @@
+-        if(selectedIndex == sampleCount) {
++        if(selectedIndex >= sampleCount-1) {
+@@ -789 +792,8 @@
+-    MTXMultVec(viewMatrix, worldPosition, &viewPosition);
++    {
++        /* World bend: where the point is drawn. */
++        HuVecF drawn = *worldPosition;
++        if (cameraIndex == 0) {
++            mp6_world_bend_point(&drawn.x, &drawn.y, &drawn.z);
++        }
++        MTXMultVec(viewMatrix, &drawn, &viewPosition);
++    }

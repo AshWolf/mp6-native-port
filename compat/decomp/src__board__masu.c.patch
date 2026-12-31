@@ -1,0 +1,194 @@
+--- a/src/board/masu.c
++++ b/src/board/masu.c
+@@ -2,0 +3,6 @@
++#include "be.h"
++#include "mp6_ambient_occlusion.h"
++#include "mp6_unlocked_fps.h"
++#include "mp6_boot.h"
++#include "mp6_mods.h" /* [MP6] Quick Party mod */
++
+@@ -23,0 +30,2 @@
++#include "mp4_data.h" /* MP4: boards rebuilt from Mario Party 4 data */
++#include "mp6_world_bend.h" /* custom boards: a space stays whole where the land stretches */
+@@ -50 +58 @@
+-    u8 id; /* Board-space ID reached by the search. */
++    s16 id; /* Board-space ID reached by the search. STARLIT: was u8 (ids pass 255) */
+@@ -59,0 +68,9 @@
++/* STARLIT: orbs on space ids MASU_SAVE_MAX.. (large custom boards). GwSystem.masuCapsule[] is save
++ * data with 256 entries, so these live here: kept across board reloads, not in the save file. */
++static s16 masuCapsuleHi[MASU_MAX - MASU_SAVE_MAX];
++/* STARLIT: each layer's table holds this many spaces (id 0 included); grown to fit the board's
++ * space file, so the board heap only pays for spaces a board has (MASU_MAX x 112 bytes is too
++ * much for the retail-size heap). */
++#define MASU_CAP_INIT 256
++static int masuCap[MASU_LAYER_MAX];
++#define MASU_CAPSULE_REF(id) (*((id) < MASU_SAVE_MAX ? &GwSystem.masuCapsule[(id)] : &masuCapsuleHi[(id) - MASU_SAVE_MAX]))
+@@ -68,0 +86,8 @@
++/* MP4: land hook for MASU_TYPE_MP4_CUSTOM spaces (e.g. Mushroom spaces on rebuilt MP4 boards). */
++#define MASU_TYPE_MP4_CUSTOM 11
++static MASUEVENTHOOK masuev_Mp4CustomHook;
++void *Mp4MasuDataConvert(void *mp4Data);
++void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook)
++{
++    masuev_Mp4CustomHook = hook;
++}
+@@ -115,0 +141 @@
++    8, /* MP4: MASU_TYPE_MP4_CUSTOM, drawn with the orb-space cell for now */
+@@ -123,2 +149,2 @@
+-    (dst) = *(u16 *)(ptr); \
+-    (ptr) += sizeof(u16); \
++    (dst) = be16(ptr); /* native port: masu blob is big-endian disc data */ \
++    (ptr) = (u8 *)(ptr) + sizeof(u16); \
+@@ -128,2 +154,2 @@
+-    (dst) = *(u16 *)(ptr) + 1; \
+-    (ptr) += sizeof(u16); \
++    (dst) = be16(ptr) + 1; /* native port: big-endian link index */ \
++    (ptr) = (u8 *)(ptr) + sizeof(u16); \
+@@ -133,2 +159,2 @@
+-    (dst) = *(u32 *)(ptr); \
+-    (ptr) += sizeof(u32); \
++    (dst) = be32(ptr); /* native port: big-endian attribute word */ \
++    (ptr) = (u8 *)(ptr) + sizeof(u32); \
+@@ -138 +164 @@
+-    (dst) = *(s32 *)(data); \
++    (dst) = (s32)be32(data); /* native port: big-endian tile count */ \
+@@ -143,2 +169,4 @@
+-    memcpy(&(dst), (ptr), sizeof(HuVecF)); \
+-    (ptr) += sizeof(HuVecF); \
++    (dst).x = bef32((const u8 *)(ptr) + 0); /* native port: 3 big-endian floats */ \
++    (dst).y = bef32((const u8 *)(ptr) + 4); \
++    (dst).z = bef32((const u8 *)(ptr) + 8); \
++    (ptr) = (u8 *)(ptr) + sizeof(HuVecF); \
+@@ -153 +181,2 @@
+-        masuData[i] = fn_802137C0(sizeof(MASU) * MASU_MAX);
++        masuData[i] = mbMalloc(sizeof(MASU) * MASU_CAP_INIT);
++        masuCap[i] = MASU_CAP_INIT;
+@@ -162,0 +192 @@
++    masuev_Mp4CustomHook = NULL; /* MP4 */
+@@ -200 +230,4 @@
+-    data = fn_80008DD0(dataNum, 0x10000000, 2);
++    data = HuDataSelHeapReadNum(dataNum, HU_MEMNUM_OVL, HEAP_MODEL);
++    if (MP4_DATANUM_IS_MP4(dataNum)) {
++        data = Mp4MasuDataConvert(data); /* MP4: MP4 space file -> MP6 layout (src/mp4/mp4_board.c) */
++    }
+@@ -201,0 +235,9 @@
++    if (masuNum[masuLayer] < 0 || masuNum[masuLayer] >= MASU_MAX) { /* STARLIT: ids are 1-based */
++        OSPanic(__FILE__, __LINE__, "board space file has %d spaces; at most %d fit (MASU_MAX)",
++                (int)masuNum[masuLayer], MASU_MAX - 1);
++    }
++    if (masuNum[masuLayer] + 1 > masuCap[masuLayer]) { /* STARLIT: grow the table to fit */
++        HuMemDirectFree(masuData[masuLayer]);
++        masuData[masuLayer] = mbMalloc(sizeof(MASU) * (masuNum[masuLayer] + 1));
++        masuCap[masuLayer] = masuNum[masuLayer] + 1;
++    }
+@@ -221 +263 @@
+-        masuP->capsuleNo = lbl_80265B70.masuCapsule[masuP->id];
++        masuP->capsuleNo = MASU_CAPSULE_REF(masuP->id); /* STARLIT: ids past the save table */
+@@ -339,0 +382,16 @@
++/* STARLIT: type 6 is MP6's DK space by day and Bowser space by night. A board can pin one to its
++ * own event whatever the time (custom boards: space board w38's A2 Bowser, M5 DK) with these mAttr
++ * bits; TRUE = DK. */
++#define MASU_MATTR_PIN_DK 0x08000000
++#define MASU_MATTR_PIN_KOOPA 0x10000000
++static inline BOOL MasuDonkeyCheck(u32 mAttr)
++{
++    if (mAttr & MASU_MATTR_PIN_DK) {
++        return TRUE;
++    }
++    if (mAttr & MASU_MATTR_PIN_KOOPA) {
++        return FALSE;
++    }
++    return MBTimeDayGet();
++}
++
+@@ -354,0 +413 @@
++    int mp6StableSpaceDraw = FALSE;
+@@ -359,0 +419,10 @@
++    /* These matrices share one hook-model identity. Camera culling shifts
++     * their ordinals and snaps the whole space group while the terrain keeps
++     * interpolating. Keep membership stable during paced replay; the GPU
++     * still clips offscreen quads. Normal and free-run draws retain culling. */
++#ifndef MP6_HEADLESS_BUILD
++    mp6StableSpaceDraw = mp6_unlocked_fps_enabled()
++        && mp6_tick_interpolation_possible();
++#endif
++
++    mp6_ao_decals(Hu3DCameraNo, FALSE);
+@@ -397 +466 @@
+-                patNo = MBTimeDayGet() ? 4 : 3;
++                patNo = MasuDonkeyCheck(masuP->mAttr) ? 4 : 3;
+@@ -407 +476 @@
+-        if (!mbCameraCullCheck(&pos, 200.0f)) {
++        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
+@@ -431,0 +501 @@
++        mp6_world_bend_piece(model[0][3], model[2][3]);
+@@ -459,0 +530 @@
++    mp6_ao_decals(Hu3DCameraNo, TRUE);
+@@ -475 +546 @@
+-        if (!mbCameraCullCheck(&pos, 200.0f)) {
++        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
+@@ -694,0 +766 @@
++        mp6_world_bend_piece(masuMtx[0][3], masuMtx[2][3]);
+@@ -812 +884 @@
+-                    if (!lbl_80265B70.curTime) {
++                    if (MasuDonkeyCheck(mbMasuMAttrGet(id))) {
+@@ -868,0 +941,2 @@
++#define mp6_test_hatena_masu(playerNo, id) (id)
++
+@@ -884 +958 @@
+-        switch (mbMasuTypeGet(id)) {
++        switch (mp6_test_masu_type(mbMasuTypeGet(id))) {
+@@ -892,2 +966,2 @@
+-                if (!fn_8006A124(65550)) {
+-                    if (!lbl_80265B70.curTime) {
++                if (!_CheckFlag(FLAG_BOARD_TUTORIAL)) {
++                    if (MasuDonkeyCheck(mbMasuMAttrGet(id))) {
+@@ -901 +975 @@
+-                result = ev_MasuHatena(playerNo, id);
++                result = ev_MasuHatena(playerNo, mp6_test_hatena_masu(playerNo, id));
+@@ -914,0 +989,5 @@
++                }
++                break;
++            case MASU_TYPE_MP4_CUSTOM: /* MP4 */
++                if (masuev_Mp4CustomHook != NULL && !_CheckFlag(FLAG_BOARD_TUTORIAL)) {
++                    result = masuev_Mp4CustomHook(playerNo, id);
+@@ -955,0 +1035 @@
++    { MASU_TYPE_MP4_CUSTOM, TRUE }, /* MP4; also gives the 12-entry search in mbMasuDispCheck a real 12th row */
+@@ -982,0 +1063,4 @@
++        /* [MP6] Quick Party: each board hook call is one board event (its
++         * timed challenges and what to watch around them keep normal
++         * speed, include/mp6_mods.h). */
++        mp6_quick_play_event_begin(playerNo);
+@@ -983,0 +1068 @@
++        mp6_quick_play_event_end();
+@@ -1020,0 +1106 @@
++        mp6_quick_play_event_begin(playerNo);
+@@ -1021,0 +1108 @@
++        mp6_quick_play_event_end();
+@@ -1056,0 +1144 @@
++        mp6_quick_play_event_begin(playerNo);
+@@ -1057,0 +1146 @@
++        mp6_quick_play_event_end();
+@@ -1210 +1299 @@
+-        lbl_80265B70.masuCapsule[i] = MASU_NULL;
++        MASU_CAPSULE_REF(i) = MASU_NULL; /* STARLIT: was GwSystem.masuCapsule[i] up to MASU_MAX */
+@@ -1222 +1311 @@
+-    lbl_80265B70.masuCapsule[id] = capsuleNo;
++    MASU_CAPSULE_REF(id) = capsuleNo; /* STARLIT: ids past the save table */
+@@ -2160,0 +2250 @@
++        { MASU_TYPE_MP4_CUSTOM, STATUS_COLOR_GREEN }, /* MP4 */
+@@ -2188 +2278 @@
+-            color = MBTimeDayGet() ? STATUS_COLOR_BLUE : STATUS_COLOR_RED;
++            color = MasuDonkeyCheck(mbMasuMAttrGet(id)) ? STATUS_COLOR_BLUE : STATUS_COLOR_RED;
+@@ -2236,3 +2326,5 @@
+-    u8 resultVisit[MASU_MAX];
+-    u8 candidateTbl[MASU_MAX];
+-    MASUPKINOKORESULT resultTbl[MASU_MAX];
++    /* STARLIT: static (about 12 KB at MASU_MAX 2048, too big for a process stack; nothing here
++     * yields) and candidateTbl holds indices into resultTbl, which pass 255 */
++    static u8 resultVisit[MASU_MAX];
++    static s16 candidateTbl[MASU_MAX];
++    static MASUPKINOKORESULT resultTbl[MASU_MAX];
+@@ -2321 +2413 @@
+-            || (!lbl_80265B70.curTime && type == 6)) {
++            || (type == 6 && MasuDonkeyCheck(mbMasuMAttrGet(resultTbl[i].id)))) {

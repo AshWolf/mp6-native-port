@@ -1,0 +1,407 @@
+--- a/src/REL/mgmfreedll/menu.c
++++ b/src/REL/mgmfreedll/menu.c
+@@ -0,0 +1,2 @@
++#include "mp6_widescreen.h"
++#include "mp6_thp_video.h"
+@@ -8 +10 @@
+-#include <game/window.h>
++#include "mp6_window.h"
+@@ -126 +128,3 @@
+-s16 lbl_1_bss_580[8][32][2];
++/* STARLIT: 64 per category (MP6 had 32): ported minigames are added to MgDataTbl. */
++#define MGMFREE_LIST_MAX 64
++s16 lbl_1_bss_580[8][MGMFREE_LIST_MAX][2];
+@@ -248 +252 @@
+-        for (j = 0; j < 32; j++) {
++        for (j = 0; j < MGMFREE_LIST_MAX; j++) {
+@@ -254 +258 @@
+-    for (i = 0; i < 100; i++) {
++    for (i = 0; i < MG_TBL_CAPACITY; i++) { /* STARLIT: was 100 */
+@@ -287,4 +291,10 @@
+-    Hu3DCameraCreate(((1 << 16) - 1));
+-    Hu3DCameraPerspectiveSet(((1 << 16) - 1), 20.0f, 10.0f, 10000.0f, 1.2f);
+-    Hu3DCameraViewportSet(((1 << 16) - 1), 0.0f, 0.0f, 640.0f, 480.0f, 0.0f, 1.0f);
+-    Hu3DCameraPosSet(((1 << 16) - 1), 0.0f, 250.0f, 2150.0f, 0.0f, 1.0f,
++    /* Back sprites, four player windows, the selection window and the bus. */
++    const int menuCameras = HU3D_CAM0 | HU3D_CAM1 | HU3D_CAM2 | HU3D_CAM3 |
++                           HU3D_CAM4 | HU3D_CAM5 | (1 << 6);
++    Hu3DCameraCreate(menuCameras);
++    /* Projected window masks follow the centered scene, not split-screen scaling. */
++    mp6_widescreen_camera_centered_scissor(HU3D_CAM1 | HU3D_CAM2 | HU3D_CAM3 |
++                                         HU3D_CAM4 | HU3D_CAM5, TRUE);
++    Hu3DCameraPerspectiveSet(menuCameras, 20.0f, 10.0f, 10000.0f, 1.2f);
++    Hu3DCameraViewportSet(menuCameras, 0.0f, 0.0f, 640.0f, 480.0f, 0.0f, 1.0f);
++    Hu3DCameraPosSet(menuCameras, 0.0f, 250.0f, 2150.0f, 0.0f, 1.0f,
+@@ -474,0 +485,195 @@
++/* STARLIT: native still preview.
++ * On the GameCube the instruction picture (sprite group lbl_1_bss_4AE, drawn at half size) reached
++ * the preview box through the layer-8 hook's EFB copy, until the movie took over. Natively the
++ * hook fills the preview texture from decoded movie frames only (mp6_thp_copy_frame_rgba8 keeps the
++ * last frame when no movie runs, so it never falls through to the EFB copy). A game without a
++ * movie (ported MP4 games) therefore never showed anything. While no movie frame has arrived, the
++ * hook now converts the picture's bitmap on the CPU into the 128x128 RGBA8 preview texture, scaled
++ * to fit (MP6 pictures are 256x256, MP4's 320x320). */
++static BOOL mgmfreeStillActive;
++static ANIMDATA *mgmfreeStillShown;
++
++static u8 mgmfreeExpand(u32 value, u32 bits)
++{
++    return (u8)((value * 255 + ((1u << bits) - 1) / 2) / ((1u << bits) - 1));
++}
++
++static void mgmfreeRgb5a3(u16 c, u8 *rgba)
++{
++    if (c & 0x8000) {
++        rgba[0] = mgmfreeExpand((c >> 10) & 31, 5);
++        rgba[1] = mgmfreeExpand((c >> 5) & 31, 5);
++        rgba[2] = mgmfreeExpand(c & 31, 5);
++        rgba[3] = 255;
++    } else {
++        rgba[0] = mgmfreeExpand((c >> 8) & 15, 4);
++        rgba[1] = mgmfreeExpand((c >> 4) & 15, 4);
++        rgba[2] = mgmfreeExpand(c & 15, 4);
++        rgba[3] = mgmfreeExpand((c >> 12) & 7, 3);
++    }
++}
++
++static u16 mgmfreeBe16(const u8 *p)
++{
++    return (u16)((p[0] << 8) | p[1]);
++}
++
++/* One texel of a GX-tiled bitmap (formats as in HuSprTexLoad). FALSE: format not handled. */
++static BOOL mgmfreeTexel(const ANIMBMP *bmp, s32 x, s32 y, u8 *rgba)
++{
++    const u8 *data = (const u8 *)bmp->data;
++    const u8 *pal = (const u8 *)bmp->palData;
++    s32 tilesX;
++    s32 fmt = bmp->dataFmt & 0xF;
++    u32 index;
++    const u8 *tile;
++
++    switch (fmt) {
++    case 0: /* RGBA8: 4x4 tiles, AR plane then GB plane */
++        tilesX = (bmp->sizeX + 3) / 4;
++        tile = data + ((y / 4) * tilesX + x / 4) * 64 + ((y & 3) * 4 + (x & 3)) * 2;
++        rgba[3] = tile[0];
++        rgba[0] = tile[1];
++        rgba[1] = tile[32];
++        rgba[2] = tile[33];
++        return TRUE;
++    case 1:
++    case 2: /* RGB5A3: 4x4 tiles */
++    case 5: /* IA8 */
++        tilesX = (bmp->sizeX + 3) / 4;
++        tile = data + ((y / 4) * tilesX + x / 4) * 32 + ((y & 3) * 4 + (x & 3)) * 2;
++        if (fmt == 5) {
++            rgba[0] = rgba[1] = rgba[2] = tile[1];
++            rgba[3] = tile[0];
++        } else {
++            mgmfreeRgb5a3(mgmfreeBe16(tile), rgba);
++        }
++        return TRUE;
++    case 3: /* C8 */
++    case 6: /* IA4 */
++    case 7: /* I8 */
++    case 9: /* A8 */
++        tilesX = (bmp->sizeX + 7) / 8;
++        index = data[((y / 4) * tilesX + x / 8) * 32 + (y & 3) * 8 + (x & 7)];
++        if (fmt == 3) {
++            if (pal == NULL || (s32)index >= bmp->palNum) {
++                return FALSE;
++            }
++            mgmfreeRgb5a3(mgmfreeBe16(pal + index * 2), rgba);
++        } else if (fmt == 6) {
++            rgba[0] = rgba[1] = rgba[2] = mgmfreeExpand(index & 15, 4);
++            rgba[3] = mgmfreeExpand(index >> 4, 4);
++        } else if (fmt == 7) {
++            rgba[0] = rgba[1] = rgba[2] = (u8)index;
++            rgba[3] = 255;
++        } else {
++            rgba[0] = rgba[1] = rgba[2] = 255;
++            rgba[3] = (u8)index;
++        }
++        return TRUE;
++    case 4: /* C4 */
++    case 8: /* I4 */
++        tilesX = (bmp->sizeX + 7) / 8;
++        index = data[((y / 8) * tilesX + x / 8) * 32 + (y & 7) * 4 + (x & 7) / 2];
++        index = (x & 1) ? (index & 15) : (index >> 4);
++        if (fmt == 4) {
++            if (pal == NULL || (s32)index >= bmp->palNum) {
++                return FALSE;
++            }
++            mgmfreeRgb5a3(mgmfreeBe16(pal + index * 2), rgba);
++        } else {
++            rgba[0] = rgba[1] = rgba[2] = mgmfreeExpand(index, 4);
++            rgba[3] = 255;
++        }
++        return TRUE;
++    case 10: { /* CMPR: 8x8 tiles of four 4x4 DXT1 blocks */
++        u16 c0, c1;
++        u8 colors[4][4];
++        s32 k;
++
++        tilesX = (bmp->sizeX + 7) / 8;
++        tile = data + ((y / 8) * tilesX + x / 8) * 32 + (((y & 4) >> 1) + ((x & 4) >> 2)) * 8;
++        c0 = mgmfreeBe16(tile);
++        c1 = mgmfreeBe16(tile + 2);
++        colors[0][0] = mgmfreeExpand(c0 >> 11, 5);
++        colors[0][1] = mgmfreeExpand((c0 >> 5) & 63, 6);
++        colors[0][2] = mgmfreeExpand(c0 & 31, 5);
++        colors[1][0] = mgmfreeExpand(c1 >> 11, 5);
++        colors[1][1] = mgmfreeExpand((c1 >> 5) & 63, 6);
++        colors[1][2] = mgmfreeExpand(c1 & 31, 5);
++        colors[0][3] = colors[1][3] = colors[2][3] = 255;
++        for (k = 0; k < 3; k++) {
++            if (c0 > c1) {
++                colors[2][k] = (u8)((2 * colors[0][k] + colors[1][k]) / 3);
++                colors[3][k] = (u8)((colors[0][k] + 2 * colors[1][k]) / 3);
++            } else {
++                colors[2][k] = (u8)((colors[0][k] + colors[1][k]) / 2);
++                colors[3][k] = 0;
++            }
++        }
++        colors[3][3] = (c0 > c1) ? 255 : 0;
++        index = (tile[4 + (y & 3)] >> (6 - 2 * (x & 3))) & 3;
++        memcpy(rgba, colors[index], 4);
++        return TRUE;
++    }
++    default:
++        return FALSE;
++    }
++}
++
++/* Scale bitmap 0 of the instruction picture into the 128x128 RGBA8 preview texture (box filter,
++ * composited over black like the old capture). FALSE if the picture can't be converted. */
++static BOOL mgmfreeStillToTexture(ANIMDATA *anim, u8 *out)
++{
++    const ANIMBMP *bmp;
++    s32 sw, sh, x, y, sx, sy, x0, x1, y0, y1;
++
++    if (anim == NULL || anim->bmp == NULL || anim->bmp->data == NULL) {
++        return FALSE;
++    }
++    bmp = &anim->bmp[0];
++    sw = bmp->sizeX;
++    sh = bmp->sizeY;
++    if (sw <= 0 || sh <= 0) {
++        return FALSE;
++    }
++    for (y = 0; y < 128; y++) {
++        for (x = 0; x < 128; x++) {
++            u32 sum[3] = { 0, 0, 0 };
++            u32 samples;
++            u8 rgba[4];
++            u32 at;
++
++            x0 = x * sw / 128;
++            x1 = (x + 1) * sw / 128;
++            y0 = y * sh / 128;
++            y1 = (y + 1) * sh / 128;
++            if (x1 <= x0) {
++                x1 = x0 + 1;
++            }
++            if (y1 <= y0) {
++                y1 = y0 + 1;
++            }
++            samples = (u32)((x1 - x0) * (y1 - y0));
++            for (sy = y0; sy < y1; sy++) {
++                for (sx = x0; sx < x1; sx++) {
++                    if (!mgmfreeTexel(bmp, sx, sy, rgba)) {
++                        return FALSE;
++                    }
++                    sum[0] += (u32)rgba[0] * rgba[3] / 255;
++                    sum[1] += (u32)rgba[1] * rgba[3] / 255;
++                    sum[2] += (u32)rgba[2] * rgba[3] / 255;
++                }
++            }
++            at = (u32)(((y / 4) * 32 + x / 4) * 64 + ((y % 4) * 4 + x % 4) * 2);
++            out[at] = 255;
++            out[at + 1] = (u8)((sum[0] + samples / 2) / samples);
++            out[at + 32] = (u8)((sum[1] + samples / 2) / samples);
++            out[at + 33] = (u8)((sum[2] + samples / 2) / samples);
++        }
++    }
++    DCFlushRange(out, 128 * 128 * 4);
++    GXInvalidateTexAll();
++    return TRUE;
++}
++
+@@ -490,0 +696,5 @@
++        if (MgDataTbl[lbl_1_bss_4A8].movie[0][0] == NULL ||
++            MgDataTbl[lbl_1_bss_4A8].movie[0][0][0] == '\0') { /* STARLIT: ported game: no movie, keep the picture */
++            lbl_1_data_3AE = 100;
++            break;
++        }
+@@ -492,3 +702,9 @@
+-        HuSprGrpMemberSet(lbl_1_bss_4AE, 1, lbl_1_bss_4AA[1]);
+-        HuSprGrpDrawNoSet(lbl_1_bss_4AE, 127);
+-        lbl_1_data_3AE = 5;
++        if (lbl_1_bss_4AA[1] < 0) {
++            /* If movie startup fails, keep the instruction still and
++             * finish startup so selection changes and teardown cannot wait forever. */
++            lbl_1_data_3AE = 100;
++        } else {
++            HuSprGrpMemberSet(lbl_1_bss_4AE, 1, lbl_1_bss_4AA[1]);
++            HuSprGrpDrawNoSet(lbl_1_bss_4AE, 127);
++            lbl_1_data_3AE = 5;
++        }
+@@ -500,0 +717,3 @@
++        } else if (!HuTHPProcCheck()) {
++            /* Missing/corrupt movies may fail after the sprite was created. */
++            lbl_1_data_3AE = 100;
+@@ -509,0 +729,3 @@
++            /* The native movie texture is filled directly from decoded frames. */
++            mgmfreeStillActive = FALSE;
++            HuSprAttrSet(lbl_1_bss_4AE, 1, HUSPR_ATTR_DISPOFF);
+@@ -513,0 +736,3 @@
++        } else if (!HuTHPProcCheck()) {
++            /* Missing/corrupt movies may fail after the sprite was created. */
++            lbl_1_data_3AE = 100;
+@@ -538 +763,9 @@
+-        /* Read the instruction image before the later missing/locked-entry check. */
++        /* Empty and locked entries have no instruction asset to load. In
++         * particular, never index MgDataTbl with the menu's -1 sentinel. */
++        if (mode == 2 || mode == 0 || lbl_1_bss_580[category][index][0] < 0 ||
++            lbl_1_bss_580[category][index][1] == 0) {
++            HuTHPClose();
++            lbl_1_data_3AE = 100;
++            Hu3DAnimAnimSet(lbl_1_bss_4B0[5], lbl_1_bss_554[mode == 2 ? 7 : 6]);
++            return;
++        }
+@@ -546,9 +778,0 @@
+-        if (mode == 2) {
+-            fn_80030D50(lbl_1_bss_4B0[5], lbl_1_bss_554[7]);
+-            return;
+-        }
+-        if (lbl_1_bss_580[category][index][0] == -1 || lbl_1_bss_580[category][index][1] == 0 ||
+-            mode == 0) {
+-            fn_80030D50(lbl_1_bss_4B0[5], lbl_1_bss_554[6]);
+-            return;
+-        }
+@@ -555,0 +780,3 @@
++        /* STARLIT: show the still in the preview texture until a movie frame replaces it. */
++        mgmfreeStillActive = TRUE;
++        mgmfreeStillShown = NULL;
+@@ -567 +794,16 @@
+-    GXSetTexCopySrc(0, 320, 128, 128);
++    if (mgmfreeStillActive && lbl_1_bss_40 != NULL) {
++        /* STARLIT: no movie frame yet (or none at all): show the instruction picture. */
++        if (mgmfreeStillShown != lbl_1_bss_40) {
++            if (!mgmfreeStillToTexture(lbl_1_bss_40, bitmap->data)) {
++                OSReport("mgmfree: preview picture format %d not converted\n",
++                         lbl_1_bss_40->bmp ? lbl_1_bss_40->bmp->dataFmt : -1);
++            }
++            mgmfreeStillShown = lbl_1_bss_40;
++        }
++        return;
++    }
++    if (mp6_thp_copy_frame_rgba8(bitmap->data, 128, 128)) return;
++    /* The sprite pass is centered in the wide framebuffer. Capture that
++     * same origin; this texture remains 128x128 at every aspect ratio. */
++    GXSetTexCopySrc((mp6_widescreen_render_width() - 640) / 2,
++                    320, 128, 128);
+@@ -600,0 +843,2 @@
++    mgmfreeStillActive = FALSE;
++    mgmfreeStillShown = NULL;
+@@ -659,0 +904,5 @@
++    /* Wider paths must take proportionally longer: keep native world-units
++     * per simulation tick instead of accelerating scenery with the aspect. */
++    f32 travelStep = 1.0f / mp6_widescreen_scale_factor();
++    Hu3DMotionSpeedSet(obj->mdlId[5], travelStep);
++    Hu3DMotionSpeedSet(obj->mdlId[6], travelStep);
+@@ -660,0 +910,2 @@
++        /* Keep parked scenery beyond the live edge, including after resize. */
++        const float anchorX[4] = {0.0f, -1095.0f, -1100.0f, -882.0f};
+@@ -661,0 +913,2 @@
++        value = record->interpolationTime > 0.0f ? table[i][4] : table[i][3];
++
+@@ -667,0 +921 @@
++                    value = table[i][3];
+@@ -684 +938 @@
+-            if ((record->interpolationTime += 1.0f) > record->interpolationDuration) {
++            if ((record->interpolationTime += travelStep) > record->interpolationDuration) {
+@@ -687,3 +941,11 @@
+-            fn_80026760(obj->mdlId[table[i][0]], value, 0.0f, 0.0f);
+-        }
+-    }
++        }
++        value += (mp6_widescreen_scale_factor() - 1.0f) * (value + anchorX[i]);
++        fn_80026760(obj->mdlId[table[i][0]], value, 0.0f, 0.0f);
++    }
++    /* Each source contains two adjacent 2167-unit tiles. Continue that
++     * complete strip into the extra view without stretching clouds/hills. */
++    /* Foreground motion advances one 2200-unit strip per loop. Repeat the
++     * complete strip at that period instead of stretching its motion path. */
++    mp6_widescreen_tile_x_culled(obj->mdlId[1], 2200.0f, 750.0f);
++    mp6_widescreen_tile_x_culled(obj->mdlId[2], 4334.0f, 750.0f);
++    mp6_widescreen_tile_x_culled(obj->mdlId[3], 4334.0f, 750.0f);
+@@ -691 +953,3 @@
+-    if ((record->value.countdown -= 1.0f) < 0.0f) {
++    /* This timer is in motion frames too: restarting at 1080 wall ticks
++     * truncates the slowed 1079-frame signpost path while still visible. */
++    if ((record->value.countdown -= travelStep) < 0.0f) {
+@@ -697 +961 @@
+-    if ((record->value.countdown -= 1.0f) < 0.0f) {
++    if ((record->value.countdown -= travelStep) < 0.0f) {
+@@ -806,0 +1071,11 @@
++    /* Continue the two repeating canvases without enlarging their art. */
++    mp6_widescreen_extend_sides(obj->mdlId[0], "grid83", FALSE);
++    /* Animated roots own complete props; widen travel, not their meshes. */
++    mp6_widescreen_motion_x(obj->mdlId[5], "null70", 0.0f);
++    mp6_widescreen_motion_x(obj->mdlId[6], "null59", 0.0f);
++    /* Rigid scenery whose authored positions remain fixed as the bus moves. */
++    mp6_widescreen_certify_rigid_positions(obj->mdlId[4]);
++    mp6_widescreen_certify_rigid_positions(obj->mdlId[7]);
++    mp6_widescreen_certify_rigid_positions(obj->mdlId[8]);
++    mp6_widescreen_certify_rigid_positions(obj->mdlId[9]);
++
+@@ -862,2 +1137,3 @@
+-        Hu3DCameraScissorSet(1 << (i + 1), (u32)(screen.x - 32),
+-                             (u32)(screen.y - 96), 64, 64);
++        /* Keep signed projected bounds until the live canvas offset is applied. */
++        mp6_widescreen_camera_cutout(1 << (i + 1), screen.x - 32.0f,
++                                      screen.y - 96.0f, 64.0f, 64.0f);
+@@ -882,2 +1158,3 @@
+-        Hu3DCameraScissorSet(1 << (i + 1), (u32)(screen.x - 32),
+-                             (u32)(screen.y - 96), 64, 64);
++        /* Keep signed projected bounds until the live canvas offset is applied. */
++        mp6_widescreen_camera_cutout(1 << (i + 1), screen.x - 32.0f,
++                                      screen.y - 96.0f, 64.0f, 64.0f);
+@@ -927,4 +1203,0 @@
+-    f32 x;
+-    f32 width;
+-    f32 y;
+-    f32 height;
+@@ -947,20 +1220,2 @@
+-    x = screen.x;
+-    width = 90.0f;
+-    if (x <= 0.0f) {
+-        x = 0.0f;
+-        width = 90.0f + screen.x;
+-        if (width <= 0.0f) {
+-            width = 1.0f;
+-        }
+-    }
+-    y = screen.y;
+-    height = 128.0f;
+-    if (y <= 0.0f) {
+-        y = 0.0f;
+-        height = 128.0f + screen.y;
+-        /* Rechecking the already-zero Y forces it to 1; the computed height is left unclamped. */
+-        if (y <= 0.0f) {
+-            y = 1.0f;
+-        }
+-    }
+-    Hu3DCameraScissorSet(32, (u32)x, (u32)y, (u32)width, (u32)height);
++    /* Do not clip to the old 640-wide frame before applying its wide offset. */
++    mp6_widescreen_camera_cutout(32, screen.x, screen.y, 90.0f, 128.0f);
+@@ -1198 +1453 @@
+-    HuWinInsertMesSet(lbl_1_bss_78, MESSNUM_PTR(lbl_1_bss_6E), 0);
++    mp6_window_insert_text(lbl_1_bss_78, lbl_1_bss_6E, 0);
+@@ -1200 +1455 @@
+-    HuWinInsertMesSet(lbl_1_bss_78, MESSNUM_PTR(lbl_1_bss_64), 1);
++    mp6_window_insert_text(lbl_1_bss_78, lbl_1_bss_64, 1);
+@@ -2344,0 +2600 @@
++

@@ -1,0 +1,126 @@
+--- a/src/board/capspecial.c
++++ b/src/board/capspecial.c
+@@ -2,0 +3,4 @@
++#include "mp6_widescreen.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
+@@ -26 +30 @@
+-#include "game/board/window.h"
++#include "mp6_board.h"
+@@ -36,0 +41 @@
++#include "mp6_mods.h" /* [MP6] Quick Party mod */
+@@ -273,0 +279 @@
++HuVecF *mp6_boo_at; /* MOD: custom boards (mp4/boards/custom/boo.c); NULL = the board's own Boo spaces */
+@@ -306 +312 @@
+-extern MBMODELID mbGuideModelGet(OMOBJ *obj);
++extern int mbGuideModelGet(OMOBJ *obj);
+@@ -334 +340 @@
+-static int ev_CapKettouStart(CAPWORK *work);
++static int ev_CapKettouStart(CAPWORK *work, OMOBJ **guideObj);
+@@ -336 +342 @@
+-static void ev_CapKettouReturn(CAPWORK *work);
++static void ev_CapKettouReturn(CAPWORK *work, OMOBJ **guideObj);
+@@ -340 +346 @@
+-static u16 ev_CapKoopaDicePadBtnHook(void);
++static u16 ev_CapKoopaDicePadBtnHook(int playerNo);
+@@ -420 +426,3 @@
+-    if (linkMasu != -1) {
++    if (mp6_boo_at != NULL) {
++        objectPos = *mp6_boo_at; /* MOD: a custom board says where Boo floats */
++    } else if (linkMasu != -1) {
+@@ -558 +566 @@
+-                    mbWinTopInsertMesSet((u32)customMes, 1);
++                    mp6_board_window_top_insert_text(customMes, 1);
+@@ -863,0 +872,2 @@
++                            /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
++                            if (!GwPlayer[targetPlayer].comF) mp6_quick_play_hold("boo mash");
+@@ -1326,0 +1337,3 @@
++        /* Capture the live frame; keep the original fixed-size destination
++         * and resample instead of enlarging its CPU allocation. */
++        work->screenWidth = mp6_widescreen_render_width();
+@@ -1336 +1349,10 @@
+-    if (material->attrNum == 1) {
++    if (material->attrNum != 1) {
++        /* Non-fading parts must not inherit a textured part's fade state. */
++        if (material->attrNum == 0) {
++            Hu3DTevStageNoTexSet(drawObj, material);
++        } else {
++            Hu3DTevStageTexSet(drawObj, material);
++        }
++        return;
++    }
++
+@@ -1355 +1377,3 @@
+-    C_MTXLightPerspective(perspective, fov, lbl_802C4368,
++    /* Match the live board camera that produced the captured background. */
++    C_MTXLightPerspective(perspective, fov,
++        camera->aspect > 0.0f ? camera->aspect : lbl_802C4368,
+@@ -1383,3 +1406,0 @@
+-    } else {
+-        return;
+-    }
+@@ -2998 +3018,0 @@
+-    work->guideObj = guideObj;
+@@ -3000 +3020 @@
+-        if (ev_CapKettouStart(work)) {
++        if (ev_CapKettouStart(work, &guideObj)) {
+@@ -3064 +3084 @@
+-            ev_CapKettouReturn(work);
++            ev_CapKettouReturn(work, &guideObj);
+@@ -3078,3 +3098,3 @@
+-        ev_CapKettouReturn(work);
+-    }
+-    if (work->guideObj != NULL) {
++        ev_CapKettouReturn(work, &guideObj);
++    }
++    if (guideObj != NULL) {
+@@ -3091 +3111 @@
+-static int ev_CapKettouStart(CAPWORK *work)
++static int ev_CapKettouStart(CAPWORK *work, OMOBJ **guideObj)
+@@ -3404,2 +3424,2 @@
+-        mbGuideEnd(work->guideObj, TRUE);
+-        work->guideObj = NULL;
++        mbGuideEnd(*guideObj, TRUE);
++        *guideObj = NULL;
+@@ -3490,0 +3511,2 @@
++                /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
++                if (!GwPlayer[playerNo].comF) mp6_quick_play_hold("coin amount");
+@@ -3635 +3657 @@
+-            mbWinTopInsertMesSet((u32)message, 0);
++            mp6_board_window_top_insert_text(message, 0);
+@@ -3645 +3667 @@
+-            mbWinTopInsertMesSet((u32)message, 0);
++            mp6_board_window_top_insert_text(message, 0);
+@@ -3701 +3723 @@
+-static void ev_CapKettouReturn(CAPWORK *work)
++static void ev_CapKettouReturn(CAPWORK *work, OMOBJ **guideObj)
+@@ -3831 +3853 @@
+-            mbWinTopInsertMesSet((u32)state.message, 1);
++            mp6_board_window_top_insert_text(state.message, 1);
+@@ -3959,2 +3981,2 @@
+-    mbGuideEnd(work->guideObj, TRUE);
+-    work->guideObj = NULL;
++    mbGuideEnd(*guideObj, TRUE);
++    *guideObj = NULL;
+@@ -4228 +4250 @@
+-            mbWinTopInsertMesSet((u32)message, 0);
++            mp6_board_window_top_insert_text(message, 0);
+@@ -4368 +4390 @@
+-    mbWinTopInsertMesSet((u32)message, 0);
++    mp6_board_window_top_insert_text(message, 0);
+@@ -4457 +4479 @@
+-        mbWinTopInsertMesSet((u32)message, 0);
++        mp6_board_window_top_insert_text(message, 0);
+@@ -4611 +4633 @@
+-    extern void CharEffectHipDropCreate();
++    extern void CharEffectHipDropCreate(s16 charNo, HuVecF *pos);
+@@ -4964 +4986 @@
+-            (u16 (*)(int))ev_CapKoopaDicePadBtnHook);
++            ev_CapKoopaDicePadBtnHook);
+@@ -4974 +4996 @@
+-            mbWinTopInsertMesSet((u32)message, 0);
++            mp6_board_window_top_insert_text(message, 0);
+@@ -5332 +5354 @@
+-static u16 ev_CapKoopaDicePadBtnHook(void)
++static u16 ev_CapKoopaDicePadBtnHook(int playerNo)

@@ -1,47 +1,18 @@
-/* MP6 native port -- REL "loader" bridge for the recovered menu/board DLLs,
- * PLUS the DVD entry points every OTHER path (real game data: fonts,
- * message tables, HSF models, sprites, ...) goes through.
+/* REL loader bridge, and the DVD entry points for all other disc data.
  *
- * On real hardware, game/objdll.c's omDLLLink() reads a .rel FILE from DVD
- * (HuDvdDataReadDirect -> DVDOpen/DVDReadAsyncPrio) into memory, then calls
- * OSLink() to runtime-relocate it against the already-running DOL and
- * patch its OSModuleHeader.prolog/epilog fields from section-relative
- * offsets into absolute addresses, before finally calling
- * ((OMDLLPROLOG)module->prolog)().
- *
- * This port links the decompiled overlays' C sources DIRECTLY into the
- * game image instead of building real .rel binaries -- there is nothing
- * left to relocate, the linker already resolved everything. So this file
- * fakes just enough of that dance for game/objdll.c (unmodified decomp
- * code) to keep working as-is:
- *
- *   - DVDOpen() recognizes the known "dll/xxx.rel" paths (see
- *     include/ovl_table.h) and hands back a tiny synthetic file whose
- *     "length" is sizeof(OSModuleHeader) -- nothing else, since OSLink
- *     will be a no-op relocation (no sections to walk).
- *   - DVDReadAsyncPrio()/DVDReadPrio(), when the target file is one of
- *     those, fabricate a zeroed OSModuleHeader tagged with a sentinel ID
- *     identifying which DLL it is, instead of reading real disc bytes.
- *   - OSLink() recognizes the sentinel ID and writes the REAL, statically-
- *     linked (renamed -- see tools/build.py's per-TU -D_prolog=.../
- *     -D_epilog=... flags, which dodge the multiple-definition clash of
- *     every DLL otherwise defining `_prolog`/`_epilog`) function pointers
- *     into the header's .prolog/.epilog fields, exactly mimicking what a
- *     real relocation would have produced -- then returns TRUE.
- *
- * Every OTHER path resolves for real, over the extracted disc tree
- * (GP6E01/{sys/fst.bin,files/}) -- see src/dvd/dvd_files.c, which
- * owns the actual FST parsing/host-file I/O. This file checks the
- * synthetic paths FIRST, unconditionally, in every DVD entry point below;
- * only once a path/entrynum genuinely isn't one of those does it fall
- * through to mp6_dvd_*(). A path that's neither a synthetic DLL nor a real
- * FST entry still honestly returns "not found" -- game/dvd.c's
- * HuDvdDataReadWait callers hit their own OSPanic("File Open Error") when
- * that happens, which our hand-written OSPanic (src/null/
- * shims_manual.c) prints clearly and exits on, rather than hanging or
- * crashing obscurely.
- */
+ * On hardware omDLLLink reads a .rel from disc and OSLink relocates it and
+ * patches its prolog/epilog. Here the overlays are linked into the image (each
+ * one's _prolog/_epilog renamed per TU by build.py), so:
+ *   - DVDOpen recognizes "dll/xxx.rel" paths (include/ovl_table.h) and
+ *     returns a synthetic file the size of an OSModuleHeader;
+ *   - DVDRead* fills a zeroed header tagged with a sentinel id;
+ *   - OSLink writes the real linked prolog/epilog into it and returns TRUE.
+ * Every other path goes to the extracted disc (src/dvd/dvd_files.c); missing
+ * files return "not found", and game/dvd.c's OSPanic reports them. */
 #include "dolphin.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 #include "game/object.h"
 #include "game/audio.h"
 #include "game/process.h"
@@ -54,7 +25,7 @@
 #include "mp6_boot.h"
 #include "mp6_events.h" /* dll.bound game event, see mp6_dll_bridge_report_bound */
 #include "mp6_minigame.h"
-#include "mp6_gameplay_trace.h" /* MP6_TEST_FRAND_SEED */
+#include "mp6_diag.h" /* MP6_TEST_FRAND_SEED */
 
 /* Aurora's scene pipeline sets (include/aurora/gfx.h; headless: no-op stub
  * in src/null/shims_manual.c). Declared here because that header's C half
@@ -141,7 +112,79 @@ const VoidFunc w01Dll_dtors[] = { 0 };
  * prefix and ctor initializer are only needed to emit the linker-facing REL
  * symbols. A row therefore cannot acquire a path, binding, or report-name
  * mismatch by being edited in only one of those three places. */
-extern void mp6_mdmini_reset_data(void);
+extern void mp6_mdmini_reset(void);
+extern void mp6_micquizmyoko_reset(void);
+extern void mp6_micquizishi_reset(void);
+extern void mp6_micquizohde_reset(void);
+extern void mp6_m605_reset(void);
+extern void mp6_m605_unload(void);
+extern void mp6_m610_reset(void);
+extern void mp6_m610_unload(void);
+extern void mp6_m611_reset(void);
+extern void mp6_m611_unload(void);
+extern void mp6_m623_reset(void);
+extern void mp6_m623_unload(void);
+extern void mp6_m628_reset(void);
+extern void mp6_m628_unload(void);
+extern void mp6_m634_reset(void);
+extern void mp6_m634_unload(void);
+extern void mp6_m648_reset(void);
+extern void mp6_m648_unload(void);
+extern void mp6_m672_reset(void);
+extern void mp6_m672_unload(void);
+extern void mp6_m603_reset(void);
+extern void mp6_m603_unload(void);
+extern void mp6_m681_reset(void);
+extern void mp6_m681_unload(void);
+extern void mp6_m652_reset(void);
+extern void mp6_m652_unload(void);
+extern void mp6_m622_reset(void);
+extern void mp6_m622_unload(void);
+extern void mp6_m654_reset(void);
+extern void mp6_m654_unload(void);
+extern void mp6_m604_reset(void);
+extern void mp6_m604_unload(void);
+extern void mp6_m624_reset(void);
+extern void mp6_m624_unload(void);
+extern void mp6_m639_reset(void);
+extern void mp6_m639_unload(void);
+extern void mp6_m653_reset(void);
+extern void mp6_m653_unload(void);
+extern void mp6_m655_reset(void);
+extern void mp6_m655_unload(void);
+extern void mp6_m671_reset(void);
+extern void mp6_m671_unload(void);
+extern void mp6_m673_reset(void);
+extern void mp6_m673_unload(void);
+extern void mp6_m677_reset(void);
+extern void mp6_m677_unload(void);
+
+/* The engine tears down heaps before the REL epilog. C++ owners and static
+ * containers must be destroyed while their game resources still exist. */
+void mp6_dll_cpp_teardown(void)
+{
+    mp6_m605_unload();
+    mp6_m610_unload();
+    mp6_m611_unload();
+    mp6_m623_unload();
+    mp6_m628_unload();
+    mp6_m634_unload();
+    mp6_m648_unload();
+    mp6_m672_unload();
+    mp6_m603_unload();
+    mp6_m681_unload();
+    mp6_m652_unload();
+    mp6_m622_unload();
+    mp6_m654_unload();
+    mp6_m604_unload();
+    mp6_m624_unload();
+    mp6_m639_unload();
+    mp6_m653_unload();
+    mp6_m655_unload();
+    mp6_m671_unload();
+    mp6_m673_unload();
+    mp6_m677_unload();
+}
 extern void mp6_m629_reset(void);
 extern void mp6_m627_reset(void);
 extern void mp6_m664_reset(void);
@@ -167,6 +210,19 @@ extern void mp6_m620_reset(void);
 extern void mp6_m642_reset(void);
 extern void mp6_m665_reset(void);
 extern void mp6_m666_reset(void);
+extern void mp6_m699_reset(void);
+extern void mp6_m679_reset(void);
+extern void mp6_m678_reset(void);
+extern void mp6_m669_reset(void);
+extern void mp6_m663_reset(void);
+extern void mp6_m661_reset(void);
+extern void mp6_m645_reset(void);
+extern void mp6_m641_reset(void);
+extern void mp6_m615_reset(void);
+extern void mp6_m614_reset(void);
+extern void mp6_m607_reset(void);
+extern void mp6_m606_reset(void);
+extern void mp6_m601_reset(void);
 extern void mp6_m613_reset(void);
 extern void mp6_m626_reset(void);
 extern void mp6_m674_reset(void);
@@ -195,6 +251,7 @@ extern void mp6_m657_reset(void);
 extern void mp6_m633_reset(void);
 extern void mp6_m659_reset(void);
 extern void mp6_m668_reset(void);
+extern void mp6_mikeact_reset(void);
 #define MP6_M616_CTORS { mp6_m616_reset, 0 }
 #define MP6_M670_CTORS { mp6_m670_reset, 0 }
 extern void mp6_inst_reset(void);
@@ -219,7 +276,7 @@ extern void mp6_mgmfree_reset(void);
 #define MP6_M633_CTORS { mp6_m633_reset, 0 }
 #define MP6_M659_CTORS { mp6_m659_reset, 0 }
 #define MP6_M668_CTORS { mp6_m668_reset, 0 }
-#define MP6_MD_MINI_CTORS { mp6_mdmini_reset_data, 0 }
+#define MP6_MD_MINI_CTORS { mp6_mdmini_reset, 0 }
 #define MP6_M629_CTORS { mp6_m629_reset, 0 }
 #define MP6_M627_CTORS { mp6_m627_reset, 0 }
 #define MP6_M664_CTORS { mp6_m664_reset, 0 }
@@ -245,6 +302,19 @@ extern void mp6_mgmfree_reset(void);
 #define MP6_M642_CTORS { mp6_m642_reset, 0 }
 #define MP6_M665_CTORS { mp6_m665_reset, 0 }
 #define MP6_M666_CTORS { mp6_m666_reset, 0 }
+#define MP6_M699_CTORS { mp6_m699_reset, 0 }
+#define MP6_M679_CTORS { mp6_m679_reset, 0 }
+#define MP6_M678_CTORS { mp6_m678_reset, 0 }
+#define MP6_M669_CTORS { mp6_m669_reset, 0 }
+#define MP6_M663_CTORS { mp6_m663_reset, 0 }
+#define MP6_M661_CTORS { mp6_m661_reset, 0 }
+#define MP6_M645_CTORS { mp6_m645_reset, 0 }
+#define MP6_M641_CTORS { mp6_m641_reset, 0 }
+#define MP6_M615_CTORS { mp6_m615_reset, 0 }
+#define MP6_M614_CTORS { mp6_m614_reset, 0 }
+#define MP6_M607_CTORS { mp6_m607_reset, 0 }
+#define MP6_M606_CTORS { mp6_m606_reset, 0 }
+#define MP6_M601_CTORS { mp6_m601_reset, 0 }
 #define MP6_M613_CTORS { mp6_m613_reset, 0 }
 #define MP6_M626_CTORS { mp6_m626_reset, 0 }
 #define MP6_M674_CTORS { mp6_m674_reset, 0 }
@@ -486,6 +556,7 @@ extern void modw30_reset(void);
     X(modw30, "dll/modw30dll.rel", modw30_prolog, modw30_epilog, "modw30dll", MODW30, MOD_W30_CTORS)
 #define MP6_COVERAGE_DLLS(X) \
     X(mdmic, "dll/mdmicdll.rel", mdmic_prolog, mdmic_epilog, "mdmicdll", MDMIC, MP6_OWNER_CTORS(mdmic)) \
+    X(mdbank, "dll/mdbankdll.rel", mdbank_prolog, mdbank_epilog, "mdbankdll", MDBANK, MP6_OWNER_CTORS(mdbank)) \
     X(mdsing, "dll/mdsingdll.rel", mdsing_prolog, mdsing_epilog, "mdsingdll", MDSING, MP6_OWNER_CTORS(mdsing)) \
     X(mgmbattle, "dll/mgmbattledll.rel", mgmbattle_prolog, mgmbattle_epilog, "mgmbattledll", MGMBATTLE, MP6_OWNER_CTORS(mgmbattle)) \
     X(mgmbingo, "dll/mgmbingodll.rel", mgmbingo_prolog, mgmbingo_epilog, "mgmbingodll", MGMBINGO, MP6_OWNER_CTORS(mgmbingo)) \
@@ -503,6 +574,8 @@ extern void modw30_reset(void);
     X(meschk, "dll/meschkdll.rel", meschk_prolog, meschk_epilog, "meschkdll", MESCHK, MP6_OWNER_CTORS(meschk)) \
     X(micquiz, "dll/micquizdll.rel", micquiz_prolog, micquiz_epilog, "micquizdll", MICQUIZ, MP6_OWNER_CTORS(micquiz)) \
     X(micquizsel, "dll/micquizseldll.rel", micquizsel_prolog, micquizsel_epilog, "micquizseldll", MICQUIZSEL, MP6_OWNER_CTORS(micquizsel)) \
+    X(micquizishi, "dll/micquizishidll.rel", micquizishi_prolog, micquizishi_epilog, "micquizishidll", MICQUIZISHI, MP6_OWNER_CTORS(micquizishi)) \
+    X(micquizohde, "dll/micquizohdedll.rel", micquizohde_prolog, micquizohde_epilog, "micquizohdedll", MICQUIZOHDE, MP6_OWNER_CTORS(micquizohde)) \
     X(miraclebook, "dll/miraclebookdll.rel", miraclebook_prolog, miraclebook_epilog, "miraclebookdll", MIRACLEBOOK, MP6_OWNER_CTORS(miraclebook)) \
     X(motchk, "dll/motchkdll.rel", motchk_prolog, motchk_epilog, "motchkdll", MOTCHK, MP6_OWNER_CTORS(motchk)) \
     X(opening, "dll/openingdll.rel", opening_prolog, opening_epilog, "openingdll", OPENING, MP6_OWNER_CTORS(opening)) \
@@ -517,6 +590,36 @@ MP6_COVERAGE_DLLS(MP6_DECLARE_COVERAGE_RESET)
 #undef MP6_DECLARE_COVERAGE_RESET
 
 #define MP6_RECOVERED_DLLS(X) \
+    X(m648, "dll/m648dll.rel", m648_prolog, m648_epilog, "m648dll", M648, MP6_OWNER_CTORS(m648)) \
+    X(m672, "dll/m672dll.rel", m672_prolog, m672_epilog, "m672dll", M672, MP6_OWNER_CTORS(m672)) \
+    X(m603, "dll/m603dll.rel", m603_prolog, m603_epilog, "m603dll", M603, MP6_OWNER_CTORS(m603)) \
+    X(m681, "dll/m681dll.rel", m681_prolog, m681_epilog, "m681dll", M681, MP6_OWNER_CTORS(m681)) \
+    X(m652, "dll/m652dll.rel", m652_prolog, m652_epilog, "m652dll", M652, MP6_OWNER_CTORS(m652)) \
+    X(m654, "dll/m654dll.rel", m654_prolog, m654_epilog, "m654dll", M654, MP6_OWNER_CTORS(m654)) \
+    X(m604, "dll/m604dll.rel", m604_prolog, m604_epilog, "m604dll", M604, MP6_OWNER_CTORS(m604)) \
+    X(m624, "dll/m624dll.rel", m624_prolog, m624_epilog, "m624dll", M624, MP6_OWNER_CTORS(m624)) \
+    X(m639, "dll/m639dll.rel", m639_prolog, m639_epilog, "m639dll", M639, MP6_OWNER_CTORS(m639)) \
+    X(m653, "dll/m653dll.rel", m653_prolog, m653_epilog, "m653dll", M653, MP6_OWNER_CTORS(m653)) \
+    X(m655, "dll/m655dll.rel", m655_prolog, m655_epilog, "m655dll", M655, MP6_OWNER_CTORS(m655)) \
+    X(m671, "dll/m671dll.rel", m671_prolog, m671_epilog, "m671dll", M671, MP6_OWNER_CTORS(m671)) \
+    X(m673, "dll/m673dll.rel", m673_prolog, m673_epilog, "m673dll", M673, MP6_OWNER_CTORS(m673)) \
+    X(m677, "dll/m677dll.rel", m677_prolog, m677_epilog, "m677dll", M677, MP6_OWNER_CTORS(m677)) \
+    X(m622, "dll/m622dll.rel", m622_prolog, m622_epilog, "m622dll", M622, MP6_OWNER_CTORS(m622)) \
+    X(mikeact, "dll/mikeactdll.rel", mikeact_prolog, mikeact_epilog, "mikeactdll", MIKEACT, MP6_OWNER_CTORS(mikeact)) \
+    X(micquizmyoko, "dll/micquizmyokodll.rel", micquizmyoko_prolog, micquizmyoko_epilog, "micquizmyokodll", MICQUIZMYOKO, MP6_OWNER_CTORS(micquizmyoko)) \
+    X(m699, "dll/m699dll.rel", m699_prolog, m699_epilog, "m699dll", M699, MP6_M699_CTORS) \
+    X(m679, "dll/m679dll.rel", m679_prolog, m679_epilog, "m679dll", M679, MP6_M679_CTORS) \
+    X(m678, "dll/m678dll.rel", m678_prolog, m678_epilog, "m678dll", M678, MP6_M678_CTORS) \
+    X(m669, "dll/m669dll.rel", m669_prolog, m669_epilog, "m669dll", M669, MP6_M669_CTORS) \
+    X(m663, "dll/m663dll.rel", m663_prolog, m663_epilog, "m663dll", M663, MP6_M663_CTORS) \
+    X(m661, "dll/m661dll.rel", m661_prolog, m661_epilog, "m661dll", M661, MP6_M661_CTORS) \
+    X(m645, "dll/m645dll.rel", m645_prolog, m645_epilog, "m645dll", M645, MP6_M645_CTORS) \
+    X(m641, "dll/m641dll.rel", m641_prolog, m641_epilog, "m641dll", M641, MP6_M641_CTORS) \
+    X(m615, "dll/m615dll.rel", m615_prolog, m615_epilog, "m615dll", M615, MP6_M615_CTORS) \
+    X(m614, "dll/m614dll.rel", m614_prolog, m614_epilog, "m614dll", M614, MP6_M614_CTORS) \
+    X(m607, "dll/m607dll.rel", m607_prolog, m607_epilog, "m607dll", M607, MP6_M607_CTORS) \
+    X(m606, "dll/m606dll.rel", m606_prolog, m606_epilog, "m606dll", M606, MP6_M606_CTORS) \
+    X(m601, "dll/m601dll.rel", m601_prolog, m601_epilog, "m601dll", M601, MP6_M601_CTORS) \
     X(w04, "dll/w04dll.rel", w04_prolog, w04_epilog, "w04dll", W04, MP6_W04_CTORS) \
     X(w03, "dll/w03dll.rel", w03_prolog, w03_epilog, "w03dll", W03, MP6_W03_CTORS) \
     X(ttwars, "dll/ttwarsdll.rel", ttwars_prolog, ttwars_epilog, "ttwarsdll", TTWARS, MP6_TTWARS_CTORS) \
@@ -575,7 +678,13 @@ MP6_COVERAGE_DLLS(MP6_DECLARE_COVERAGE_RESET)
     X(inst, "dll/instdll.rel", inst_prolog, inst_epilog, "instdll", INST, MP6_INST_CTORS) \
     MP4_MODULE_DLLS(X) \
     MP7_MODULE_DLLS(X) \
-    MP6_COVERAGE_DLLS(X)
+    MP6_COVERAGE_DLLS(X) \
+    X(m605, "dll/m605dll.rel", m605_prolog, m605_epilog, "m605dll", M605, MP6_OWNER_CTORS(m605)) \
+    X(m610, "dll/m610dll.rel", m610_prolog, m610_epilog, "m610dll", M610, MP6_OWNER_CTORS(m610)) \
+    X(m611, "dll/m611dll.rel", m611_prolog, m611_epilog, "m611dll", M611, MP6_OWNER_CTORS(m611)) \
+    X(m623, "dll/m623dll.rel", m623_prolog, m623_epilog, "m623dll", M623, MP6_OWNER_CTORS(m623)) \
+    X(m628, "dll/m628dll.rel", m628_prolog, m628_epilog, "m628dll", M628, MP6_OWNER_CTORS(m628)) \
+    X(m634, "dll/m634dll.rel", m634_prolog, m634_epilog, "m634dll", M634, MP6_OWNER_CTORS(m634))
 
 #define MP6_ENUM_RECOVERED_DLL(prefix, path, prolog, epilog, name, id, ctor_init) MP6_DLL_##id,
 enum {
@@ -586,7 +695,6 @@ enum {
     MP6_DLL_MDSEL,
     MP6_DLL_MDPARTY,
     MP6_DLL_W01,
-    MP6_DLL_MINIGAME_STUB,
     MP6_DLL_MDPRESULT,
     MP6_RECOVERED_DLLS(MP6_ENUM_RECOVERED_DLL)
 };
@@ -647,119 +755,6 @@ static const Mp6RecoveredDll *mp6_recovered_dll_by_id(unsigned id)
     return NULL;
 }
 
-/* Every not-yet-decompiled minigame DLL on the real disc. Matched by
- * FILENAME SHAPE ("m" + digits + "dll.rel", case-insensitive), not a
- * hardcoded list -- the real disc tree contains BOTH the contiguous
- * m601-m681/m699 range include/ovl_table.h's compiled-in table lists AND
- * 7 extra numeric IDs that exist as real disc files but are absent from
- * that table entirely (m433/m535/m541/m559/m562/m571/m580 -- presumably
- * loaded by some board's own direct filename construction rather than an
- * ovl_table.h lookup) -- a shape-based match handles either calling
- * convention identically, with no dependency on which one a given board
- * actually uses. Deliberately does NOT match "md*dll"/"mgm*dll"/"mic*dll"
- * (letters, not digits, right after the leading "m") -- those are
- * menu/quiz-select/etc. DLLs, a different family entirely, out of this
- * stub's scope (OSLink's catch-all below covers them instead). */
-static BOOL is_minigame_stub_path(const char *path, char *nameOut, size_t nameOutSize)
-{
-    const char *slash = strrchr(path, '/');
-    const char *base = slash ? slash + 1 : path;
-    size_t i;
-    size_t digitEnd;
-    size_t len = strlen(base);
-
-    if (len < 2 || (base[0] != 'm' && base[0] != 'M')) {
-        return FALSE;
-    }
-    i = 1;
-    while (i < len && isdigit((unsigned char)base[i])) {
-        i++;
-    }
-    digitEnd = i;
-    if (digitEnd == 1) {
-        return FALSE; /* no digits at all right after 'm' -- not this family */
-    }
-    /* Remainder must be "dll.rel" / "Dll.rel" / "DLL.rel" (case-insensitive). */
-    if (len - digitEnd != 7) {
-        return FALSE;
-    }
-    if (tolower((unsigned char)base[digitEnd + 0]) != 'd' || tolower((unsigned char)base[digitEnd + 1]) != 'l' ||
-        tolower((unsigned char)base[digitEnd + 2]) != 'l' || base[digitEnd + 3] != '.' ||
-        tolower((unsigned char)base[digitEnd + 4]) != 'r' || tolower((unsigned char)base[digitEnd + 5]) != 'e' ||
-        tolower((unsigned char)base[digitEnd + 6]) != 'l') {
-        return FALSE;
-    }
-    if (nameOut && nameOutSize > 0) {
-        size_t copyLen = len < nameOutSize - 1 ? len : nameOutSize - 1;
-        memcpy(nameOut, base, copyLen);
-        nameOut[copyLen] = '\0';
-    }
-    return TRUE;
-}
-
-/* 0 when starting this overlay would only bring up the minigame stub below. */
-int mp6_ovl_playable(long ovl)
-{
-    const char *name = mp6_event_ovl_name(ovl);
-    char path[64];
-    if (name == NULL || snprintf(path, sizeof(path), "dll/%s.rel", name) >= (int)sizeof(path)) return 1;
-    return mp6_recovered_dll_by_path(path) != NULL || !is_minigame_stub_path(path, NULL, 0);
-}
-
-/* Set by synth_dll_for_path the instant a minigame-stub path is
- * recognized; read by mp6_minigame_stub_prolog (called later, with no
- * arguments of its own -- OMDLLPROLOG is BOOL(*)(void), matching every
- * other DLL's real prolog signature) so its banner can name the actual
- * requested file, not just "a minigame". Single-slot: this port loads at
- * most one DLL at a time in every reachable path so far (matching
- * MP6_DLL_BOOT/SELMENU/FILESEL's own one-at-a-time synthetic scheme). */
-static char g_minigameStubName[64] = "(unknown)";
-
-/* Defer the return until the overlay manager has finished starting this DLL.
- * A child must yield once; calling omOvlReturnEx from the prolog would tear
- * down an overlay before omcurdll has been assigned. */
-static void mp6_minigame_stub_return_child(void)
-{
-    HuPrcVSleep();
-    /* Tell the player here, on the black screen where the game would have
-     * started. The UI takes the notice on its next frame and holds it open;
-     * without a launcher UI (automation, straight boots) nothing takes it,
-     * so give up after a few frames instead of waiting. */
-    mp6_unavailable_overlay_announce();
-    for (int frame = 0; frame < 4 && mp6_unavailable_notice_pending(); ++frame) HuPrcVSleep();
-    while (mp6_unavailable_notice_open()) HuPrcVSleep();
-    mp6_unavailable_overlay_return();
-    /* The overlay manager normally deletes this child during the return. */
-    for (;;) HuPrcVSleep();
-}
-
-static BOOL mp6_minigame_stub_prolog(void)
-{
-    HUPROCESS *returnProcess;
-    printf("[STUB] module '%s' not yet available -- returning to the previous supported screen.\n",
-           g_minigameStubName);
-    fflush(stdout);
-    mp6_dll_stub_black_screen_active = 1;
-    returnProcess = HuPrcChildCreate(mp6_minigame_stub_return_child, 0x100, 0x1000, 0,
-                            HuPrcCurrentGet());
-    if (returnProcess == NULL) {
-        /* Without this child omWatchOverlayProc's ChildWatch loop never
-         * yields and pins the game thread at 100% CPU.  Report prolog
-         * failure instead of claiming a usable placeholder. */
-        mp6_dll_stub_black_screen_active = 0;
-        fprintf(stderr, "[STUB] could not allocate the minigame placeholder process\n");
-        return FALSE;
-    }
-    return TRUE;
-}
-
-static void mp6_minigame_stub_epilog(void)
-{
-    /* Drop the temporary black frame when the overlay manager returns. */
-    printf("[STUB] minigame '%s' epilog -- clearing black-screen placeholder\n", g_minigameStubName);
-    fflush(stdout);
-    mp6_dll_stub_black_screen_active = 0;
-}
 
 /* Side table: DVDOpen tags a DVDFileInfo* with which synthetic DLL it is;
  * DVDReadAsyncPrio/DVDReadPrio/DVDClose consult it by pointer identity.
@@ -783,26 +778,23 @@ static int synth_dll_for_path(const char *path)
     if (strcmp(path, "dll/mdpresultdll.rel") == 0) return MP6_DLL_MDPRESULT;
     /* ovl_table.h's DLL(w01dll) expansion is exactly this lowercase path. */
     if (strcmp(path, "dll/w01dll.rel") == 0) return MP6_DLL_W01;
-    /* mdseldll calls Star Bank through this overlay, but the native port has
-     * no recovered mdbankdll implementation.  Route the missing module
-     * through the existing unavailable-overlay lifecycle instead of letting
-     * HuDvdDataReadDirect() panic on a real-FST miss.  Keep the requested path
-     * in the shared stub label so the log names the rejected call, and do not
-     * synthesize any Star Bank state or menu behavior here. */
-    if (strcmp(path, "dll/mdbankdll.rel") == 0) {
-        snprintf(g_minigameStubName, sizeof(g_minigameStubName), "%s", path);
-        return MP6_DLL_MINIGAME_STUB;
-    }
     {
         const Mp6RecoveredDll *recovered = mp6_recovered_dll_by_path(path);
         if (recovered != NULL) {
             return recovered->id;
         }
     }
-    if (is_minigame_stub_path(path, g_minigameStubName, sizeof(g_minigameStubName))) {
-        return MP6_DLL_MINIGAME_STUB;
-    }
     return MP6_DLL_NONE;
+}
+
+/* 0 when this overlay has no native build, such as a ported minigame left out
+ * of this build (src/mp4/mg_weights.c keeps those out of the draw). */
+int mp6_ovl_playable(long ovl)
+{
+    const char *name = mp6_event_ovl_name(ovl);
+    char path[64];
+    if (name == NULL || snprintf(path, sizeof(path), "dll/%s.rel", name) >= (int)sizeof(path)) return 1;
+    return synth_dll_for_path(path) != MP6_DLL_NONE;
 }
 
 static void synth_tag(DVDFileInfo *f, int dll)
@@ -848,7 +840,6 @@ BOOL DVDOpen(char *fileName, DVDFileInfo *fileInfo)
         if (dll != MP6_DLL_NONE) {
             fileInfo->length = sizeof(OSModuleHeader);
             synth_tag(fileInfo, dll);
-            printf("[BOOT] DVDOpen: synthetic REL bridge for \"%s\"\n", fileName);
             return TRUE;
         }
     }
@@ -971,16 +962,8 @@ s32 DVDGetCommandBlockStatus(const DVDCommandBlock *block)
 
 s32 DVDConvertPathToEntrynum(char *pathPtr)
 {
-    /* game/data.c's HuDataInit() calls this once per entry in a compiled-in
-     * table of every data/*.bin path the game knows about (248 of them),
-     * purely to sanity-check "does this path exist on the disc" up front:
-     * on any -1 it OSPanics immediately, before main()'s loop ever reaches
-     * omMasterInit or the first HuPrcCall tick. Resolution is real, against
-     * the disc's own FST (src/dvd/dvd_files.c); every one of those 248
-     * DATADIR() paths resolves against this disc's fst.bin, so HuDataInit's
-     * panic-on-(-1) never fires on a complete extraction. A path that's
-     * genuinely NOT on the disc still honestly returns -1, exactly like
-     * real hardware would. */
+    /* HuDataInit checks every data/*.bin path up front and panics on -1. These
+         * resolve against the real FST; a genuinely missing path still returns -1. */
     MP6_LOG_ONCE("DVD", "DVDConvertPathToEntrynum");
     return mp6_dvd_path_to_entrynum(pathPtr);
 }
@@ -994,8 +977,33 @@ s32 DVDConvertPathToEntrynum(char *pathPtr)
  * both cheaper and impossible to desynchronise from the printed text. */
 static void mp6_dll_bridge_report_bound(const char *moduleName)
 {
+#ifdef __EMSCRIPTEN__
+    /* A pending browser update can restart only at a menu. Release builds
+     * have no event log to derive the active scene from. */
+    EM_ASM({ if (Module.mp6SceneChanged) Module.mp6SceneChanged(UTF8ToString($0)); }, moduleName);
+#endif
+#if MP6_INPUT_SCRIPTS
     printf("[BOOT] OSLink: bound %s prolog/epilog\n", moduleName);
     mp6_event_post("dll.bound", 0, moduleName);
+#else
+    (void)moduleName;
+#endif
+}
+
+/* The first-launch shader build's order after the launcher menus
+ * (main_native.c; scene ids are overlay numbers): what a player reaches first
+ * -- title, file and mode select, party setup, the boards and the screens
+ * every board round shows -- before the minigames and everything else. In
+ * the background the build reaches these first. */
+uint32_t mp6_shader_warmup_scene_order(const uint32_t **scenes)
+{
+    static const uint32_t order[] = {
+        DLL_bootdll, DLL_openingdll, DLL_fileseldll, DLL_selmenuDLL, DLL_mdseldll, DLL_mdpartydll,
+        DLL_optiondll, DLL_w01dll, DLL_w02dll, DLL_w03dll, DLL_w04dll, DLL_w05dll, DLL_w06dll,
+        DLL_w10dll, DLL_w11dll, DLL_instdll, DLL_resultdll, DLL_mdpresultdll, DLL_partyresultdll,
+    };
+    *scenes = order;
+    return (uint32_t)(sizeof(order) / sizeof(order[0]));
 }
 
 BOOL OSLink(OSModuleInfo *newModule, void *bss)
@@ -1034,17 +1042,13 @@ BOOL OSLink(OSModuleInfo *newModule, void *bss)
                 mp6_dll_bridge_report_bound("fileselDll");
                 return TRUE;
             case MP6_DLL_MDSEL:
-                /* Real mode select. The default: catch-all below still
-                 * covers everything not decompiled (the mdXXXdll mode
-                 * overlays this menu itself calls next, in particular). */
+                /* Real mode select. */
                 hdr->prolog = (u32)(uintptr_t)&mdselDll_prolog;
                 hdr->epilog = (u32)(uintptr_t)&mdselDll_epilog;
                 mp6_dll_bridge_report_bound("mdselDll");
                 return TRUE;
             case MP6_DLL_MDPARTY:
-                /* Real party-mode setup. The default: catch-all below
-                 * still covers everything not decompiled (the board DLLs
-                 * this setup flow itself calls next, in particular). */
+                /* Real party-mode setup. */
                 hdr->prolog = (u32)(uintptr_t)&mdpartyDll_prolog;
                 hdr->epilog = (u32)(uintptr_t)&mdpartyDll_epilog;
                 mp6_dll_bridge_report_bound("mdpartyDll");
@@ -1059,37 +1063,14 @@ BOOL OSLink(OSModuleInfo *newModule, void *bss)
                 hdr->epilog = (u32)(uintptr_t)&w01Dll_epilog;
                 mp6_dll_bridge_report_bound("w01Dll");
                 return TRUE;
-            case MP6_DLL_MINIGAME_STUB:
-                hdr->prolog = (u32)(uintptr_t)&mp6_minigame_stub_prolog;
-                hdr->epilog = (u32)(uintptr_t)&mp6_minigame_stub_epilog;
-                printf("[BOOT] OSLink: bound minigame-stub prolog/epilog for '%s'\n", g_minigameStubName);
-                mp6_event_post("dll.bound", 0, "minigame-stub");
-                return TRUE;
             default:
-                /* Catch-all for ANY module id this switch doesn't
-                 * recognize: bind the same black-screen stub
-                 * prolog/epilog as the minigame family. Without this, an
-                 * unrecognized overlay's header would carry real,
-                 * un-relocated disc bytes straight through as its
-                 * prolog/epilog pointers -- a guaranteed wild jump the
-                 * instant objdll.c calls
-                 * `((OMDLLPROLOG)dll->module->prolog)()` (a raw,
-                 * GC-address-shaped value used as an x86_64 function
-                 * pointer). A generic catch-all covers every
-                 * not-yet-decompiled DLL uniformly regardless of filename
-                 * shape, instead of extending is_minigame_stub_path's
-                 * name-pattern allowlist one name at a time. The adjacent,
-                 * unmodified decomp OSReport (`objdll>Link DLL:%s`)
-                 * already names the file in the log immediately before
-                 * this line, so nothing is lost by this branch itself only
-                 * logging the raw id. */
-                fprintf(stderr, "[WARN] OSLink: unrecognized module id 0x%08x -- treating as a "
-                        "not-yet-decompiled module, same graceful stub as the minigame family\n",
+                /* Every overlay the game calls is compiled in (the decomp is
+                 * complete). Reaching here is a port bug: say which and stop,
+                 * never jump into the header's unrelocated disc bytes. */
+                fprintf(stderr, "[FATAL] OSLink: module id 0x%08x has no native build\n",
                         (unsigned)hdr->info.id);
-                hdr->prolog = (u32)(uintptr_t)&mp6_minigame_stub_prolog;
-                hdr->epilog = (u32)(uintptr_t)&mp6_minigame_stub_epilog;
-                snprintf(g_minigameStubName, sizeof(g_minigameStubName), "id 0x%08x", (unsigned)hdr->info.id);
-                return TRUE;
+                fflush(stderr);
+                abort();
         }
     }
 }
@@ -1101,13 +1082,32 @@ BOOL OSUnlink(OSModuleInfo *oldModule)
     return TRUE;
 }
 
-/* The storage behind mp6_boot.h's extern declaration -- read every frame
- * by src/gx/aurora_bridge.c's VIWaitForRetrace (Aurora build) to
- * force a black clear. Starts 0 (no effect) so every normal scenario
- * (opening/title/file-select) is completely unaffected; only a real (or
- * test-forced) minigame-stub prolog ever sets it. */
-volatile int mp6_dll_stub_black_screen_active = 0;
+/* A ported (MP4) minigame stages its own characters' motion sets in ARAM (Mp4MinigameBegin), but
+ * a board's mgcall has already put MP6's in (about 1.1 MB per character). Together they overflow
+ * ARAM for the bigger MP4 games (GOOOOOOOAL!! after a board Battle: "Can't ARAM Allocated", then
+ * a fatal sprite load). The MP4 game never uses MP6's, so they are set aside while it runs and
+ * put back as it ends (Mp4MinigameEnd), before the results screen or the board needs them. */
+static u32 mp6_char_motions_released;
+void mp6_char_motions_release(void)
+{
+    for (s16 charNo = 0; charNo < CHARNO_MAX; ++charNo) {
+        if (CharMotionAMemPGet(charNo)) {
+            CharMotionClose(charNo);
+            mp6_char_motions_released |= 1u << charNo;
+        }
+    }
+}
+void mp6_char_motions_restore(void)
+{
+    for (s16 charNo = 0; charNo < CHARNO_MAX; ++charNo) {
+        if (mp6_char_motions_released & (1u << charNo)) {
+            CharMotionInit(charNo);
+        }
+    }
+    mp6_char_motions_released = 0;
+}
 
+#if MP6_INPUT_SCRIPTS
 /* Test-only forced-load hook -- see mp6_boot.h's own comment for the full
  * rationale. Accepts MP6_TEST_LOAD_DLL as a bare name ("m601Dll"), a name
  * with extension ("m601Dll.rel"), or a full path ("dll/m601Dll.rel") --
@@ -1273,31 +1273,6 @@ int mp6_test_mg_battle(void)
     return forced;
 }
 
-/* A ported (MP4) minigame stages its own characters' motion sets in ARAM (Mp4MinigameBegin), but
- * a board's mgcall has already put MP6's in (about 1.1 MB per character). Together they overflow
- * ARAM for the bigger MP4 games (GOOOOOOOAL!! after a board Battle: "Can't ARAM Allocated", then
- * a fatal sprite load). The MP4 game never uses MP6's, so they are set aside while it runs and
- * put back as it ends (Mp4MinigameEnd), before the results screen or the board needs them. */
-static u32 mp6_char_motions_released;
-void mp6_char_motions_release(void)
-{
-    for (s16 charNo = 0; charNo < CHARNO_MAX; ++charNo) {
-        if (CharMotionAMemPGet(charNo)) {
-            CharMotionClose(charNo);
-            mp6_char_motions_released |= 1u << charNo;
-        }
-    }
-}
-void mp6_char_motions_restore(void)
-{
-    for (s16 charNo = 0; charNo < CHARNO_MAX; ++charNo) {
-        if (mp6_char_motions_released & (1u << charNo)) {
-            CharMotionInit(charNo);
-        }
-    }
-    mp6_char_motions_released = 0;
-}
-
 /* A forced results or instructions load needs the party state a board leaves
  * behind (without it the results screen returns at once). MP6_TEST_MG_NO
  * picks the MgDataTbl entry (default 0, a 4-player game) and
@@ -1447,3 +1422,6 @@ void mp6_dll_bridge_selftest_check_env(void)
     }
     fprintf(stderr, "[DLLSTUB-TEST] unknown overlay: %s\n", name);
 }
+#else
+void mp6_test_party_save(void) {}
+#endif /* MP6_INPUT_SCRIPTS */

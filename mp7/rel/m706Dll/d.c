@@ -736,7 +736,7 @@ void fn_1_C0A0(OMOBJ *obj)
     }
 }
 
-inline void M706ObjPosGet(s32 mdlId, char *name, HuVecF *pos, HuVecF *rot)
+static inline void M706ObjPosGet(s32 mdlId, char *name, HuVecF *pos, HuVecF *rot)
 {
     HSF_OBJECT *hsfObj = Hu3DModelObjPtrGet(mdlId, name);
     if (hsfObj != NULL) {

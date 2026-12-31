@@ -22,6 +22,17 @@
 
 #include "mp7_data.h"
 
+/* Degree helpers the decomp's headers no longer have. */
+#ifndef HuSin
+#define HuSin(x) sin(M_PI*(x)/180.0)
+#endif
+#ifndef HuCos
+#define HuCos(x) cos(M_PI*(x)/180.0)
+#endif
+#ifndef HuAtan
+#define HuAtan(y, x) (180.0*(atan2((y), (x)) / M_PI))
+#endif
+
 /* MP7 data numbers live at MP7_DIR_BASE (mg7port.py wraps the literal ones in MP7_DATANUM). */
 #define DATA_MAKE_NUM(dir, file) MP7_DATANUM((((u32)(dir)) << 16) + (file))
 
@@ -82,7 +93,7 @@ static inline void MgScoreBoxCharColorSet(HUSPR_GROUPID box, int team)
 /* MP7's chase takes the player, MP6's its actor. */
 #ifndef __cplusplus
 #define MgActorVecChase(who, pos, speed, radius) \
-    (MgActorVecChase)(_Generic((who), MGPLAYER *: ((MGPLAYER *)(who))->actor, default: (who)), pos, speed, radius)
+    (fn_8007EB24 /* MgActorVecChase */)(_Generic((who), MGPLAYER *: ((MGPLAYER *)(who))->actor, default: (who)), pos, speed, radius)
 #endif
 /* MP6 has no bloom. */
 #define Hu3DBloomSet(on) ((void)0)

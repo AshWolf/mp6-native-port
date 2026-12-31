@@ -9,6 +9,7 @@ GW_PLAYER_CONF mp7PlayerConf[8];
 
 /* mp7compat.h renames GwPlayerConf for game code; this is the engine's four-slot one. */
 #undef GwPlayerConf
+#define GwPlayerConf lbl_80265728 /* the decomp's name for it (mp6_decomp_names.h) */
 
 void mp6_mg_faces_load(void); /* src/mp4/mg_faces.c: the players' own faces in MP7's pictures */
 
@@ -109,6 +110,7 @@ void __destroy_arr(void *block, void *dtor, u32 size, u32 num)
 /* Engine and runtime symbols the later games refer to directly. */
 void fn_800A7FB0(Quaternion *src, Quaternion *dst) { PSQUATNormalize(src, dst); }
 int __float_nan[1] = { 0x7FFFFFFF };
+int __float_huge[1] = { 0x7F800000 };
 
 /* MP7's own table (main.dol sndGrpTable): the group of its bank each ported game uses. */
 void mp7_snd_load(int grp); /* src/audio/msm_bank.c */

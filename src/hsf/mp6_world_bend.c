@@ -469,6 +469,11 @@ static unsigned int PlaceOf(float x, float z)
     return (unsigned int)(int)(x + 32768.5f) << 16 | (unsigned int)(int)(z + 32768.5f);
 }
 
+int mp6_world_bend_drawing(void)
+{
+    return bendSent && placeNow != GX_WORLD_BEND_OFF;
+}
+
 void mp6_world_bend_hold(int on)
 {
     static unsigned int was;

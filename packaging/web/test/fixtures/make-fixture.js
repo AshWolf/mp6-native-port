@@ -1,5 +1,5 @@
 // MP6 web packager tests -- synthetic fixture: a tiny, fully valid fake
-// GameCube disc image built in memory (a few KB), with a real boot.bin
+// GameCube disc image built in memory (about 2.5 MB), with a real boot.bin
 // header, a real 12-byte-entry FST + string table, and real file data at
 // the offsets the FST records. It exercises the same code path a real
 // "Mario Party 6 (USA).iso" does (js/iso-source.js -> js/fst.js ->
@@ -15,7 +15,8 @@
 //   sound/MP6_Str.pdt           <- wanted (exact match)
 //   sound/other.bin               <- NOT wanted (sound/ has no prefix rule, only two exact files)
 //
-// 12 FST entries total: root + 4 directories + 7 files.
+// The optional player fixture also includes the board and message archives
+// required by the web game. All contents are synthetic.
 
 import {
     GAME_ID_OFFSET,
@@ -67,9 +68,14 @@ function file(name, content) {
  * index order, for direct comparison against parseFst()/openIsoSource()
  * output.
  */
-export function buildSyntheticIso() {
+export function buildSyntheticIso({ player = false, gap = 0 } = {}) {
     const tree = dir("", [
-        dir("data", [file("title.bin", makeContent("title.bin", 40))]),
+        dir("dll", [file("bootDll.rel", new Uint8Array(94772).fill(73))]),
+        dir("data", [
+            file("title.bin", makeContent("title.bin", 40)),
+            ...(player ? [file("board.bin", makeContent("board.bin", 32))] : []),
+        ]),
+        ...(player ? [dir("mess", [file("messdata.bin", makeContent("messdata.bin", 32))])] : []),
         dir("data2", [file("x.bin", makeContent("data2/x.bin", 24))]),
         dir("movie", [file("foo.thp", makeContent("movie/foo.thp", 32))]),
         file("opening.bnr", makeContent("opening.bnr", 16)),
@@ -125,8 +131,8 @@ export function buildSyntheticIso() {
 
     const fstEntriesLength = numEntries * FST_ENTRY_SIZE;
     const fstSize = fstEntriesLength + stringTable.length;
-    const fstOffset = BOOT_BIN_LENGTH;
-    let dataCursor = align4(fstOffset + fstSize);
+    const fstOffset = 0x2000 + 2416640;
+    let dataCursor = align4(fstOffset + fstSize) + gap;
     for (const f of allFileNodes) {
         f.discOffset = dataCursor;
         dataCursor = align4(dataCursor + f.content.length);
@@ -158,7 +164,8 @@ export function buildSyntheticIso() {
     image.set(textEncoder.encode("GP6E01"), GAME_ID_OFFSET);
     const bootView = new DataView(image.buffer, 0, BOOT_BIN_LENGTH);
     bootView.setUint32(GC_MAGIC_OFFSET, GC_MAGIC_VALUE, false);
-    bootView.setUint32(DOL_OFFSET_FIELD, 0x2000, false); // plausible but unused by the packager
+    bootView.setUint32(DOL_OFFSET_FIELD, 0x2000, false);
+    image.fill(37, 0x2000, fstOffset);
     bootView.setUint32(FST_OFFSET_FIELD, fstOffset, false);
     bootView.setUint32(FST_SIZE_FIELD, fstSize, false);
     bootView.setUint32(FST_MAX_SIZE_FIELD, fstSize, false);

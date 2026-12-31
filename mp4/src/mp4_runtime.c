@@ -23,7 +23,7 @@ s16 mp4_GWPlayerNum = 4;
 SystemState mp4_GWSystem;
 GameStat mp4_GWGameStat = { 1 /* English */ };
 #undef Hu3DLocalLight
-HU3D_LIGHT (*mp4_Hu3DLocalLightP)[32] = (HU3D_LIGHT (*)[32])Hu3DLocalLight; /* see mp4compat.h */
+HU3D_LIGHT (*mp4_Hu3DLocalLightP)[32] = (HU3D_LIGHT (*)[32])lbl_80261674 /* Hu3DLocalLight */; /* see mp4compat.h */
 
 static HUPROCESS *mp4SeqMainProc;
 static BOOL mp4MinigameActive;
@@ -479,7 +479,7 @@ u32 Mp4GWMGRecordGet(s32 index)
 void Mp4OvlReturnEx(s16 level, s16 unlinkF)
 {
     Mp4MinigameEnd();
-    omOvlReturnEx(level, unlinkF);
+    fn_8003A5E4(level, unlinkF); /* MP6's omOvlReturnEx */
 }
 
 void Mp4OvlGotoEx(OMOVL ovl, s16 unlinkF, s32 evtno, s32 stat)

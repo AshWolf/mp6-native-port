@@ -70,7 +70,6 @@ extern void mbStarMasuObjKill(int masuId); /* star.c patch */
 extern void mbev_MasuMp4CustomSet(MASUEVENTHOOK hook); /* board/masu.c MP4 patch */
 extern void mbCapListInit(void *list);                /* board/capsule.c: a CAPSULE_LIST array */
 extern void mbCapMasuCapsuleSet(int masuId, int capsuleNo, int playerNo); /* board/capsule.c: a trap on a space */
-extern int mbCapShopListGet(int playerNo, void *list); /* board/capsule.c: up to three offers */
 extern int mbCapMasuNextGet(int playerNo);            /* board/capsule.c: an orb space's orb */
 static void OrbOddsTest(void);
 extern void mbev_ShopInit(int dataNum);               /* board/shopevent.c */

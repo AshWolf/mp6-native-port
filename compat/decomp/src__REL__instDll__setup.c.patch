@@ -1,0 +1,82 @@
+--- a/src/REL/instDll/setup.c
++++ b/src/REL/instDll/setup.c
+@@ -2,0 +3,2 @@
++#include "mp7_board.h" /* STARLIT */
++#include "mp6_widescreen.h"
+@@ -100 +102,2 @@
+-    if (lbl_1_bss_36 >= 82) {
++    /* STARLIT: the table grows past MP6's 82 rows (ported games); stop at its DLL_NONE row. */
++    if (lbl_1_bss_36 >= MG_TBL_CAPACITY || MgDataTbl[lbl_1_bss_36].ovl == (u16)DLL_NONE) {
+@@ -169 +172,3 @@
+-    if ((omprevovl >= DLL_m601dll && omprevovl <= DLL_m699dll &&
++    /* STARLIT: returning from a ported minigame counts as returning from a minigame too. */
++    if ((((omprevovl >= DLL_m601dll && omprevovl <= DLL_m699dll) ||
++          (MgNoGet(omprevovl) >= 0 && (MgDataTbl[MgNoGet(omprevovl)].flag & MG_FLAG_PORTED))) &&
+@@ -269,0 +275,2 @@
++    /* STARLIT: ported minigames get this screen too, with their own game's text and picture
++     * (Mp4MgTableExtend fills their rows). */
+@@ -516,0 +524,6 @@
++            /* STARLIT: MP4's text was laid out for its 412-wide window; at 400 the last letter of
++             * its longest lines wraps onto a line of its own and pushes text out of the window.
++             * A multiple of 16, or the window frame shows a seam. */
++            if (lbl_1_bss_20->flag & MG_FLAG_PORTED) {
++                instSize.x = 432;
++            }
+@@ -572,0 +586,11 @@
++    /* STARLIT: MP7's eight-player text names all eight: 1-4 the teams' first players, 5-8 their
++     * partners. */
++    if (mp7_board_row(lbl_1_bss_36)) {
++        for (i=0; i<8; i++) {
++            s16 charNo = i < 4 ? charMes[i][0] : mp7_board_partner(GwPlayerConf[i-4].grpNo);
++            for (j=0; j<2; j++) {
++                HuWinInsertMesSet(winTbl[j][0], charNo, (s32)i);
++                HuWinInsertMesSet(winTbl[j][2], charNo, (s32)i);
++            }
++        }
++    }
+@@ -577,2 +601,2 @@
+-        HuWinPosSet(ctrlWinId[0], 1000, 0);
+-        HuWinPosSet(instWinId[0], 1000, 0);
++        HuWinPosSet(ctrlWinId[0], 1000+mp6_widescreen_half_width_delta(), 0);
++        HuWinPosSet(instWinId[0], 1000+mp6_widescreen_half_width_delta(), 0);
+@@ -584 +608 @@
+-            HuWinPosSet(ctrlWinId[0], ((1-sin(M_PI*((i/20.0)*90)/180.0))*400)+ctrlPos.x, ctrlPos.y);
++            HuWinPosSet(ctrlWinId[0], ((1-sin(M_PI*((i/20.0)*90)/180.0))*(400+mp6_widescreen_half_width_delta()))+ctrlPos.x, ctrlPos.y);
+@@ -606,2 +630,2 @@
+-                HuWinPosSet(ctrlWinId[1], 1000, 0);
+-                HuWinPosSet(instWinId[1], 1000, 0);
++                HuWinPosSet(ctrlWinId[1], 1000+mp6_widescreen_half_width_delta(), 0);
++                HuWinPosSet(instWinId[1], 1000+mp6_widescreen_half_width_delta(), 0);
+@@ -753 +777 @@
+-        HuWinPosSet(ctrlWinId[0], ((1-cos(M_PI*((i/10.0)*90)/180.0))*400)+ctrlPos.x, ctrlPos.y);
++        HuWinPosSet(ctrlWinId[0], ((1-cos(M_PI*((i/10.0)*90)/180.0))*(400+mp6_widescreen_half_width_delta()))+ctrlPos.x, ctrlPos.y);
+@@ -759,0 +784,21 @@
++}
++
++/* Widescreen: the host that steps aside on a Day/Night switch rests just
++ * past the 4:3 edge. Keep it as far past the widened edge, so the wider
++ * view keeps it off screen too; t eases the push in or out with the swap. */
++static void mp6_inst_host_offstage(HU3D_MODELID model, HuVecF *pos, float t)
++{
++    HuVecF rest = lbl_1_data_70C;
++    float point[3];
++    float offset[3];
++
++    rest.x -= 200.0f;
++    point[0] = rest.x;
++    point[1] = rest.y;
++    point[2] = rest.z;
++    if (!mp6_widescreen_offstage_offset(Hu3DData[model].cameraBit, point, offset)) {
++        return;
++    }
++    pos->x += offset[0] * t;
++    pos->y += offset[1] * t;
++    pos->z += offset[2] * t;
+@@ -776 +821 @@
+-    mode = (s32)process->property;
++    mode = (s32)(intptr_t)process->property;
+@@ -842,0 +888,4 @@
++            /* Widescreen: the host leaving eases out past the widened edge
++             * and the one arriving eases in from there. */
++            mp6_inst_host_offstage(lbl_1_bss_6AA[0], &posA, mode == 0 ? t : 1.0f - t);
++            mp6_inst_host_offstage(lbl_1_bss_6AA[4], &posB, mode == 0 ? 1.0f - t : t);
