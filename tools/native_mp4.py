@@ -129,10 +129,12 @@ BOARDS = {
     "custom": ("board.c", "boards.c", "shy_guy.c", "space.c", "space_fx.c", "stages.c", "happenings.c", "turns.c", "village.c", "banner.c", "beam.c", "arms.c", "loose.c", "boo.c", "awaken.c", "ice.c", "host.c", "present.c", "lines.c"),  # custom boards w30-w39 (Blender plugin output from the mod folder)
 }
 # MP6-side support code for those boards (src/mp4).
-BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mod_board.c", "src/mp4/mp4_music.c",
+BOARD_SUPPORT_SOURCES = ("src/mp4/mp4_board.c", "src/mp4/mp4_music.c",
                          "src/mp4/mp4_board_sfx.c", "src/mp4/mg_weights.c", "src/mp4/mp7_board.c",
-                         "src/mp4/mp7_pick.c", "src/mp4/mp7_menu.c", "src/mp4/god_face.c", "src/mp4/mg_faces.c",
+                         "src/mp4/mp7_pick.c", "src/mp4/mp7_menu.c", "src/mp4/mg_faces.c",
                          "src/mp4/battle_card.c")
+# What only the custom boards need (tools/build.py --no-custom-boards leaves it out, and BOARDS["custom"]).
+CUSTOM_BOARD_SOURCES = ("src/mp4/mod_board.c", "src/mp4/god_face.c")
 
 # MusyX for MP4 music (extern/musyx, ChanceTimeGame/musyx, MIT) plus its host
 # glue. "musyx" flavor: MusyX's own headers only (no decomp -I/-include), the
@@ -177,7 +179,7 @@ def musyx_flags(common_flags):
     return out
 
 
-def units():
+def units(custom_boards=True):
     """[(abs_src, extra_flags, obj_name, flavor)] for every MP4 translation unit."""
     out = []
     for name in LAYER_SOURCES:
@@ -195,10 +197,12 @@ def units():
         for path in paths + [executor]:
             base = os.path.basename(path)[:-2]
             out.append((path, flags, f"mp4_{module}_{base}.o", "mp4"))
-    for rel in BOARD_SUPPORT_SOURCES:
+    for rel in BOARD_SUPPORT_SOURCES + (CUSTOM_BOARD_SOURCES if custom_boards else ()):
         path = os.path.join(NATIVE_ROOT, *rel.split("/"))
         out.append((path, [], "mp4_" + os.path.basename(rel)[:-2] + ".o", "common"))
     for board, sources in BOARDS.items():
+        if board == "custom" and not custom_boards:
+            continue
         for name in sources:
             path = os.path.join(MP4_ROOT, "boards", board, name)
             out.append((path, [], f"mp4board_{board}_{name[:-2]}.o", "common"))

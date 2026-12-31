@@ -118,7 +118,7 @@
 +    ev_ShopNightKeeperNextF = nightF;
 +}
 +
-+/* STARLIT: a board that moved a shop's spaces (Aurora Lane Galaxy's turning station) puts the shop
++/* STARLIT: a board that moved a shop's spaces puts the shop
 + * back on them: the same positions mbev_ShopCreate works out, from where the spaces are now. */
 +void mbev_ShopPosRefresh(void)
 +{

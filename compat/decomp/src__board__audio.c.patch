@@ -5,7 +5,7 @@
 @@ -8,0 +10 @@
 +#include "game/object.h" /* MOD: omcurovl */
 @@ -117,0 +120,24 @@
-+/* MOD: custom boards (mp4/boards/custom/board.c) choose their own music. The override belongs
++/* MOD: a board can choose its own music. The override belongs
 + * to the overlay that set it, so other boards never see a stale one. */
 +static int musBoardOverride[2] = { -1, -1 };
 +static int musBoardOverrideOvl = -1;

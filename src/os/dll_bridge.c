@@ -450,11 +450,17 @@ extern void mp4_m413_enter(void);
 /* MP4 boards rebuilt on MP6's board engine (mp4/boards/<board>/board.c, MP6-side code). */
 extern void mp4w01_reset(void);
 #define MP4_W01_CTORS { mp4w01_reset, 0 }
-/* Custom board w30, built in Blender (mp4/boards/custom/board.c). */
+/* The custom-board slot (mp4/boards/custom/board.c); tools/build.py --no-custom-boards leaves it empty. */
+#ifndef MP6_NO_CUSTOM_BOARDS
 extern void modw30_reset(void);
-#include "../mp4/mod_board.h" /* custom boards w30-w39 */
+#include "../mp4/mod_board.h"
 #include "mp6_board_ext.h"
 #define MOD_W30_CTORS { modw30_reset, 0 }
+#define MOD_BOARD_DLLS(X) \
+    X(modw30, "dll/modw30dll.rel", modw30_prolog, modw30_epilog, "modw30dll", MODW30, MOD_W30_CTORS)
+#else
+#define MOD_BOARD_DLLS(X)
+#endif
 /* MP7 8-player minigames (mp7/rel), rows written by porting/mg7port.py. */
 /* mg7port begin */
 #define MP7_CTORS { 0 }
@@ -554,7 +560,7 @@ extern void modw30_reset(void);
     X(mp4m418, "dll/mp4m418dll.rel", mp4m418_prolog, mp4m418_epilog, "mp4m418dll", MP4M418, MP4_M418_CTORS) \
     X(mp4m413, "dll/mp4m413dll.rel", mp4m413_prolog, mp4m413_epilog, "mp4m413dll", MP4M413, MP4_M413_CTORS) \
     X(mp4w01, "dll/mp4w01dll.rel", mp4w01_prolog, mp4w01_epilog, "mp4w01dll", MP4W01, MP4_W01_CTORS) \
-    X(modw30, "dll/modw30dll.rel", modw30_prolog, modw30_epilog, "modw30dll", MODW30, MOD_W30_CTORS)
+    MOD_BOARD_DLLS(X)
 #define MP6_COVERAGE_DLLS(X) \
     X(mdmic, "dll/mdmicdll.rel", mdmic_prolog, mdmic_epilog, "mdmicdll", MDMIC, MP6_OWNER_CTORS(mdmic)) \
     X(mdbank, "dll/mdbankdll.rel", mdbank_prolog, mdbank_epilog, "mdbankdll", MDBANK, MP6_OWNER_CTORS(mdbank)) \
@@ -1160,10 +1166,13 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
     case DLL_w10dll: board = 9; break;
     case DLL_w11dll: board = 10; break;
     case DLL_mp4w01dll: board = 0; break; /* MP4: rebuilt board, uses slot 0's tables for now */
+#ifndef MP6_NO_CUSTOM_BOARDS
     case DLL_modw30dll: board = -1; break; /* custom board: its settings name the slot */
+#endif
     default: return;
     }
     mbSavePartyInit(FALSE, TRUE, 0, 20, 0, 0, 0, 0);
+#ifndef MP6_NO_CUSTOM_BOARDS
     if (board < 0) {
         /* Custom board: MP6_MOD_BOARD=n (or 3n) picks w3n, else the first one found. The
          * board module falls back the same way when n does not exist. */
@@ -1175,6 +1184,7 @@ static void mp6_dll_bridge_selftest_board(OMOVL overlay)
         mbExtActiveSet(n);
         board = ModBoardBaseGet(n);
     }
+#endif
     GwSystem.boardNo = board;
     _ClearFlag(FLAG_BOARD_SAVEINIT);
     /* MP6_TEST_BOARD_QUICK=1: skip the board's opening (star intro, turn

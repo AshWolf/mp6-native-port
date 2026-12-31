@@ -1951,6 +1951,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/mp4/mp4_probe.c",  # MP4: MP6_TEST_MP4_PROBE data/model probe (no-op unless set)
     "src/mp4/board_pictures.c",  # custom boards: their own card, splash, sign and logo in MP6's menus
     "src/mp4/result_picture.c",  # custom boards: their own picture behind the minigame results
+    "src/board_ext/no_boards.c",  # --no-custom-boards only: MP6's own answers instead
     "src/hsf/hsf_load_native.c",  # real HSF (3D scene) deserializer
     "src/hsf/mp6_hsf_dl_dump.c",  # MP6_DL_DUMP diagnostics for game/hsfdraw.c DL builds
     "src/hsf/mp6_native_mesh.c",  # native renderer: display lists -> native geometry (pure data)
@@ -2133,7 +2134,8 @@ PLATFORM_AURORA_ONLY = [
 def mode_suffix_for_stamp(args):
     """Distinct stamp TU per build mode so headless/windowed (and the fiber
     A/B lever) never share a cached stamp object."""
-    return ("_headless" if args.headless else "_aurora") + ("_corofib" if getattr(args, "coro_fibers", False) else "")
+    return (("_headless" if args.headless else "_aurora") + ("_corofib" if getattr(args, "coro_fibers", False) else "")
+            + ("" if getattr(args, "custom_boards", True) else "_noboards"))
 
 
 def _ar_has_section(archive_path, section_name, max_objects=40):
@@ -2267,7 +2269,12 @@ def native_rel_sources():
     return sources
 
 
-def collect_units(headless, coro_fibers=False, android=False):
+# Compiled only with custom boards (the rest of them: tools/native_mp4.py), and what stands in without.
+CUSTOM_BOARD_SOURCES = {"src/mp4/board_pictures.c", "src/mp4/result_picture.c", "src/gx/ui/board_banner.cpp"}
+NO_CUSTOM_BOARD_SOURCES = {"src/board_ext/no_boards.c"}
+
+
+def collect_units(headless, coro_fibers=False, android=False, custom_boards=True):
     """Returns a list of (abs_src_path, extra_flags, obj_name, flavor) --
     `flavor` picks the BASE flag set in compile_one(): "common" ->
     COMMON_FLAGS (decomp -I's, -include dolphin_compat.h -- game/REL
@@ -2311,7 +2318,7 @@ def collect_units(headless, coro_fibers=False, android=False):
             flavor = "rel_cpp" if rel.endswith(".cpp") else "common"
         units.append((abs_path, flags, obj_name, flavor))
     if not android:  # local mod: MP4 modules ("mp4" flavor, see tools/native_mp4.py)
-        for abs_path, flags, obj_name, flavor in native_mp4.units():
+        for abs_path, flags, obj_name, flavor in native_mp4.units(custom_boards):
             units.append((abs_path, flags, obj_name, flavor))
         for abs_path, flags, obj_name, flavor in native_mp7.units():
             units.append((abs_path, flags, obj_name, flavor))
@@ -2355,8 +2362,9 @@ def collect_units(headless, coro_fibers=False, android=False):
         tools_only.update({"src/diag/test_capsule_sweep.c", "src/audio/wav_writer.c"})
         if not headless:
             tools_only.update({"src/os/board_runtime.c", "src/os/input_script.c"})
+    left_out = NO_CUSTOM_BOARD_SOURCES if custom_boards else CUSTOM_BOARD_SOURCES
     for rel in PLATFORM_SOURCES_COMMON:
-        if not diagnostics and rel in tools_only:
+        if rel in left_out or (not diagnostics and rel in tools_only):
             continue
         if android and rel == "src/host/host_win32.c":
             rel = "src/host/host_android.c"  # the one backend swap (see docstring)
@@ -2367,6 +2375,10 @@ def collect_units(headless, coro_fibers=False, android=False):
             # The pure-C stats view consumes Aurora's public timestamp ABI.
             # Keep original SDK headers first; only this TU needs this include.
             flags += ["-idirafter", AURORA_INCLUDE]
+        if not custom_boards and rel == "src/os/dll_bridge.c":
+            # The one file that differs; its own object name, so both builds keep their objects.
+            flags.append("-DMP6_NO_CUSTOM_BOARDS")
+            base += "_noboards"
         units.append((abs_path, flags, f"plat_{base}{mode_suffix}.o", "common"))
 
     if headless:
@@ -2392,7 +2404,7 @@ def collect_units(headless, coro_fibers=False, android=False):
 
     if not headless:
         for rel in PLATFORM_AURORA_ONLY:
-            if not diagnostics and rel in tools_only:
+            if rel in left_out or (not diagnostics and rel in tools_only):
                 continue
             # the .cpp launcher/onboarding TUs
             # now compile on the android --windowed row too (an earlier
@@ -3804,9 +3816,14 @@ def main():
                           "self-allocate an OS stack not guaranteed below 4GB; the minicoro backend "
                           "puts every HuPrc process stack in the low-4GB arena. Emits a separate "
                           "'_corofib'-suffixed exe/objects so both backends can be A/B'd side by side.")
+    ap.add_argument("--no-custom-boards", dest="custom_boards", action="store_false",
+                     help="Leave the custom boards out (mp4/boards/custom and what only they need): MP6 as "
+                          "it is, in a folder of its own, e.g. build/release-noboards.")
     args = ap.parse_args()
     if args.portable and (args.target != "win-x86_64" or args.headless or args.configuration != "release"):
         ap.error("--portable requires a windowed Windows --configuration release build")
+    if not args.custom_boards and args.target != "win-x86_64":
+        ap.error("--no-custom-boards is only available for Windows builds")
     if args.output_dir and args.target != "win-x86_64":
         ap.error("--output-dir is only available for Windows builds")
 
@@ -3843,6 +3860,8 @@ def main():
     output_dir = BUILD_DIR
     if args.configuration == "release":
         output_dir = os.path.join(BUILD_DIR, "release-headless" if args.headless else "release")
+    if not args.custom_boards:
+        output_dir = (os.path.join(BUILD_DIR, "debug") if output_dir == BUILD_DIR else output_dir) + "-noboards"
     if args.output_dir:
         output_dir = os.path.abspath(args.output_dir)
     out_exe = os.path.join(
@@ -3881,7 +3900,7 @@ def main():
             print(f"[FATAL] Aurora artifact provenance failed: {exc}")
             return 1
 
-    units = collect_units(args.headless, args.coro_fibers)
+    units = collect_units(args.headless, args.coro_fibers, custom_boards=args.custom_boards)
     _reset_fingerprint_caches()
     print(f"Mode: {'--headless (null platform only)' if args.headless else 'aurora (default)'}"
           f"{' [coro=fibers]' if args.coro_fibers else ' [coro=arena/minicoro]'}")

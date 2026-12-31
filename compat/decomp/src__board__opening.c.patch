@@ -73,7 +73,7 @@
 +#define OpeningTurnOrderReport(phase, diceTbl) ((void)0)
 +#endif
 +
-+/* MOD: custom boards (mp4/boards/custom/board.c) greet with their own message and skip the
++/* MOD: a board can greet with its own message and skip the
 + * board-name banner, which only has art for MP6's boards. Like the music override, it belongs to
 + * the overlay that set it. */
 +static u32 openingWelcomeMes;
@@ -90,7 +90,7 @@
 +    return openingWelcomeOvl == omcurovl && openingWelcomeMes != 0;
 +}
 +
-+/* MOD: a custom board's own host for the opening (mp4/boards/custom/lines.c), or MP6's. */
++/* MOD: a board's own host for the opening, or MP6's. */
 +static MBMODELID (*openingHostCreate)(void);
 +static void (*openingHostMotion)(MBMODELID id, int motion);
 +static void (*openingHostVoice)(int cue);

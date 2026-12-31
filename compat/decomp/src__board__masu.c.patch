@@ -86,7 +86,7 @@
 +        masuP->capsuleNo = MASU_CAPSULE_REF(masuP->id); /* STARLIT: ids past the save table */
 @@ -339,0 +382,16 @@
 +/* STARLIT: type 6 is MP6's DK space by day and Bowser space by night. A board can pin one to its
-+ * own event whatever the time (custom boards: space board w38's A2 Bowser, M5 DK) with these mAttr
++ * own event whatever the time with these mAttr
 + * bits; TRUE = DK. */
 +#define MASU_MATTR_PIN_DK 0x08000000
 +#define MASU_MATTR_PIN_KOOPA 0x10000000

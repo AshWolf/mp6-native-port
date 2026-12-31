@@ -63,7 +63,7 @@
 +        objNo = ZtarPlayerCreate(playerNo, pos);
 @@ -2575,0 +2609,28 @@
 +
-+/* STARLIT: a board that moves a space (Aurora Lane Galaxy's turning station) keeps the Star or Ztar
++/* STARLIT: a board that moves a space keeps the Star or Ztar
 + * over it: their objects follow the space's position across the board (height unchanged). */
 +void mbStarMasuObjFollow(int masuId)
 +{

@@ -159,8 +159,8 @@
 @@ -3512,0 +3585 @@
 +                capSelectDepth--;
 @@ -3576,0 +3650,8 @@
-+    /* STARLIT: on a small board an orb's range can cover a whole loop of spaces (Aurora Lane
-+     * Galaxy's areas are 16-space loops), and when the target isn't on it this search, which has no
++    /* STARLIT: on a small board an orb's range can cover a whole loop of spaces (say 16
++     * of them), and when the target isn't on it this search, which has no
 +     * visited check, went round the loop until the coroutine stack overflowed and the game quit
 +     * without a word. MP6's own routes are far shorter than this. */
 +    if (depth >= CAP_COM_PATH_MAX) {
@@ -172,8 +172,8 @@
 -    if (masuId == targetId) {
 +    depth++;    if (masuId == targetId) {
 @@ -3697,0 +3778,8 @@
-+    /* STARLIT: on a small board an orb's range can cover a whole loop of spaces (Aurora Lane
-+     * Galaxy's areas are 16-space loops), and when the target isn't on it this search, which has no
++    /* STARLIT: on a small board an orb's range can cover a whole loop of spaces (say 16
++     * of them), and when the target isn't on it this search, which has no
 +     * visited check, went round the loop until the coroutine stack overflowed and the game quit
 +     * without a word. MP6's own routes are far shorter than this. */
 +    if (depth >= CAP_COM_PATH_MAX) {

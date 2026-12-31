@@ -368,7 +368,7 @@ static void mod_release(ModFile *m)
     if (m->disc.users > 0) m->disc.users--;
 }
 
-/* Plain reads of small mod-folder files (custom board settings, src/mp4/mod_board.c). These
+/* Plain reads of small mod-folder files (a custom board's settings). These
  * bypass the DVD slot table so checking for a file never uses up a slot. */
 int mod_file_read(const char *relPath, void *dst, int cap)
 {

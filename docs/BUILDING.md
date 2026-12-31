@@ -75,7 +75,8 @@ the remaining CPU count.
 
 Useful flags: `--clean`, `-j N`, `--link-only`, `--coro-fibers` (A/B
 lever: win32-fiber coroutine backend instead of the default arena-backed
-minicoro; separate `_corofib`-suffixed outputs).
+minicoro; separate `_corofib`-suffixed outputs), `--no-custom-boards`
+(Windows: MP6 without the custom boards, in `build/release-noboards/`).
 
 The build pipeline stages everything under `build/`: `patched-src/` (the
 decomp sources with `compat/decomp/` applied — the decomp checkout is

@@ -1,6 +1,6 @@
 /* MP6 native port -- a custom board's own recordings: 16-bit stereo WAV files at the mixer's rate, beside the board's
- * file (files/data/<name>.wav of the mod folder), played as they are. For what the game's own effects cannot do:
- * porting/village/awaken_sound.py mixes Chrismouth's awakening scene into four of them.
+ * file (files/data/<name>.wav of the mod folder), played as they are. For what the game's own effects cannot do,
+ * such as a whole scene's sound mixed beforehand.
  *
  * They are loaded before they are needed and let go after, by the game thread; the mixer only reads. Like a costume's
  * voice lines (costume_voice.c) they are not part of a save state.
