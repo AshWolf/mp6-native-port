@@ -15,6 +15,7 @@
 #include "msm_se.h"
 #include "string.h"
 #include <math.h>
+#include <stdlib.h>
 
 #include "space_fx.h"
 
@@ -101,6 +102,7 @@ static ICE ice[ICE_MAX]; /* hailstones; they come round again when they land */
 static int iceNum;
 static int tornadoSe = -1;
 static float viewZoom;
+static void TornadoFill(s16 mdl);
 static HuVecF viewRot, viewOfs;
 
 static OMOBJ *LayerGet(int layer)
@@ -260,6 +262,248 @@ static void EmitTick(EMITTER *e)
     e->tick++;
 }
 
+/* ---- The planets' own weather ----
+ * Tornadoes wander over the green planet, lightning plays over the gas giant, sand rolls over the desert
+ * planet and ice falls on the ice planet. Everything comes and goes at random and never stops for good. It
+ * shares the dust and ball layers with the effects and loads its models once. */
+
+#define AMB_TORNADO 3
+#define AMB_BOLT 3
+#define AMB_ICE 7
+#define AMB_CLOUD 4
+enum { AMB_S, AMB_R, AMB_A, AMB_M, AMB_NUM };
+typedef struct {
+    s16 mdl;
+    int tick, life, rest;
+    float lat, lon, dLat, dLon, size; /* on the planet: from its top, and round it; radians */
+} AMBTHING;
+static BOOL ambF;
+static HuVecF ambC[AMB_NUM];
+static float ambR[AMB_NUM], ambFace[AMB_NUM]; /* ambFace: the side the camera sees, from the south */
+static AMBTHING ambTornado[AMB_TORNADO], ambBolt[AMB_BOLT], ambCloud[AMB_CLOUD];
+static ICE ambIce[AMB_ICE];
+static int ambGust, ambGustLong, ambGustRest;
+static float ambGustDir;
+
+static void AmbSpot(int area, float lat, float lon, float up, HuVecF *out)
+{
+    float r = ambR[area] + up;
+
+    out->x = ambC[area].x + r * sinf(lat) * cosf(lon);
+    out->y = ambC[area].y + r * cosf(lat);
+    out->z = ambC[area].z + r * sinf(lat) * sinf(lon);
+}
+
+/* A place on the side of the planet the players see. */
+static void AmbSpotPick(int area, float latMax, float *lat, float *lon)
+{
+    *lat = latMax * sqrtf(FxRand());
+    *lon = ambFace[area] + FxRange(-1.5f, 1.5f);
+}
+
+static void AmbIceDrop(ICE *s)
+{
+    float lat, lon;
+
+    AmbSpotPick(AMB_M, 0.95f, &lat, &lon);
+    AmbSpot(AMB_M, lat, lon, 0.0f, &s->pos);
+    s->tilt = s->pos.y; /* where it lands */
+    s->pos.y += FxRange(500.0f, 1100.0f);
+    s->fall = FxRange(13.0f, 20.0f);
+    s->turn = FxRange(0.0f, 360.0f);
+}
+
+static void AmbTornadoTick(AMBTHING *t)
+{
+    HuVecF pos;
+    float k;
+
+    if (t->rest > 0) {
+        if (--t->rest == 0) {
+            t->tick = 0;
+            t->life = (int)FxRange(420.0f, 1000.0f);
+            t->size = FxRange(1.3f, 2.3f);
+            AmbSpotPick(AMB_S, 0.55f, &t->lat, &t->lon);
+            t->lat += 0.45f; /* clear of the house on top */
+            t->lon = ambFace[AMB_S] + ((int)(t - ambTornado) - 1) * 1.0f + FxRange(-0.3f, 0.3f); /* each its own ground */
+            t->dLat = FxRange(-0.0006f, 0.0006f);
+            t->dLon = FxRange(0.0008f, 0.0020f) * (FxRand() < 0.5f ? -1.0f : 1.0f);
+            mbObjDispSet(t->mdl, TRUE);
+        } else {
+            return;
+        }
+    }
+    t->tick++;
+    t->lat += t->dLat;
+    t->lon += t->dLon;
+    k = t->tick < 50 ? t->tick / 50.0f : t->life - t->tick < 50 ? (t->life - t->tick) / 50.0f : 1.0f;
+    k = k < 0.02f ? 0.02f : Ease(k);
+    AmbSpot(AMB_S, t->lat, t->lon, -20.0f, &pos);
+    mbObjPosSetV(t->mdl, &pos);
+    mbObjScaleSet(t->mdl, t->size * (0.4f + 0.6f * k), t->size * k, t->size * (0.4f + 0.6f * k));
+    if (t->tick % 3 == 0) {
+        float a = FxRange(0.0f, 2.0f * PI_F), r = 45.0f * t->size;
+
+        Puff(LAYER_DUST, pos.x + r * cosf(a), pos.y + 14.0f, pos.z + r * sinf(a), 3.0f * sinf(a), FxRange(1.0f, 3.0f),
+            -3.0f * cosf(a), 24, FxRange(45.0f, 85.0f), 0.0f, 205, 215, 180, (u8)(100.0f * k));
+    }
+    if (t->tick >= t->life) {
+        mbObjDispSet(t->mdl, FALSE);
+        t->rest = (int)FxRange(60.0f, 360.0f);
+    }
+}
+
+/* A storm cloud drifts over the gas giant; the bolts come down out of the clouds. */
+static void AmbCloudTick(AMBTHING *t)
+{
+    HuVecF pos;
+
+    if (t->tick-- <= 0) {
+        t->tick = (int)FxRange(500.0f, 1100.0f);
+        AmbSpotPick(AMB_R, 0.85f, &t->lat, &t->lon);
+        t->dLon = FxRange(-0.0006f, 0.0006f);
+    }
+    t->lon += t->dLon;
+    if (t->tick % 5 != 0) {
+        return;
+    }
+    AmbSpot(AMB_R, t->lat, t->lon, 620.0f, &pos);
+    Puff(LAYER_DUST, pos.x + FxRange(-280.0f, 280.0f), pos.y + FxRange(-35.0f, 35.0f), pos.z + FxRange(-150.0f, 150.0f),
+        FxRange(-0.4f, 0.4f), 0.0f, 0.0f, 90, FxRange(280.0f, 460.0f), 0.0f, 58, 48, 92, 165);
+}
+
+static void AmbBoltTick(AMBTHING *t)
+{
+    HuVecF pos;
+    int i;
+
+    if (t->tick > 0) {
+        if (--t->tick == 0) {
+            mbObjDispSet(t->mdl, FALSE);
+        }
+        return;
+    }
+    if (--t->rest > 0) {
+        return;
+    }
+    {
+        const AMBTHING *c = &ambCloud[(int)(FxRand() * AMB_CLOUD) % AMB_CLOUD];
+
+        AmbSpot(AMB_R, c->lat + FxRange(-0.08f, 0.08f), c->lon + FxRange(-0.10f, 0.10f), -10.0f, &pos);
+    }
+    mbObjPosSetV(t->mdl, &pos);
+    mbObjScaleSet(t->mdl, 1.3f, 0.62f, 1.3f);
+    mbObjMotionTimeSet(t->mdl, 0.0f);
+    mbObjMotionSpeedSet(t->mdl, 2.0f);
+    mbObjDispSet(t->mdl, TRUE);
+    Puff(LAYER_DUST, pos.x, pos.y + 640.0f, pos.z, 0.0f, 0.0f, 0.0f, 12, 900.0f, 0.0f, 235, 235, 255, 170);
+    for (i = 0; i < 9; i++) { /* the bolt's top is cut off flat: the cloud it comes out of hides that */
+        Puff(LAYER_DUST, pos.x + FxRange(-170.0f, 170.0f), pos.y + FxRange(690.0f, 790.0f), pos.z + FxRange(20.0f, 110.0f),
+            0.0f, 0.0f, 0.0f, 70, FxRange(260.0f, 380.0f), 0.0f, 58, 48, 92, 230);
+    }
+    t->tick = 34;
+    t->rest = FxRand() < 0.45f ? (int)FxRange(8.0f, 30.0f) : (int)FxRange(120.0f, 420.0f); /* often two or three together */
+}
+
+/* Gusts: a front of sand that rolls over the ball, then a lull. */
+static void AmbSandTick(void)
+{
+    int i;
+
+    if (ambGustRest > 0) {
+        if (--ambGustRest == 0) {
+            ambGust = ambGustLong = (int)FxRange(240.0f, 380.0f);
+            ambGustDir = FxRange(0.0f, 2.0f * PI_F);
+        }
+        return;
+    }
+    if (--ambGust <= 0) {
+        ambGustRest = (int)FxRange(50.0f, 200.0f);
+        return;
+    }
+    for (i = 0; i < 4; i++) {
+        HuVecF pos;
+        float a, b, up, nx, ny, nz, dx = cosf(ambGustDir), dz = sinf(ambGustDir), v = FxRange(7.0f, 13.0f), d;
+        u8 shade = (u8)FxRange(0.0f, 40.0f);
+
+        /* the front is a line across the wind that goes over the ball from one side to the other */
+        a = 1.4f - 2.8f * ambGust / ambGustLong - 0.45f * FxRand() * FxRand();
+        b = FxRange(-1.35f, 1.35f);
+        nx = dx * sinf(a) - dz * sinf(b) * cosf(a);
+        ny = cosf(a) * cosf(b);
+        nz = dz * sinf(a) + dx * sinf(b) * cosf(a);
+        up = ambR[AMB_A] + FxRange(8.0f, 60.0f);
+        pos.x = ambC[AMB_A].x + up * nx;
+        pos.y = ambC[AMB_A].y + up * ny;
+        pos.z = ambC[AMB_A].z + up * nz;
+        d = dx * nx + dz * nz; /* along the ground: the wind less the part that points into or out of it */
+        Puff(LAYER_DUST, pos.x, pos.y, pos.z, v * (dx - d * nx), v * (-d * ny), v * (dz - d * nz), 42,
+            FxRange(120.0f, 260.0f), 0.0f, (u8)(214 + shade), (u8)(176 + shade), (u8)(112 + shade), (u8)FxRange(110.0f, 180.0f));
+    }
+}
+
+static void AmbIceTick(int tick)
+{
+    int i, k;
+
+    for (i = 0; i < AMB_ICE; i++) {
+        ICE *s = &ambIce[i];
+
+        s->pos.y -= s->fall;
+        s->turn = fmodf(s->turn + 6.0f, 360.0f);
+        if (s->pos.y < s->tilt) {
+            for (k = 0; k < 4; k++) {
+                float a = FxRange(0.0f, 2.0f * PI_F), v = FxRange(3.0f, 8.0f);
+
+                Puff(LAYER_BALL, s->pos.x, s->tilt + 10.0f, s->pos.z, v * cosf(a), FxRange(5.0f, 10.0f), v * sinf(a), 20,
+                    FxRange(16.0f, 32.0f), 0.8f, 200, 232, 255, 240);
+            }
+            AmbIceDrop(s);
+        }
+        mbObjPosSetV(s->mdl, &s->pos);
+        mbObjRotSet(s->mdl, 20.0f, s->turn, 12.0f);
+    }
+    if (tick & 1) { /* snow between the lumps */
+        HuVecF pos;
+        float lat, lon;
+
+        AmbSpotPick(AMB_M, 1.1f, &lat, &lon);
+        AmbSpot(AMB_M, lat, lon, 420.0f, &pos);
+        Puff(LAYER_BALL, pos.x + 60.0f, pos.y, pos.z, -1.0f, -6.0f, 0.0f, 68, FxRange(12.0f, 24.0f), 0.0f, 240, 248, 255, 230);
+    }
+}
+
+static void AmbTick(void)
+{
+    static int tick;
+    BOOL seenF[AMB_NUM];
+    int i;
+
+    for (i = 0; i < AMB_NUM; i++) { /* nothing is spent on a planet that is off the screen */
+        seenF[i] = mbCameraCullCheck(&ambC[i], ambR[i] + 900.0f);
+    }
+    tick++;
+    if (seenF[AMB_S]) {
+        for (i = 0; i < AMB_TORNADO; i++) {
+            AmbTornadoTick(&ambTornado[i]);
+        }
+    }
+    if (seenF[AMB_R]) {
+        for (i = 0; i < AMB_CLOUD; i++) {
+            AmbCloudTick(&ambCloud[i]);
+        }
+        for (i = 0; i < AMB_BOLT; i++) {
+            AmbBoltTick(&ambBolt[i]);
+        }
+    }
+    if (seenF[AMB_A]) {
+        AmbSandTick();
+    }
+    if (seenF[AMB_M]) {
+        AmbIceTick(tick);
+    }
+}
+
 static void FxExec(OMOBJ *obj)
 {
     int i;
@@ -270,7 +514,11 @@ static void FxExec(OMOBJ *obj)
         memset(layerObj, 0, sizeof(layerObj));
         memset(emitter, 0, sizeof(emitter));
         iceNum = 0;
+        ambF = FALSE;
         return;
+    }
+    if (ambF) {
+        AmbTick();
     }
     for (i = 0; i < EMIT_MAX; i++) {
         if (emitter[i].kind != EMIT_NONE) {
@@ -282,7 +530,7 @@ static void FxExec(OMOBJ *obj)
         if (layerObj[i] == NULL) {
             continue;
         }
-        if (busyF || mbev_CapEffGlowDispGet(layerObj[i]) > 0) {
+        if (busyF || (ambF && i != LAYER_LIGHT) || mbev_CapEffGlowDispGet(layerObj[i]) > 0) {
             layerIdle[i] = 0;
         } else if (++layerIdle[i] > LAYER_IDLE) {
             mbev_CapEffGlowKill(layerObj[i]);
@@ -364,8 +612,89 @@ static void IceStart(const EMITTER *e, BOOL crystalF)
     }
 }
 
+/* Tests: a long look at one planet, once, on the first turn (the board is still black when it starts). */
+static void AmbTestView(void)
+{
+    static BOOL doneF;
+    static const char areas[] = "SRAM";
+    const char *v = getenv("SPACE_TEST_VIEW"); /* S|R|A|M */
+    const char *a = v != NULL && *v != 0 ? strchr(areas, *v) : NULL;
+
+    if (a != NULL && !doneF) {
+        doneF = TRUE;
+        HuVecF pos = ambC[(int)(a - areas)];
+
+        pos.y += ambR[(int)(a - areas)] * 0.8f;
+        FxViewWide(&pos, -35.0f, 3600.0f, 1);
+        mp6_event_post("space.fx", 0, "view");
+        FxWait(900);
+    }
+}
+
+void FxAmbientStart(s16 (*planet)[4])
+{
+    int mot[3] = { DATA_TORNADO_MOT_A, DATA_TORNADO_MOT_B, -1 };
+    int i;
+
+    if (ambF) {
+        AmbTestView();
+        return;
+    }
+    if (planet[0][3] <= 0) {
+        return;
+    }
+    for (i = 0; i < AMB_NUM; i++) {
+        ambC[i].x = planet[i][0];
+        ambC[i].y = planet[i][1];
+        ambC[i].z = planet[i][2];
+        ambR[i] = planet[i][3];
+        ambFace[i] = atan2f(1.0f, ambC[i].x < 0.0f ? 0.45f : -0.45f); /* a little towards the board */
+    }
+    memset(ambCloud, 0, sizeof(ambCloud));
+    for (i = 0; i < AMB_TORNADO; i++) {
+        ambTornado[i].mdl = mbObjCreate(DATA_TORNADO, mot, FALSE);
+        if (ambTornado[i].mdl <= 0) {
+            return;
+        }
+        TornadoFill(ambTornado[i].mdl);
+        mbObjLayerSet(ambTornado[i].mdl, 3);
+        mbObjMotionSet(ambTornado[i].mdl, 1, MOT_LOOP);
+        mbObjDispSet(ambTornado[i].mdl, FALSE);
+        ambTornado[i].rest = 1 + 70 * i;
+    }
+    for (i = 0; i < AMB_BOLT; i++) {
+        ambBolt[i].mdl = mbObjCreate(DATA_BOLT, NULL, FALSE);
+        if (ambBolt[i].mdl <= 0) {
+            return;
+        }
+        mbObjLayerSet(ambBolt[i].mdl, 3);
+        mbObjDispSet(ambBolt[i].mdl, FALSE);
+        ambBolt[i].tick = 0;
+        ambBolt[i].rest = 60 + 50 * i;
+    }
+    for (i = 0; i < AMB_ICE; i++) {
+        ambIce[i].mdl = mbObjCreate(DATA_ICE, NULL, FALSE);
+        if (ambIce[i].mdl <= 0) {
+            return;
+        }
+        IceLighten(ambIce[i].mdl);
+        mbObjMotionSpeedSet(ambIce[i].mdl, 0.0f);
+        mbObjScaleSet(ambIce[i].mdl, 0.8f, 0.8f, 0.8f);
+        AmbIceDrop(&ambIce[i]);
+        ambIce[i].pos.y += 120.0f * i;
+        mbObjPosSetV(ambIce[i].mdl, &ambIce[i].pos);
+    }
+    LayerGet(LAYER_DUST);
+    LayerGet(LAYER_BALL);
+    ambGust = 0;
+    ambGustRest = 20;
+    ambF = TRUE;
+    mp6_event_post("space.fx", 0, "ambient");
+}
+
 void FxInit(void)
 {
+    ambF = FALSE;
     memset(layerObj, 0, sizeof(layerObj));
     memset(emitter, 0, sizeof(emitter));
     tornadoMdl = whirlMdl = -1;
@@ -376,6 +705,7 @@ void FxInit(void)
 
 void FxKill(void)
 {
+    ambF = FALSE;
     memset(layerObj, 0, sizeof(layerObj));
     memset(emitter, 0, sizeof(emitter));
     tornadoMdl = whirlMdl = -1;

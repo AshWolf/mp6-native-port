@@ -4,9 +4,9 @@
  * (station, ring lanes, Bowser's airship, moons) sit round a centre that is a sun by day and a black
  * hole by night. This file adds the board's own rules to the generic custom board:
  *
- *   - Rainbow Road is night only (row 2) and two-way: a player gets on at either end of a crossing
- *     and walks it either way, never turning back on it. By day its links are cut and its spaces
- *     hidden. Anyone still on it at dawn is fished out by Lakitu: 10 coins (or all they have), and
+ *   - Rainbow Road is night only (row 2). Each crossing has two lanes, one for each direction (the
+ *     sidecar lists every lane as a road of its own), and nobody who has just stepped off one can
+ *     take the other straight back. By day its links are cut and its spaces hidden. Anyone still on it at dawn is fished out by Lakitu: 10 coins (or all they have), and
  *     back to the end they got on at. The day/night models are the generic day_models /
  *     night_models settings (row 1).
  *   - The station (layout v2: an outer ring and a hub ring, joined by ramps) turns as one piece on
@@ -37,6 +37,7 @@
  *   SPACE_TEST_ODDS=bad|good rings and moons always roll that result
  *   SPACE_TEST_ROAD=coins|orb|boost|chomp  Rainbow Road Happenings always give that
  *   SPACE_TEST_AS=S|R|M      every Happening off the road plays that area's weather
+ *   SPACE_TEST_VIEW=S|R|A|M  the game opens with a look at that planet and its weather
  *   SPACE_TEST_COINS=n       every player starts with n coins
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
@@ -97,6 +98,7 @@ extern void mbev_ShopPosRefresh(void);       /* shopevent.c patch */
 #define SHOP_MAX 4
 #define SPACE_CAP 512    /* spaces whose own links are kept (the road's ends are rebuilt from them) */
 #define MASU_MATTR_HIDE 0x40000000      /* same bit board.c uses for dark rooms */
+#define MASU_MATTR_ZTAR 0x00800000      /* masu.c patch: drawn as MP6's Ztar space, whatever its type */
 #define MASU_MATTR_PIN_DK 0x08000000    /* masu.c patch: type 6 always DK */
 #define MASU_MATTR_PIN_KOOPA 0x10000000 /* masu.c patch: type 6 always Bowser */
 #define MASU_FLAG_SHOP_STAND 0x0020     /* MP6's shop path link (shopevent.c SHOP_MASU_ATTR_PATH_LINK) */
@@ -136,6 +138,7 @@ typedef struct {
     s16 pinned[4][2];            /* space, 1 DK / 2 Bowser */
     int pinnedNum;
     int priceZtar, priceShuttle;
+    s16 planet[AREA_NUM][4];     /* the scenery planets: centre x y z, radius */
     char name[MASU_MAX + 1][6];  /* design names, for the log */
 } SPACEDATA;
 
@@ -161,8 +164,8 @@ static HuVecF stationPos[STATION_MAX]; /* their positions as built */
 static int stationIdNum;
 static u8 baseLinkNum[SPACE_CAP];   /* area spaces' own links (no road links), as built */
 static u16 baseLink[SPACE_CAP][MASU_LINK_MAX];
-static s8 crossDir[CROSS_MAX];      /* night: each crossing leads away from end[crossDir] */
-static s8 roadExit[GW_PLAYER_MAX];  /* the crossing a player just stepped off (no turning back), -1 */
+static BOOL laneShut[CROSS_MAX];    /* night: the lane straight back, for the player whose turn it is */
+static s8 roadExit[GW_PLAYER_MAX];  /* the lane a player just stepped off (no turning back), -1 */
 static char mesBuf[4][256];
 static int mesNo;
 static BOOL dumpedF;
@@ -439,6 +442,13 @@ static BOOL SidecarRead(void)
         sd.pinnedNum = JsonIndexWords(vb, ve, sd.pinned, 4);
     }
     MoversRead(text, end);
+    if (JsonIdsKey(text, end, "planets", &sd.planet[0][0], AREA_NUM * 4) == AREA_NUM * 4) {
+        for (a = 0; a < AREA_NUM * 4; a++) {
+            (&sd.planet[0][0])[a]--; /* JsonIds counts from 1 */
+        }
+    } else {
+        memset(sd.planet, 0, sizeof(sd.planet));
+    }
     sd.priceZtar = 5; /* the sidecar's prices.ztar wins */
     sd.priceShuttle = 10;
     if (JsonGet(text, end, "prices", &vb, &ve)) {
@@ -658,11 +668,10 @@ static void OrbGain(int p)
     Mp4OrbGive(p, capsuleNo);
 }
 
-/* ---- Rainbow Road (row 2): night only, two-way ----
- * The road links both ways in the space file, but MP6's walking and searches want links that only
- * lead on. So each crossing leads one way at a time, away from end[crossDir], and is pointed for
- * the player whose turn it is: away from the end they stand at, or the way they are walking on it,
- * never back onto the crossing they just stepped off. Area spaces stay one-way. */
+/* ---- Rainbow Road (row 2): night only, a lane each way ----
+ * Every lane is a road of its own from end[0] to end[1], so its links only lead on, as MP6's walking
+ * and searches want. The lane that would take the player whose turn it is straight back where they
+ * came from is shut while they stand where they got off. */
 
 static void BaseLinksSave(void)
 {
@@ -692,7 +701,7 @@ static void LinkAdd(s16 id, s16 to)
 }
 
 /* Every link that touches the road, rebuilt: area spaces get their own links back, and at night
- * each crossing leads away from end[crossDir] (ends as they meet the board now). */
+ * each lane that isn't shut is joined to the board (ends as they meet it now). */
 static void RoadLinksApply(void)
 {
     int num = mbMasuRawNumGet();
@@ -717,19 +726,13 @@ static void RoadLinksApply(void)
         CROSSING *x = &sd.cross[c];
         s16 e0 = RoadEnd(c, 0), e1 = RoadEnd(c, 1);
 
-        if (crossDir[c] == 0) {
+        if (!laneShut[c]) {
             LinkAdd(e0, x->sp[0]);
-            for (i = 0; i + 1 < x->num; i++) {
-                LinkAdd(x->sp[i], x->sp[i + 1]);
-            }
-            LinkAdd(x->sp[x->num - 1], e1);
-        } else {
-            LinkAdd(e1, x->sp[x->num - 1]);
-            for (i = x->num - 1; i > 0; i--) {
-                LinkAdd(x->sp[i], x->sp[i - 1]);
-            }
-            LinkAdd(x->sp[0], e0);
         }
+        for (i = 0; i + 1 < x->num; i++) {
+            LinkAdd(x->sp[i], x->sp[i + 1]);
+        }
+        LinkAdd(x->sp[x->num - 1], e1);
     }
 }
 
@@ -754,28 +757,19 @@ static int RoadEntryGet(int p)
     return v;
 }
 
-/* Points the crossings for player p (whose turn it is) and rebuilds the links. */
+/* Shuts the lane straight back for player p (whose turn it is) and rebuilds the links. */
 static void RoadOrient(int p)
 {
-    s16 cur;
-    int ent, c, e;
+    int c, off;
 
     if (!nightF || p < 0 || p >= GW_PLAYER_MAX) {
         return;
     }
-    cur = GwPlayer[p].masuId;
-    ent = RoadEntryGet(p);
+    RoadEntryGet(p);
+    off = roadExit[p];
     for (c = 0; c < sd.crossNum; c++) {
-        if (ent >= 0 && ent / 2 == c) {
-            crossDir[c] = (s8)(ent % 2);
-            continue;
-        }
-        for (e = 0; e < 2; e++) {
-            if (cur == RoadEnd(c, e)) {
-                /* at an end: on to the road from it, unless they just came off it here */
-                crossDir[c] = (s8)(roadExit[p] == c ? 1 - e : e);
-            }
-        }
+        laneShut[c] = off >= 0 && GwPlayer[p].masuId == RoadEnd(c, 0) && sd.cross[c].end[0] == sd.cross[off].end[1] &&
+                      sd.cross[c].end[1] == sd.cross[off].end[0];
     }
     RoadLinksApply();
 }
@@ -785,18 +779,18 @@ static int SpaceMoveStart(int p, s16 id)
 {
     s16 from;
 
+    FxAmbientStart(sd.planet); /* back from a minigame in the middle of a round */
     if (!nightF || p < 0 || p >= GW_PLAYER_MAX) {
         return 0;
     }
     from = GwPlayer[p].masuId;
     if (OnRoad(id) && !OnRoad(from)) {
         int c = RoadCrossOf(id);
-        int e = from == RoadEnd(c, 1) ? 1 : 0;
 
-        save->roadEntry[p] = (u8)(1 + c * 2 + e);
+        save->roadEntry[p] = (u8)(1 + c * 2);
         roadExit[p] = -1;
-        OSReport("[SPACE] road: player %d gets on at %s, toward %s\n", p, Name(from), Name(RoadEnd(c, 1 - e)));
-        mp6_event_post("space.road", p, e == 0 ? "on-forward" : "on-reverse");
+        OSReport("[SPACE] road: player %d gets on at %s, toward %s\n", p, Name(from), Name(RoadEnd(c, 1)));
+        mp6_event_post("space.road", p, c < sd.crossNum / 2 ? "on-forward" : "on-reverse");
     } else if (!OnRoad(id) && OnRoad(from)) {
         roadExit[p] = (s8)RoadCrossOf(from);
         save->roadEntry[p] = 0;
@@ -860,6 +854,7 @@ static void SpaceTurnStart(void)
 {
     int p;
 
+    FxAmbientStart(sd.planet);
     if (!coinsDoneF) { /* test lever: after the opening, which hands out the starting coins */
         const char *v = getenv("SPACE_TEST_COINS");
 
@@ -1227,9 +1222,11 @@ int SpaceScriptStarActivate(void)
         mbStarMasuFuncSet(NULL);
     } else {
         /* The Ztar: MP6's Ztar model on the spot, but the space stays a Star space so walkers
-         * stop there (mbev_MasuMove) and CPUs head for it; the sale is ZtarSale. */
+         * stop there (mbev_MasuMove) and CPUs head for it; the sale is ZtarSale. It wears the
+         * picture of MP6's own Ztar space (type 10). */
         mbZtarMasuNextSet(starMasu);
         mbMasuTypeSet(starMasu, 7);
+        mbMasuMAttrSet(starMasu, mbMasuMAttrGet(starMasu) | MASU_MATTR_ZTAR);
         mbStarMasuFuncSet(ZtarSale);
     }
     area = AreaOf(starMasu);
@@ -1594,6 +1591,7 @@ static void ZtarMove(void)
 
     mbZtarObjClose();
     mbMasuTypeSet(starMasu, 1);
+    mbMasuMAttrSet(starMasu, mbMasuMAttrGet(starMasu) & ~MASU_MATTR_ZTAR);
     save->spot = (u8)SpotPick(area);
     OSReport("[SPACE] Ztar used: it leaves the %s\n", area >= 0 ? areaName[area] : "?");
     SpaceScriptStarActivate();
@@ -1937,7 +1935,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     }
     BaseLinksSave();
     memset(roadExit, -1, sizeof(roadExit));
-    memset(crossDir, 0, sizeof(crossDir));
+    memset(laneShut, 0, sizeof(laneShut));
     StationCollect();
     StationSpacesPose(save->turned ? 180.0f : 0.0f); /* before the shops are set up on them */
     StationPoseSet(save->turned ? 180.0f : 0.0f);
@@ -1951,7 +1949,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
         RoadSpacesShow(TRUE);
         memset(lakituPending, 0, sizeof(lakituPending));
         RoadLinksApply();
-        OSReport("[SPACE] night: Rainbow Road is open, both ways\n");
+        OSReport("[SPACE] night: Rainbow Road is open, a lane each way\n");
         mp6_event_post("space.road", 1, "night");
     }
     TestWeatherApply();

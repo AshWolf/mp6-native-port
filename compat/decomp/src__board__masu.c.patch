@@ -114,6 +114,9 @@
 +#endif
 +
 +    mp6_ao_decals(Hu3DCameraNo, FALSE);
+@@ -392 +461 @@
+-            patNo = masuPatTbl[masuP->type];
++            patNo = masuPatTbl[(masuP->mAttr & 0x00800000) ? 10 : masuP->type]; /* STARLIT: a board's own Ztar space (space.c) */
 @@ -397 +466 @@
 -                patNo = MBTimeDayGet() ? 4 : 3;
 +                patNo = MasuDonkeyCheck(masuP->mAttr) ? 4 : 3;

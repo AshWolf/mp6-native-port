@@ -9,6 +9,10 @@
 void FxInit(void); /* board start */
 void FxKill(void);
 
+/* The weather on the four scenery planets, for as long as the board is up: Station, Rings, Airship, Moons,
+ * each its centre x y z and radius. Call it from the board's process; only the first call does anything. */
+void FxAmbientStart(s16 (*planet)[4]);
+
 /* The view: pull back to see a whole planet, then return to what it was before. */
 void FxViewSave(void);
 void FxViewWide(HuVecF *pos, float pitch, float zoom, int time);
