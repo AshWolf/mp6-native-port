@@ -167,6 +167,19 @@ static BOOL dumpedF;
 static BOOL coinsDoneF;
 static s8 lakituPending[GW_PLAYER_MAX]; /* dawn: fished off the road, fee still to take */
 
+/* Scenery that moves (the sidecar's "movers"), one model each. Nothing stands on these. */
+#define MOVER_MAX 24
+#define MOVER_FIELDS 10
+typedef struct {
+    s16 model;            /* in the archive, from 0 */
+    s16 x, y, z, yaw;     /* game coordinates, degrees */
+    s16 bob, bobTicks, phase;
+    s16 spinAxis, spinTicks; /* 1 the model's own X, 2 up */
+} MOVER;
+static MOVER mover[MOVER_MAX];
+static int moverNum;
+static u32 moverTick;
+
 /* ---- Text ---- */
 
 static u32 Mes(const char *ascii)
@@ -372,6 +385,8 @@ static void CrossingsRead(const char *vb, const char *ve)
     }
 }
 
+static void MoversRead(const char *text, const char *end);
+
 static BOOL SidecarRead(void)
 {
     static char text[SIDECAR_MAX + 1];
@@ -420,6 +435,7 @@ static BOOL SidecarRead(void)
     if (JsonGet(text, end, "pinned_events", &vb, &ve)) {
         sd.pinnedNum = JsonIndexWords(vb, ve, sd.pinned, 4);
     }
+    MoversRead(text, end);
     sd.priceZtar = 5; /* the sidecar's prices.ztar wins */
     sd.priceShuttle = 10;
     if (JsonGet(text, end, "prices", &vb, &ve)) {
@@ -813,6 +829,11 @@ static void RoadDaySetup(void)
     RoadLinksApply(); /* by day: no road links */
     mbMasuDispMAttrSet(MASU_MATTR_HIDE);
     RoadSpacesShow(FALSE);
+    /* No type by day (the file's types come back with the next load): MP6 puts a floating orb over every
+     * orb space, and its Tweester drops players on any blue or red space, hidden or not. */
+    for (p = 0; p < sd.roadNum; p++) {
+        mbMasuTypeSet(sd.road[p], 0);
+    }
     for (p = 0; p < GW_PLAYER_MAX; p++) {
         int ent = RoadEntryGet(p);
 
@@ -1044,6 +1065,81 @@ static void StationSpacesPose(float deg)
         StationRotate(deg, stationPos[i].x, stationPos[i].z, &x, &z);
         mbMasuPosSet(stationId[i], x, stationPos[i].y, z);
     }
+}
+
+/* ---- Moving scenery ---- */
+
+static void MoversRead(const char *text, const char *end)
+{
+    static s16 v[MOVER_MAX * MOVER_FIELDS];
+    int n = JsonIdsKey(text, end, "movers", v, MOVER_MAX * MOVER_FIELDS) / MOVER_FIELDS;
+    int i, k;
+
+    moverNum = 0;
+    for (i = 0; i < n; i++) {
+        s16 *f = &v[i * MOVER_FIELDS];
+        MOVER *m = &mover[moverNum];
+
+        for (k = 0; k < MOVER_FIELDS; k++) {
+            f[k]--; /* JsonIds counts from 1 */
+        }
+        if (f[0] < 0 || f[0] >= ctx.modelNum) {
+            OSReport("[SPACE] mover %d: no model %d\n", i, f[0]);
+            continue;
+        }
+        m->model = f[0];
+        m->x = f[1];
+        m->y = f[2];
+        m->z = f[3];
+        m->yaw = f[4];
+        m->bob = f[5];
+        m->bobTicks = f[6];
+        m->phase = f[7];
+        m->spinAxis = f[8];
+        m->spinTicks = f[9];
+        moverNum++;
+    }
+}
+
+static void MoversPose(void)
+{
+    int i;
+
+    for (i = 0; i < moverNum; i++) {
+        const MOVER *m = &mover[i];
+        s16 mdl = ctx.modelMdl[m->model];
+        float lift = 0.0f, spin = 0.0f;
+
+        if (m->bobTicks > 0) {
+            float turn = (float)(moverTick % (u32)m->bobTicks) / m->bobTicks + m->phase / 360.0f;
+
+            lift = m->bob * sinf(turn * 2.0f * 3.14159265f);
+        }
+        if (m->spinTicks > 0) {
+            spin = 360.0f * (float)(moverTick % (u32)m->spinTicks) / m->spinTicks;
+        }
+        mbObjPosSet(mdl, m->x, m->y + lift, m->z);
+        mbObjRotSet(mdl, m->spinAxis == 1 ? spin : 0.0f, m->yaw + (m->spinAxis == 2 ? spin : 0.0f), 0.0f);
+    }
+}
+
+static void MoversExec(OMOBJ *obj)
+{
+    (void)obj;
+    if (activeF) {
+        moverTick++;
+        MoversPose();
+    }
+}
+
+static void MoversCreate(void)
+{
+    if (moverNum == 0) {
+        return;
+    }
+    MoversPose(); /* in place from the first frame */
+    omAddObjEx(mbObjMan, 0x100, 0, 0, -1, MoversExec);
+    OSReport("[SPACE] %d pieces of moving scenery\n", moverNum);
 }
 
 /* ---- Star and Ztar (row 3) ---- */
@@ -1343,6 +1439,22 @@ static int CurseComPick(int buyer)
     return best;
 }
 
+/* A used Ztar leaves for another area's spot, as the Star does when bought. The spot is shared, so the
+ * Star comes up there too at dawn. */
+static void ZtarMove(void)
+{
+    int area = AreaOf(starMasu);
+
+    mbZtarObjClose();
+    mbMasuTypeSet(starMasu, 1);
+    save->spot = (u8)SpotPick(area);
+    OSReport("[SPACE] Ztar used: it leaves the %s\n", area >= 0 ? areaName[area] : "?");
+    SpaceScriptStarActivate();
+    mbCameraFocusMasuSet(starMasu);
+    mbCameraMoveWait();
+    Say("The Ztar has moved to\nanother planet!#");
+}
+
 /* mbStarMasuFuncSet at night: runs in place of MP6's Star sale. */
 static void ZtarSale(void)
 {
@@ -1388,6 +1500,7 @@ static void ZtarSale(void)
     OSReport("[SPACE] Ztar: player %d curses the %s\n", p, areaName[area]);
     mp6_event_post("space.ztar", area, "buy");
     CurseExec(p, area);
+    ZtarMove();
     mbCameraFocusPlayerSet(p);
     mbCameraMoveWait();
 }
@@ -1673,6 +1786,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     StationCollect();
     StationSpacesPose(save->turned ? 180.0f : 0.0f); /* before the shops are set up on them */
     StationPoseSet(save->turned ? 180.0f : 0.0f);
+    MoversCreate();
     PinnedApply();
     ShopsCheck();
     if (!nightF) {
