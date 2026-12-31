@@ -1,15 +1,17 @@
 """Archive misses, a full pool and the completion callback share one ownership contract."""
 import unittest
 
-from tests.native_gameplay import function, run_c
+from tests.native_gameplay import ROOT, function, run_c
 
 
 class ArchiveLifetime(unittest.TestCase):
     def test_main_memory_and_cached_transfer(self):
         functions = '\n'.join(
             function('game/data.c', name)
-            for name in ('HuDataReadStatusGet', 'fn_80007738', 'fn_800077AC', 'fn_80007B00')
+            for name in ('HuDataDirStatGet', 'HuDataReadStatusGet', 'fn_80007738', 'fn_800077AC', 'fn_80007B00')
         )
+        headers = ''.join(f'#include "{(ROOT / "include" / name).as_posix()}"\n'
+                          for name in ('mp4_data.h', 'mp7_data.h'))
         run_c(self, r'''
 #include <assert.h>
 #include <stdlib.h>
@@ -23,6 +25,12 @@ static HUDATASTAT ReadDataStat[DATA_MAX_READSTAT];
 static int freeCount, closes;
 static void fn_800097F4(int id) { ++closes; }
 #define OSReport(...) ((void)0)
+''' + headers + r'''
+typedef struct { char *archivePath; s32 dvdEntryNumber; } DATADIRSTAT;
+static DATADIRSTAT DataDirStat[DataDirMax], Mp4DataDirStat[MP4_DIR_COUNT],
+    ModDataDirStat[MOD_DIR_COUNT], Mp7DataDirStat[MP7_DIR_COUNT];
+static int discMissing;
+static s32 DVDConvertPathToEntrynum(char *path) { return discMissing ? -1 : 1; }
 ''' + functions + r'''
 typedef unsigned AMEM_PTR;
 typedef struct Block { int dataDirId, inUse; struct Block *next; } ARMEM_BLOCK;
@@ -60,6 +68,27 @@ int main(void) {
     assert(!fn_80007B00(NULL,1<<16));
     assert(!fn_80007B00(&other,-1));
     assert(!fn_80007B00(&other,DataDirMax<<16));
+    for(int i=0;i<MP4_DIR_COUNT;++i) Mp4DataDirStat[i].dvdEntryNumber=-1;
+    discMissing=1;
+    assert(!fn_80007B00(&other,MP4_DATANUM(18,0)));
+    discMissing=0;
+    /* MP4, mod folder and MP7 archives sit above MP6's table (MP4's effect.bin is
+     * 18). Each table's first and last must register like an MP6 archive; one past must not. */
+    const int extra[]={MP4_DIR_BASE, MP4_DIR_BASE+18, MP4_DIR_BASE+MP4_DIR_COUNT-1,
+                       MOD_DIR_BASE, MOD_DIR_BASE+MOD_DIR_COUNT-1,
+                       MP7_DIR_BASE, MP7_DIR_BASE+MP7_DIR_COUNT-1};
+    for(int i=0;i<(int)(sizeof(extra)/sizeof(extra[0]));++i) {
+        block.dataDirId=extra[i];
+        char *p=mp6_aram_acquire_motion(1,&release);
+        assert(p && *p==42 && release==extra[i]<<16 && freeCount==0 && arqCnt==0);
+        assert(ReadDataStat[0].dirId==extra[i] && ReadDataStat[0].dirP==p);
+        assert(mp6_aram_acquire_motion(1,&release)==p && release==-1);
+        free(p);
+        ReadDataStat[0].dirP=NULL; ReadDataStat[0].dirId=-1;
+    }
+    assert(!fn_80007B00(&other,(MP4_DIR_BASE+MP4_DIR_COUNT)<<16));
+    assert(!fn_80007B00(&other,(MOD_DIR_BASE+MOD_DIR_COUNT)<<16));
+    assert(!fn_80007B00(&other,(MP7_DIR_BASE+MP7_DIR_COUNT)<<16));
     for(int i=0;i<DATA_MAX_READSTAT;++i) {
         block.dataDirId=i;
         char *p=mp6_aram_acquire_motion(1,&release);
