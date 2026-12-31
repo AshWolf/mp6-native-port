@@ -137,7 +137,7 @@
 +    s32 index;
 +    s32 directory = dataNum >> 16;
 +    HUDATASTAT *available = NULL;
-+    if(!archivePtr || directory < 0 || directory >= DataDirMax) return NULL;
++    if(!archivePtr || HuDataDirStatGet(directory) == NULL) return NULL; /* MP4: all tables */
 +
 +    for(index = 0; index < DATA_MAX_READSTAT; index++) {
 +        HUDATASTAT *entry = &ReadDataStat[index];
