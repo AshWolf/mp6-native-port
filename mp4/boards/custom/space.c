@@ -85,6 +85,7 @@ extern int mbPlayerCapsuleMaxGet(void);
 extern void mbStarMasuObjFollow(int masuId); /* star.c patch */
 extern void mbPlayerMoveHookSet(int playerNo, void (*hook)(int playerNo));
 extern BOOL mbExitCheck(void);
+extern void mbPlayerColSnapPlayerSet(int playerNo, BOOL snapF);
 extern int mp6_quick_play_scale_ticks(int ticks);
 extern void mbev_ShopPosRefresh(void);       /* shopevent.c patch */
 
@@ -879,6 +880,7 @@ static void LaneRun(int p, const ROADWALK *w, s16 to, float speed)
     mbMasuPosGet(to, &end);
     mbPlayerMotionShiftSet(p, 3, 0.0f, 4.0f, (1 << 30) | (1 << 0));
     mbPlayerMotionSpeedSet(p, (speed > LANE_WALK ? 1.7f : 1.15f) * full / time);
+    mbPlayerColSnapPlayerSet(p, FALSE); /* or MP6 puts them back on the space they leave, every frame */
     work->masuMoveF = TRUE;
     GwPlayer[p].moveF = TRUE;
     for (t = 1; t <= time && !mbExitCheck(); t++) {
@@ -898,6 +900,7 @@ static void LaneRun(int p, const ROADWALK *w, s16 to, float speed)
     }
     GwPlayer[p].moveF = FALSE;
     work->masuMoveF = FALSE;
+    mbPlayerColSnapPlayerSet(p, TRUE); /* the caller makes `to` their space before the next frame */
 }
 
 /* mbPlayerMoveHookSet: one step of a turn, in place of MP6's straight walk. */
@@ -1125,6 +1128,7 @@ static void RoadHappening(int playerNo, s16 masuId)
             }
             if (LaneStep(id, next, &roadWalk[playerNo])) { /* the way they're walking, on into the next area */
                 LaneRun(playerNo, &roadWalk[playerNo], next, LANE_BOOST);
+                mbPlayerColSnapPlayerSet(playerNo, FALSE); /* their space changes only at the end, in PlayerPlace */
             } else {
                 mbPlayerMasuMoveSpeed(playerNo, next, 12, TRUE);
             }
@@ -1132,6 +1136,7 @@ static void RoadHappening(int playerNo, s16 masuId)
         }
         FxStop();
         PlayerPlace(playerNo, id);
+        mbPlayerColSnapPlayerSet(playerNo, TRUE);
         mbPlayerMotIdleSet(playerNo);
         if (!OnRoad(id) && ent >= 0) {
             save->roadEntry[playerNo] = 0;
