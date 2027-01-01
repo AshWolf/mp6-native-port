@@ -13,6 +13,13 @@ extern "C" {
 /* Parse a packed ANM from a verified game-heap allocation. */
 ANIMDATA *mp6_anim_read(void *data);
 
+/* Lets the port stand its own picture in for one of the disc's as a sprite
+ * loads (src/gx/ui/button_icons.cpp). It returns texels of the same size and
+ * format, which must outlive the sprite, or NULL to keep the disc's. */
+typedef const void *(*Mp6AnimArtHook)(const void *texels, uint32_t size,
+                                      int width, int height, int dataFmt);
+extern Mp6AnimArtHook mp6_anim_art_hook;
+
 /* Explicit-size seam for immutable packed arrays compiled into the game.
  * This is intentionally separate from mp6_anim_read: an unowned pointer
  * with no size is never parsed speculatively. */
