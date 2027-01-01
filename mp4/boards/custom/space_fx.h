@@ -38,7 +38,10 @@ void FxItemBox(int playerNo); /* a ? block, then FxSparkle */
 void FxMushroom(int playerNo);
 void FxHit(int playerNo);     /* knocked: dust and a shake */
 
-void FxChomp(int playerNo);     /* rolls through and sends the player flying; they end hidden */
+/* A road for an effect to run along: the point d units on from where the player stands and the way it
+ * faces there (degrees); FALSE where there is no road. */
+typedef BOOL (*FXPATH)(int playerNo, float d, HuVecF *out, float *yaw);
+void FxChomp(int playerNo, FXPATH road);
 void FxLakituDrop(int playerNo); /* lowers the player on to their space, shows them, leaves */
 
 /* The shuttle is one of the board's UFOs (an mbObj the caller holds still). */

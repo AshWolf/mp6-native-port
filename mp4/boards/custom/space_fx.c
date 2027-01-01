@@ -1179,11 +1179,14 @@ void FxHit(int playerNo)
 
 /* ---- Chain Chomp ---- */
 
-void FxChomp(int playerNo)
+/* It rolls up behind them along `road`, bouncing, knocks them off and rolls on; where the road ends short it grows
+ * from nothing, and goes the same way. */
+void FxChomp(int playerNo, FXPATH road)
 {
     int file[3] = { DATA_CHOMP_MOT_A, DATA_CHOMP_MOT_B, -1 };
     s16 mdl;
-    HuVecF at;
+    HuVecF at, on;
+    float yaw = 90.0f, size = 0.0f;
     int mot = -1, t;
     const int hitT = 26, endT = 66;
 
@@ -1192,15 +1195,17 @@ void FxChomp(int playerNo)
     mdl = mbObjCreate(DATA_CHOMP, file, FALSE);
     if (mdl > 0) {
         mbObjMotionSet(mdl, 1, MOT_LOOP);
-        mbObjRotSet(mdl, 0.0f, 90.0f, 0.0f); /* rolling left to right */
+        mbObjScaleSet(mdl, 0.01f, 0.01f, 0.01f);
     }
     mbCameraFocusPosSet(&at); /* stay on the road while they fall */
     mbAudFXPlay(MSM_SE_BRD00_PAKKUN_GROWL);
     for (t = 0; t <= endT; t++) {
-        float x = (t - hitT) * 34.0f;
-
+        size += road(playerNo, (t - hitT) * 34.0f, &on, &yaw) ? 0.2f : -0.2f;
+        size = size < 0.01f ? 0.01f : size > 1.0f ? 1.0f : size;
         if (mdl > 0) {
-            mbObjPosSet(mdl, at.x + x, at.y + 70.0f * fabsf(sinf(t * PI_F / 13.0f)), at.z);
+            mbObjPosSet(mdl, on.x, on.y + 70.0f * fabsf(sinf(t * PI_F / 13.0f)), on.z);
+            mbObjRotSet(mdl, 0.0f, yaw, 0.0f);
+            mbObjScaleSet(mdl, size, size, size);
         }
         if (t == hitT) {
             FxHit(playerNo);
