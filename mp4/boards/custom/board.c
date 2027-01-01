@@ -79,6 +79,8 @@ extern void mbMusBoardOverrideSet(int dayMusId, int nightMusId); /* board/audio.
 extern void mbOpeningWelcomeSet(u32 mess);                       /* board/opening.c MOD patch */
 extern void mbScrollWrapSet(float periodX, float periodZ, float centreX, float centreZ); /* board/scroll.c MOD patch */
 extern void mbMapCameraSet(const HuVecF *rot, const HuVecF *pos, float zoom);           /* board/scroll.c */
+extern BOOL mbExitCheck(void);
+extern void mbMapHookSet(void (*hook)(BOOL enterF));                                    /* board/scroll.c */
 extern void mbScrollInit(int dataNum);                                                  /* board/scroll.c */
 extern int mbCapThrowColCreate(int dataNum);                                            /* board/capsule.c */
 extern void mbObjectSetup(s32 boardNo, void (*boardInit)(void), void (*boardClose)(void)); /* board/board.c */
@@ -1935,6 +1937,116 @@ static void CameraSetup(float size)
         orbitRadius[1], boardInfo->cameraZoom, boardInfo->cameraPitch);
 }
 
+/* ---- Star icons: a little see-through Star by every space the Star can still come to (user, 2027-01-01, after Mario Party
+ * Jamboree). The map is the board itself from above, so there they lie flat and grow. ---- */
+
+#define ICON_SCALE 0.45f
+#define ICON_ALPHA 210
+/* The Star model lies flat, face up; -90 stands it upright. These face the play camera and the map (78 down). */
+#define ICON_PITCH -45.0f
+#define ICON_MAP_PITCH -12.0f
+
+static s16 iconMdl[CUSTOM_STAR_MAX];
+static float iconMapScale;
+static BOOL iconMapF; /* the map is open */
+
+/* Can the Star still come to candidate i from this list? It has been to those before starIndex. On the list's last, the
+ * next move shuffles it anew: then all of them count again. */
+static BOOL StarIconF(int i)
+{
+    int k;
+
+    if (mbMasuTypeGet(starList[i]) == 7) { /* the Star (or Ztar) is there now */
+        return FALSE;
+    }
+    if (work->starIndex + 1 >= work->starCount) {
+        return TRUE;
+    }
+    for (k = 0; k <= work->starIndex; k++) {
+        if (work->starOrder[k] % starListNum == i) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static void StarIconsLog(void)
+{
+    static u32 was;
+    char line[CUSTOM_STAR_MAX * 5 + 1];
+    u32 now = 0;
+    int i, n = 0;
+
+    line[0] = '\0';
+    for (i = 0; i < starListNum; i++) {
+        if (StarIconF(i)) {
+            now |= 1u << i;
+            n += sprintf(line + n, " %d", starList[i]);
+        }
+    }
+    if (now != was) {
+        OSReport("[CUSTOM] star icons at%s (Star %d of %d in the list)\n", line, work->starIndex + 1, work->starCount);
+        was = now;
+    }
+}
+
+static void StarIconsPose(void)
+{
+    int i;
+
+    for (i = 0; i < starListNum; i++) {
+        HuVecF pos;
+        float s = iconMapF ? iconMapScale : ICON_SCALE;
+
+        if (iconMdl[i] < 0) {
+            continue;
+        }
+        mbMasuPosGet(starList[i], &pos);
+        if (iconMapF) {
+            mbObjPosSet(iconMdl[i], pos.x, pos.y + 60.0f, pos.z);
+        } else { /* the far corner, clear of whoever stands there */
+            mbObjPosSet(iconMdl[i], pos.x + 62.0f, pos.y + 34.0f, pos.z - 52.0f);
+        }
+        mbObjRotSet(iconMdl[i], iconMapF ? ICON_MAP_PITCH : ICON_PITCH, 0.0f, 0.0f);
+        mbObjScaleSet(iconMdl[i], s, s, s);
+        mbObjDispSet(iconMdl[i], StarIconF(i));
+    }
+    StarIconsLog();
+}
+
+static void StarIconsExec(OMOBJ *obj)
+{
+    if (mbExitCheck()) {
+        omDelObjEx(mbObjMan, obj);
+        return;
+    }
+    StarIconsPose();
+}
+
+static void StarIconsMap(BOOL enterF)
+{
+    iconMapF = enterF;
+    StarIconsPose();
+}
+
+static void StarIconsCreate(void)
+{
+    int i;
+
+    iconMapF = FALSE;
+    for (i = 0; i < starListNum; i++) {
+        /* A copy of its own: the linked Star's materials are set to its shine hook, and draw nothing without it. */
+        iconMdl[i] = mbObjCreate(mbBoardDataNumGet(DATANUM(0x50000, 5)), NULL, FALSE);
+        if (iconMdl[i] >= 0) {
+            mbObjAlphaSet(iconMdl[i], ICON_ALPHA);
+            mbObjLayerSet(iconMdl[i], 3);
+        }
+    }
+    StarIconsPose();
+    omAddObjEx(mbObjMan, 0x100, 0, 0, -1, StarIconsExec);
+    mbMapHookSet(StarIconsMap);
+}
+
 /* The whole-board map (Y): far enough back for every space to fit above the button hints. MP6 looks
  * down at 78 degrees with a 30 degree lens (half the picture: 0.268 of the distance up, 0.322 across). */
 static void MapCameraFit(void)
@@ -1951,6 +2063,7 @@ static void MapCameraFit(void)
     if (dist > 25000.0f) dist = 25000.0f; /* the map draws up to 30000 away */
     centre.z += dist * 0.268f * 0.14f; /* the board sits a little above the middle */
     mbMapCameraSet(NULL, &centre, dist);
+    iconMapScale = dist / 9000.0f;
 }
 
 u8 *BoardSaveGet(void)
@@ -2082,6 +2195,7 @@ static void CustomCreate(void)
     if (dist > 16000.0f) dist = 16000.0f;
     mbOpeningViewSet(&openingRot, &boardCenter, dist);
     MapCameraFit();
+    StarIconsCreate();
     CameraSetup(size);
     mbScrollHookSet(StagesLookAround); /* FreeLookSetup replaces it */
     WrapCameraSetup();

@@ -38,4 +38,6 @@ void BoardStarGroupSet(BoardStarGroupFunc func); /* in Create: never two candida
 s16 BoardStarListMasu(void);                     /* the space the list is at */
 s16 BoardStarListNext(void);                     /* on to the next, which it returns */
 
+int BoardCoinAsk(int p, int most); /* present.c: pick 1 to most coins; 0: no */
+
 #endif

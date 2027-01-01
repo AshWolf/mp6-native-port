@@ -60,9 +60,11 @@
 #include "game/gamework.h"
 #include "game/hu3d.h"
 #include "game/object.h"
+#include "game/pad.h"
 #include "game/process.h"
 #include "mp6_events.h"
 #include "string.h"
+#include "msm_se.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,6 +159,9 @@ typedef struct {
     int pinnedNum;
     int priceZtar, priceShuttle, priceShuttleStar; /* ...Star: the ride to the Star's area */
     s16 planet[AREA_NUM][4];     /* the scenery planets: centre x y z, radius */
+    s16 travel[AREA_NUM];        /* the space whose passing offers an area's other way to travel; 0: none */
+    s16 host[AREA_NUM][4];       /* its Bob-omb and its machine, as built: x y z, yaw toward the path */
+    s16 machine[AREA_NUM][4];
     char name[MASU_MAX + 1][6];  /* design names, for the log */
 } SPACEDATA;
 
@@ -499,6 +504,21 @@ static BOOL SidecarRead(void)
         }
     } else {
         memset(sd.planet, 0, sizeof(sd.planet));
+    }
+    memset(sd.travel, 0, sizeof(sd.travel));
+    if (JsonGet(text, end, "travel", &vb, &ve)) {
+        int a;
+
+        for (a = 0; a < AREA_NUM; a++) {
+            char key[2] = { areaKey[a], '\0' };
+            s16 v[9];
+
+            if (JsonNumsKey(vb, ve, key, v, 9) == 9) {
+                sd.travel[a] = v[0] + 1;
+                memcpy(sd.host[a], &v[1], sizeof(sd.host[a]));
+                memcpy(sd.machine[a], &v[5], sizeof(sd.machine[a]));
+            }
+        }
     }
     sd.priceZtar = 5; /* the sidecar's prices.ztar wins */
     sd.priceShuttle = 10;
@@ -1258,6 +1278,7 @@ static void StationCollect(void)
     }
     StationIdAdd(sd.arrow[AREA_S]); /* they swap places with the turn */
     StationIdAdd(sd.arrowTurned);
+    StationIdAdd(sd.travel[AREA_S]);
     for (i = 0; i < stationIdNum; i++) { /* grows as stands chain on */
         MASU *m = mbMasuGet(stationId[i]);
 
@@ -1303,6 +1324,20 @@ static void StationPoseSet(float deg)
     mbObjPosSet(stationMdl, ox, 0.0f, oz);
 }
 
+static BOOL hostsF; /* the Bob-ombs are out */
+
+/* Where a Bob-omb or machine (x y z yaw) stands, turned deg with the station. */
+static void TravelPlace(const s16 *at, float deg, HuVecF *pos, float *yaw)
+{
+    pos->x = at[0];
+    pos->y = at[1];
+    pos->z = at[2];
+    if (deg != 0.0f) {
+        StationRotate(deg, at[0], at[2], &pos->x, &pos->z);
+    }
+    *yaw = at[3] + deg;
+}
+
 /* The station's spaces turned deg from where they were built: the station turns as one piece, so
  * its spaces (and their orbs, types, ramps and links) go round with it. */
 static void StationSpacesPose(float deg)
@@ -1314,6 +1349,13 @@ static void StationSpacesPose(float deg)
 
         StationRotate(deg, stationPos[i].x, stationPos[i].z, &x, &z);
         mbMasuPosSet(stationId[i], x, stationPos[i].y, z);
+    }
+    if (hostsF && sd.travel[AREA_S] > 0) {
+        HuVecF pos;
+        float yaw;
+
+        TravelPlace(sd.host[AREA_S], deg, &pos, &yaw);
+        FxHostPose(AREA_S, &pos, yaw);
     }
 }
 
@@ -1683,6 +1725,7 @@ static int PlayersIn(int area, int except)
 }
 
 #define CURSE_VIEW 4600.0f /* camera distance for a whole planet */
+#define CANNON_MUZZLE 170.0f /* above the deck */
 
 static void AreaCentre(int area, HuVecF *out)
 {
@@ -1985,6 +2028,208 @@ static void ShuttleOffer(int p, int area)
     mbMoveNumDispSet(p, TRUE);
 }
 
+static void HostsCreate(void)
+{
+    int a;
+
+    for (a = 0; a < AREA_NUM; a++) {
+        HuVecF pos;
+        float yaw;
+
+        if (sd.travel[a] > 0) {
+            TravelPlace(sd.host[a], a == AREA_S && save->turned ? 180.0f : 0.0f, &pos, &yaw);
+            FxHostCreate(a, &pos, yaw);
+        }
+    }
+    hostsF = TRUE;
+}
+
+/* ---- Other ways to travel (user, 2027-01-01), each run by a Bob-omb and offered in passing, day and night ----
+ * The station's teleporter and the airship's cannon, after Wario's Battle Canyon: pick an area, and a target runs
+ * round its spaces until the player stops it. The more they pay, the slower it runs. The rings' asteroid and the
+ * moons' ice meteor are free, and land the player on any space of any other area. The walk then goes on. */
+
+#define AIM_TIME 900 /* then it goes off by itself */
+#define AIM_COINS_MAX 50
+#define COM_STAR_COINS 20 /* what a CPU keeps for the Star it aims at */
+#define COM_AIM_COINS 5   /* the least a CPU pays for a shot, and the most */
+#define COM_AIM_COINS_MAX 20
+
+/* Ticks the target stays on a space, for what was paid: 1 coin 5, 10 coins 11, 20 coins 18, 50 coins 39. */
+static int AimTicks(int coins)
+{
+    return 4 + (coins * 7 + 9) / 10;
+}
+
+static const char *const travelName[AREA_NUM] = { "teleporter", "asteroid", "cannon", "ice meteor" };
+
+/* How many spaces a CPU's shot is off: a better player and a slower target miss less. */
+static int ComAimMiss(int p, int coins)
+{
+    if ((int)mbRandMod(100) < 3 * AimTicks(coins) - 5 + 10 * GwPlayer[p].comDif) {
+        return 0;
+    }
+    return (1 + (int)mbRandMod(3)) * (mbRandMod(2) ? 1 : -1);
+}
+
+/* The target runs round the area's spaces until the player presses A. The space it stopped on. */
+static s16 AimRun(int p, int dest, int coins)
+{
+    int n = sd.areaNum[dest], ticks = AimTicks(coins);
+    int at = (int)mbRandMod(n), t, want = -1;
+    HuVecF look;
+
+    AreaCentre(dest, &look);
+    FxViewSave();
+    FxViewWide(&look, dest == AREA_S ? STATION_PITCH : -50.0f, CURSE_VIEW, 30);
+    FxWait(40);
+    if (GwPlayer[p].comF) {
+        want = ListIndex(sd.area[dest], n, starMasu);
+        want = want < 0 ? (int)mbRandMod(n) : (want + ComAimMiss(p, coins) + n) % n;
+    }
+    for (t = 0; t < AIM_TIME; t++) {
+        if (t % ticks == 0) {
+            HuVecF pos;
+
+            at = (at + 1) % n;
+            mbMasuPosGet(sd.area[dest][at], &pos);
+            FxTargetShow(&pos, ticks);
+            mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_TICK);
+        }
+        HuPrcVSleep();
+        if (GwPlayer[p].comF ? t >= 60 && at == want : (HuPadBtnDown[GwPlayer[p].padNo] & PAD_BUTTON_A) != 0) {
+            break;
+        }
+    }
+    mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_STOP);
+    FxWait(45);
+    FxTargetHide();
+    FxViewRestore(p);
+    return sd.area[dest][at];
+}
+
+/* How many coins (any number), then which area. FALSE: the player backed out. */
+static BOOL AimAsk(int p, int area, int comCoins, int *coins, int *dest)
+{
+    int dests[AREA_NUM - 1], n = 0, a, k, want = 0, starArea = AreaOf(starMasu), most = mbPlayerCoinGet(p);
+    char text[240];
+    int len;
+
+    mp6_event_post("space.travel", p, "coins");
+    if (GwPlayer[p].comF) {
+        *coins = comCoins;
+    } else {
+        Say("How many coins will you pay?\nThe more you pay, the slower\nthe target moves!#");
+        *coins = BoardCoinAsk(p, most < AIM_COINS_MAX ? most : AIM_COINS_MAX);
+    }
+    if (*coins <= 0) {
+        return FALSE;
+    }
+    len = sprintf(text, "Where to?");
+    for (a = 0; a < AREA_NUM; a++) {
+        if (a != area) {
+            len += sprintf(text + len, a == starArea ? "\n%s" TEXT_YELLOW "%s" TEXT_PLAIN : "\n%s%s", n == 0 ? "{" : "|",
+                areaName[a]);
+            if (a == starArea) {
+                want = n;
+            }
+            dests[n++] = a;
+        }
+    }
+    sprintf(text + len, "\n|Never mind");
+    mbWinCreateChoice(2, Mes(text), -1, 0);
+    if (GwPlayer[p].comF) {
+        mbComChoiceListDownSet(want);
+    }
+    mbWinTopWait();
+    k = mbWinTopChoiceGet();
+    if (k < 0 || k >= n) {
+        return FALSE;
+    }
+    *dest = dests[k];
+    return TRUE;
+}
+
+static void TravelOffer(int p, int area)
+{
+    static const char *const offer[AREA_NUM] = {
+        "Bob-omb Teleporter!\nAim well and I can beam you\nto any space. Want to try?\n{Yes___|No",
+        "Psst! I can call down\nan asteroid for free. It'll knock\nyou somewhere random. Want it?\n{Yes___|No",
+        "Bob-omb Cannon!\nAim well and I can fire you\nat any space. Want to try?\n{Yes___|No",
+        "Brr! I can call down\nan ice meteor for free. It'll knock\nyou somewhere random. Want it?\n{Yes___|No",
+    };
+    BOOL aimF = area == AREA_S || area == AREA_A;
+    int starArea = AreaOf(starMasu), coins = mbPlayerCoinGet(p), paid = 0, dest = area, com;
+    float deg = area == AREA_S && save->turned ? 180.0f : 0.0f, yaw;
+    HuVecF spot;
+    s16 to;
+
+    if (aimF && coins < 1) {
+        return;
+    }
+    /* A CPU goes, by day or night, to the area the Star (or Ztar: the Star is there at dawn) is in, with the Star's price
+     * left over after the shot. */
+    com = coins - COM_STAR_COINS;
+    com = com > COM_AIM_COINS_MAX ? COM_AIM_COINS_MAX : com;
+    if (starArea < 0 || starArea == area || com < (aimF ? COM_AIM_COINS : 0)) {
+        com = -1;
+    }
+    if (TestF("SPACE_TEST_EVENTS") && com < 0) {
+        com = aimF ? 1 : 0;
+    }
+    mp6_event_post("space.travel", p, "offer");
+    mbMoveNumDispSet(p, FALSE);
+    FaceCamera(p);
+    FxHostAct(area);
+    mbWinCreateChoice(2, Mes(offer[area]), -1, 0);
+    if (GwPlayer[p].comF) {
+        if (com >= 0) {
+            mbComChoiceLeftSet();
+        } else {
+            mbComChoiceRightSet();
+        }
+    }
+    mbWinTopWait();
+    if (mbWinTopChoiceGet() != 0 || (aimF && !AimAsk(p, area, com, &paid, &dest))) {
+        mbMoveNumDispSet(p, TRUE);
+        return;
+    }
+    if (aimF) {
+        mbCoinAddExec(p, -paid);
+        Say("Press A to stop the target!#");
+        to = AimRun(p, dest, paid);
+    } else {
+        do {
+            dest = (int)mbRandMod(AREA_NUM);
+        } while (dest == area);
+        to = sd.area[dest][mbRandMod(sd.areaNum[dest])];
+    }
+    OSReport("[SPACE] %s: player %d, %d coins, lands on %s (Star at %s)\n", travelName[area], p,
+        paid, Name(to), Name(starMasu));
+    FxHostAct(area);
+    TravelPlace(sd.machine[area], deg, &spot, &yaw);
+    if (area == AREA_S) {
+        FxTeleportOut(p, &spot);
+    } else if (area == AREA_A) {
+        spot.y += CANNON_MUZZLE;
+        FxCannonOut(p, &spot, yaw + 180.0f);
+    } else {
+        FxMeteorOut(p, &spot, area == AREA_M);
+    }
+    mbWipeFadeOut();
+    PlayerPlace(p, to);
+    mbCameraPlayerViewSetFast(p, MB_CAMERA_VIEW_WALK);
+    mbWipeFadeIn();
+    if (area == AREA_S) {
+        FxTeleportIn(p);
+    } else {
+        FxFallIn(p);
+    }
+    mp6_event_post("space.travel", dest, "land");
+    StarLandCheck(p, to);
+    mbMoveNumDispSet(p, TRUE);
+}
+
 /* mbev_MasuMoveEndSet: as a player arrives on a space (before its passing event and the next
  * junction). */
 static int SpaceMoveEnd(int playerNo, s16 id)
@@ -1997,6 +2242,12 @@ static int SpaceMoveEnd(int playerNo, s16 id)
         OSReport("[SPACE] shop: player %d at %s with %d coins, %d orbs\n", playerNo, Name(id),
             mbPlayerCoinGet(playerNo), mbPlayerCapsuleNumGet(playerNo));
         mp6_event_post("space.shop", playerNo, Name(id));
+    }
+    for (a = 0; a < AREA_NUM; a++) {
+        if (id > 0 && sd.travel[a] == id) {
+            TravelOffer(playerNo, a);
+            return 0;
+        }
     }
     if (nightF) {
         return 0;
@@ -2194,10 +2445,12 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
         save->turned = 1;
     }
     StationCollect();
+    hostsF = FALSE;
     StationSpacesPose(save->turned ? 180.0f : 0.0f); /* before the shops are set up on them */
     StationPoseSet(save->turned ? 180.0f : 0.0f);
     MoversCreate();
     FxInit();
+    HostsCreate();
     PinnedApply();
     ShopsCheck();
     if (!nightF) {

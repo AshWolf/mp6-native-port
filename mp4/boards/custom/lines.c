@@ -5,12 +5,14 @@
  *   moment 4-6 = words          on those days only (1-25; a shorter or longer party is spread over them)
  *
  * \n starts a new line of the box, \p waits for a button and starts a new page; ; starts a comment line. Where several
- * lines fit, the first one is said ("tour": all of them, a box each). A moment with no line keeps MP6's own words. The
+ * lines fit, the first one is said ("tour": all of them, a box each; "[x y distance]" before the words looks at that place
+ * of the board, in Blender's x y, until the next such line). A moment with no line keeps MP6's own words. The
  * moments are lineTbl below. A few more lines say who speaks: "opening_host = shy_guy" (the greeting and the talk about
  * the board) and "shopkeeper = shy_guy" (MP6 has him mind its shops at night only); "ceremony_voice = capitals" is how
  * the closing ceremony's guest says what is left of MP6's words. */
 #include "dolphin.h"
 #include "game/audio.h"
+#include "game/board/camera.h"
 #include "game/board/object.h"
 #include "game/board/player.h"
 #include "game/board/window.h"
@@ -19,6 +21,7 @@
 #include "game/object.h"
 #include "game/window.h"
 #include "mp6_console.h"
+#include "mp6_events.h"
 #include "msm_se.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,6 +85,7 @@ static const LINEDEF lineTbl[] = { /* a name may come again, for more of MP6's o
 #define DEF_MAX ((int)(sizeof(lineTbl) / sizeof(lineTbl[0])))
 #define DEF_WELCOME 0
 #define DEF_TOUR 2
+#define TOUR_PITCH -50.0f /* how steeply the tour looks down */
 
 #define LINE_MAX 96
 #define FILE_MAX 12288
@@ -377,13 +381,38 @@ static void HostMotion(MBMODELID id, int motion)
 /* "Wanna hear about this board?": a few boxes, as on MP6's boards; here every "tour" line is one. */
 static void TourRun(void)
 {
+    HuVecF wasPos, wasRot, wasOfs;
+    float wasZoom = mbCameraZoomGet();
+    BOOL movedF = FALSE;
     int i;
+
+    mbCameraCenterGet(&wasPos);
+    mbCameraOffsetGet(&wasOfs);
+    mbCameraRotGet(&wasRot);
 
     for (i = 0; i < lineNum; i++) {
         if (line[i].def == DEF_TOUR) {
+            const char *words = line[i].words;
+            float x, y, zoom;
+            int len = 0;
+
+            if (sscanf(words, "[%f %f %f]%n", &x, &y, &zoom, &len) == 3 && len > 0) {
+                HuVecF pos = { x, wasPos.y, -y }, rot = { TOUR_PITCH, 0.0f, 0.0f };
+
+                mbCameraMovePos(&pos, &rot, NULL, zoom, -1.0f, 40);
+                mbCameraMoveWait();
+                movedF = TRUE;
+                for (words += len; *words == ' '; words++) {
+                }
+            }
             HostVoice(952);
-            mbWinWait((s16)mbWinCreate(2, Say(&lineTbl[DEF_TOUR], line[i].words, 0), hostF ? HUWIN_SPEAKER_HEIHO : HUWIN_SPEAKER_SUN));
+            mp6_event_post("board.tour", i, "box");
+            mbWinWait((s16)mbWinCreate(2, Say(&lineTbl[DEF_TOUR], words, 0), hostF ? HUWIN_SPEAKER_HEIHO : HUWIN_SPEAKER_SUN));
         }
+    }
+    if (movedF) {
+        mbCameraMovePos(&wasPos, &wasRot, &wasOfs, wasZoom, -1.0f, 40);
+        mbCameraMoveWait();
     }
 }
 

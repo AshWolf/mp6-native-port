@@ -11,6 +11,7 @@
 #include "game/hu3d.h"
 #include "game/object.h"
 #include "game/process.h"
+#include "mp6_console.h"
 #include "mp6_events.h"
 #include "msm_se.h"
 #include "string.h"
@@ -38,6 +39,10 @@ extern BOOL mbExitCheck(void);
 #define DATA_LAKITU 0x600039       /* m637.bin: Lakitu with his fishing rod (it has no animation) */
 #define DATA_TEX_BALL 0x0C002A     /* capsule.bin: a round ball, and a soft puff */
 #define DATA_TEX_PUFF 0x0C0031
+#define DATA_BOMB 0x0C003A         /* capsule.bin: the Bob-omb orb's Bob-omb, and what hangs on its "itemhook_c" */
+#define DATA_BOMB_PART 0x0C003C
+#define DATA_FLAME 0xC80011        /* s02.bin: a flame with a long tail */
+#define DATA_ROCKS 0xC80012        /* s02.bin: a cluster of brown asteroids */
 #define DATA_MOT_SHOCK 0x93001E    /* player: electric shock */
 #define DATA_MOT_TUMBLE 0x930022   /* player: carried off by a tornado */
 
@@ -104,6 +109,19 @@ static int tornadoSe = -1;
 static float viewZoom;
 static void TornadoFill(s16 mdl);
 static HuVecF viewRot, viewOfs;
+
+#define HOST_NUM 4
+#define HOST_SCALE 0.9f
+static s16 hostMdl[HOST_NUM], hostPart[HOST_NUM];
+static HuVecF hostPos[HOST_NUM];
+static float hostYaw[HOST_NUM];
+static BOOL hostActF[HOST_NUM];
+static int hostTick;
+static BOOL markF;
+static HuVecF markPos;
+static int markTick;
+
+static void TravelCmd(int argc, const char *const *argv);
 
 static OMOBJ *LayerGet(int layer)
 {
@@ -504,6 +522,46 @@ static void AmbTick(void)
     }
 }
 
+/* The target: a red and white bull's eye lying on the space, beating, with a column of light over it. It closes in
+ * on each space it hops to. The lights live two ticks, so nothing is left behind. */
+static void MarkTick(void)
+{
+    float in = markTick < 5 ? 1.0f - markTick / 5.0f : 0.0f;
+    float k = 1.0f + 0.12f * sinf(markTick * 0.4f) + 1.2f * in;
+    int i;
+
+    for (i = 0; i < 18 + 10 + 1; i++) { /* the outer ring, the inner one, the middle */
+        BOOL outerF = i < 18, middleF = i == 28;
+        float a = outerF ? i * PI_F / 9.0f + markTick * 0.05f : (i - 18) * PI_F / 5.0f - markTick * 0.08f;
+        float r = (outerF ? 130.0f : middleF ? 0.0f : 72.0f) * k;
+        BOOL whiteF = !outerF && !middleF;
+
+        Puff(LAYER_BALL, markPos.x + r * cosf(a), markPos.y + 30.0f, markPos.z + r * sinf(a), 0.0f, 0.0f, 0.0f, 2,
+            middleF ? 80.0f : 55.0f, 0.0f, 255, whiteF ? 250 : 45, whiteF ? 235 : 30, 255);
+    }
+    for (i = 0; i < 5; i++) {
+        Puff(LAYER_LIGHT, markPos.x, markPos.y + 130.0f + 120.0f * i, markPos.z, 0.0f, 0.0f, 0.0f, 2,
+            160.0f - 20.0f * i, 0.0f, 255, 220, 90, (u8)(240 - 30 * i));
+    }
+    markTick++;
+}
+
+/* The Bob-ombs breathe. Their own animation is the orb's lit fuse, flashing red, so it is held still. */
+static void HostTick(void)
+{
+    int i;
+
+    hostTick++;
+    for (i = 0; i < HOST_NUM; i++) {
+        if (hostMdl[i] > 0 && !hostActF[i]) {
+            float k = 0.045f * sinf(hostTick * 0.09f + i * 1.7f);
+
+            mbObjScaleSet(hostMdl[i], HOST_SCALE * (1.0f - 0.5f * k), HOST_SCALE * (1.0f + k),
+                HOST_SCALE * (1.0f - 0.5f * k));
+        }
+    }
+}
+
 static void FxExec(OMOBJ *obj)
 {
     int i;
@@ -515,10 +573,16 @@ static void FxExec(OMOBJ *obj)
         memset(emitter, 0, sizeof(emitter));
         iceNum = 0;
         ambF = FALSE;
+        markF = FALSE;
         return;
     }
     if (ambF) {
         AmbTick();
+    }
+    HostTick();
+    if (markF) {
+        MarkTick();
+        busyF = TRUE;
     }
     for (i = 0; i < EMIT_MAX; i++) {
         if (emitter[i].kind != EMIT_NONE) {
@@ -732,6 +796,12 @@ void FxInit(void)
     tornadoMdl = whirlMdl = -1;
     iceNum = 0;
     tornadoSe = -1;
+    memset(hostMdl, 0, sizeof(hostMdl));
+    memset(hostPart, 0, sizeof(hostPart));
+    memset(hostActF, 0, sizeof(hostActF));
+    markF = FALSE;
+    mp6_console_register("travelfx",
+        "travelfx <out-tele|out-cannon|out-rock|out-ice|in-tele|in-fall|target|host> <player 0-3>", TravelCmd);
     omAddObjEx(mbObjMan, 0x101, 0, 0, -1, FxExec);
 }
 
@@ -742,6 +812,16 @@ void FxKill(void)
     memset(emitter, 0, sizeof(emitter));
     tornadoMdl = whirlMdl = -1;
     iceNum = 0; /* the board frees the models */
+    for (int i = 0; i < HOST_NUM; i++) {
+        if (hostMdl[i] > 0) {
+            mbObjKill(hostMdl[i]);
+        }
+        if (hostPart[i] > 0) {
+            mbObjKill(hostPart[i]);
+        }
+        hostMdl[i] = hostPart[i] = 0;
+    }
+    markF = FALSE;
 }
 
 void FxStop(void)
@@ -1395,4 +1475,468 @@ void FxShuttleLand(int playerNo, s16 ufo)
     mbCameraFocusPlayerSet(playerNo);
     away.x = at.x + 500.0f;
     UfoGlide(ufo, &over, &away, 30);
+}
+
+/* ---- The Bob-ombs that run the ways to travel ---- */
+
+void FxHostPose(int no, const HuVecF *pos, float yaw)
+{
+    if (no < 0 || no >= HOST_NUM) {
+        return;
+    }
+    hostPos[no] = *pos;
+    hostYaw[no] = yaw;
+    if (hostMdl[no] > 0) {
+        mbObjPosSetV(hostMdl[no], &hostPos[no]);
+        mbObjRotSet(hostMdl[no], 0.0f, yaw, 0.0f);
+        mbObjScaleSet(hostMdl[no], HOST_SCALE, HOST_SCALE, HOST_SCALE);
+    }
+}
+
+void FxHostCreate(int no, const HuVecF *pos, float yaw)
+{
+    if (no < 0 || no >= HOST_NUM) {
+        return;
+    }
+    if (hostMdl[no] <= 0) {
+        hostMdl[no] = mbObjCreate(DATA_BOMB, NULL, FALSE);
+        if (hostMdl[no] > 0) {
+            mbObjLayerSet(hostMdl[no], 3);
+            mbObjMotionTimeSet(hostMdl[no], 0.0f);
+            mbObjMotionSpeedSet(hostMdl[no], 0.0f);
+            hostPart[no] = mbObjCreate(DATA_BOMB_PART, NULL, FALSE);
+            if (hostPart[no] > 0) {
+                mbObjAttrSet(hostPart[no], MOT_LOOP); /* the spark on the fuse */
+                mbObjLayerSet(hostPart[no], 5);
+                mbObjHookSet(hostMdl[no], "itemhook_c", hostPart[no]);
+            }
+        }
+    }
+    FxHostPose(no, pos, yaw);
+}
+
+/* Two hops, the second with a turn about, squashed where it lands. */
+void FxHostAct(int no)
+{
+    int t;
+
+    if (no < 0 || no >= HOST_NUM || hostMdl[no] <= 0) {
+        FxWait(30);
+        return;
+    }
+    hostActF[no] = TRUE;
+    mbAudFXPlay(MSM_SE_BRD00_KURIBO_CAPSULE_HOP);
+    for (t = 1; t <= 30; t++) {
+        float hop = fabsf(sinf(t * PI_F / 15.0f)), flat = (1.0f - hop) * (1.0f - hop);
+        float wide = HOST_SCALE * (1.0f + 0.2f * flat), high = HOST_SCALE * (1.0f - 0.22f * flat + 0.08f * hop);
+
+        mbObjPosSet(hostMdl[no], hostPos[no].x, hostPos[no].y + 85.0f * hop, hostPos[no].z);
+        mbObjRotSet(hostMdl[no], 0.0f, hostYaw[no] + (t > 15 ? 360.0f * Ease((t - 15) / 15.0f) : 0.0f), 0.0f);
+        mbObjScaleSet(hostMdl[no], wide, high, wide);
+        HuPrcVSleep();
+    }
+    FxHostPose(no, &hostPos[no], hostYaw[no]);
+    hostActF[no] = FALSE;
+}
+
+/* ---- The target ---- */
+
+void FxTargetShow(const HuVecF *pos, int ticks)
+{
+    (void)ticks; /* it beats until it is moved on or put away */
+    LayerGet(LAYER_LIGHT);
+    LayerGet(LAYER_BALL);
+    markPos = *pos;
+    markTick = 0;
+    markF = TRUE;
+    mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_TICK);
+}
+
+void FxTargetHide(void)
+{
+    markF = FALSE;
+}
+
+/* ---- Travel ---- */
+
+/* A ring of light going out from a point. */
+static void Ring(const HuVecF *at, float y, float radius, float out, u8 r, u8 g, u8 b)
+{
+    int i;
+
+    for (i = 0; i < 20; i++) {
+        float a = i * PI_F / 10.0f;
+
+        Puff(LAYER_LIGHT, at->x + radius * cosf(a), at->y + y, at->z + radius * sinf(a), out * cosf(a), 0.0f,
+            out * sinf(a), 14, 48.0f, 0.0f, r, g, b, 255);
+    }
+}
+
+/* Puffs thrown every way from a point. */
+static void Burst(int layer, const HuVecF *at, int num, float speed, float size, float gravity, u8 r, u8 g, u8 b)
+{
+    int i;
+
+    for (i = 0; i < num; i++) {
+        float a = FxRange(0.0f, 2.0f * PI_F), v = FxRange(0.3f, 1.0f) * speed;
+
+        Puff(layer, at->x, at->y, at->z, v * cosf(a), FxRange(0.0f, 1.0f) * speed, v * sinf(a),
+            (int)FxRange(18.0f, 36.0f), FxRange(0.5f, 1.0f) * size, gravity, r, g, b, 235);
+    }
+}
+
+/* From where they stand on to a point, with a little hop. */
+static void PlayerGlide(int playerNo, const HuVecF *to, float high, int time)
+{
+    HuVecF from;
+    int t;
+
+    mbPlayerPosGet(playerNo, &from);
+    for (t = 1; t <= time; t++) {
+        float w = (float)t / time;
+
+        mbPlayerPosSet(playerNo, from.x + (to->x - from.x) * w, from.y + (to->y - from.y) * w + high * sinf(w * PI_F),
+            from.z + (to->z - from.z) * w);
+        HuPrcVSleep();
+    }
+}
+
+static void PlayerPlain(int playerNo)
+{
+    mbPlayerScaleSet(playerNo, 1.0f, 1.0f, 1.0f);
+    mbPlayerRotSet(playerNo, 0.0f, 0.0f, 0.0f);
+}
+
+static int TumbleStart(int playerNo)
+{
+    int mot = mbPlayerMotionCreate(playerNo, DATA_MOT_TUMBLE);
+
+    mbPlayerMotionShiftSet(playerNo, mot, 0.0f, 4.0f, MOT_LOOP);
+    return mot;
+}
+
+static void TumbleEnd(int playerNo, int mot)
+{
+    mbev_CapPlayerMotShiftWait(playerNo, 1, MOT_LOOP, TRUE);
+    mbPlayerMotionKill(playerNo, mot);
+}
+
+/* On their space, as they were. */
+static void Arrive(int playerNo, const HuVecF *at)
+{
+    PlayerPlain(playerNo);
+    mbPlayerPosSetV(playerNo, (HuVecF *)at);
+    mbPlayerColSnapPlayerSet(playerNo, TRUE);
+    mbPlayerDispSet(playerNo, TRUE);
+    mbCameraFocusPlayerSet(playerNo);
+}
+
+void FxTeleportOut(int playerNo, const HuVecF *pad)
+{
+    HuVecF at = *pad;
+    int t, se;
+
+    mp6_event_post("space.fx", playerNo, "teleport");
+    mbCameraFocusPosSet(&at);
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    PlayerGlide(playerNo, &at, 60.0f, 24);
+    EmitStart(EMIT_BEAM, LAYER_LIGHT, -1, &at, 90.0f);
+    se = mbAudFXPlay(MSM_SE_BRD00_PIPE_WARP);
+    for (t = 0; t < 64; t++) {
+        float w = t < 20 ? 0.0f : Ease((t - 20) / 44.0f);
+
+        if (t % 8 == 0) {
+            Ring(&at, 20.0f + 3.0f * t, 110.0f, 0.5f, 120, 255, 230);
+        }
+        mbPlayerRotSet(playerNo, 0.0f, fmodf(1080.0f * w * w, 360.0f), 0.0f);
+        mbPlayerScaleSet(playerNo, 1.0f - 0.95f * w, 1.0f + 1.6f * w, 1.0f - 0.95f * w);
+        HuPrcVSleep();
+    }
+    mbPlayerDispSet(playerNo, FALSE);
+    PlayerPlain(playerNo);
+    FxStop();
+    at.y += 170.0f;
+    Puff(LAYER_LIGHT, at.x, at.y, at.z, 0.0f, 0.0f, 0.0f, 14, 430.0f, 0.0f, 190, 255, 245, 230);
+    Burst(LAYER_LIGHT, &at, 30, 12.0f, 45.0f, 0.2f, 140, 255, 230);
+    FxWait(24);
+    if (se != -1) {
+        mbAudFXStop(se);
+    }
+}
+
+void FxTeleportIn(int playerNo)
+{
+    HuVecF at;
+    int t, se;
+
+    mp6_event_post("space.fx", playerNo, "telein");
+    mbMasuPosGet(GwPlayer[playerNo].masuId, &at);
+    mbCameraFocusPosSet(&at);
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    EmitStart(EMIT_BEAM, LAYER_LIGHT, -1, &at, 90.0f);
+    se = mbAudFXPlay(MSM_SE_BRD00_PIPE_WARP);
+    FxWait(24);
+    for (t = 0; t <= 60; t++) {
+        float w = Ease(t / 60.0f);
+
+        if (t % 8 == 0) {
+            Ring(&at, 220.0f - 3.4f * t, 110.0f, 0.5f, 120, 255, 230);
+        }
+        mbPlayerPosSetV(playerNo, &at);
+        mbPlayerRotSet(playerNo, 0.0f, fmodf(1080.0f * (1.0f - w) * (1.0f - w), 360.0f), 0.0f);
+        mbPlayerScaleSet(playerNo, 0.05f + 0.95f * w, 2.6f - 1.6f * w, 0.05f + 0.95f * w);
+        mbPlayerDispSet(playerNo, TRUE);
+        HuPrcVSleep();
+    }
+    FxStop();
+    Ring(&at, 40.0f, 60.0f, 9.0f, 190, 255, 245);
+    mbAudFXPlay(MSM_SE_BRD00_PRIZE_SPARKLE);
+    Arrive(playerNo, &at);
+    FxWait(24);
+    if (se != -1) {
+        mbAudFXStop(se);
+    }
+}
+
+void FxCannonOut(int playerNo, const HuVecF *muzzle, float yaw)
+{
+    float dx = sinf(yaw * PI_F / 180.0f), dz = cosf(yaw * PI_F / 180.0f);
+    HuVecF at = *muzzle, p;
+    int mot, t;
+
+    mp6_event_post("space.fx", playerNo, "cannon");
+    mbCameraFocusPosSet(&at);
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    mbAudFXPlay(MSM_SE_BRD00_CAPSULE_THROW_JUMP);
+    PlayerGlide(playerNo, &at, 220.0f, 30);
+    mbPlayerDispSet(playerNo, FALSE);
+    LayerGet(LAYER_LIGHT);
+    LayerGet(LAYER_DUST);
+    for (t = 0; t < 36; t++) { /* the fuse */
+        int i;
+
+        for (i = 0; i < 3; i++) {
+            Puff(LAYER_LIGHT, at.x - 70.0f * dx, at.y + 50.0f, at.z - 70.0f * dz, FxRange(-5.0f, 5.0f),
+                FxRange(1.0f, 10.0f), FxRange(-5.0f, 5.0f), 10, FxRange(35.0f, 75.0f), 0.5f, 255,
+                (u8)FxRange(140.0f, 240.0f), 60, 255);
+        }
+        HuPrcVSleep();
+    }
+    mot = TumbleStart(playerNo);
+    mbAudFXPlay(MSM_SE_BRD00_BLAST_EXPLODE);
+    mbCameraShakeSet(18, 50.0f);
+    Puff(LAYER_LIGHT, at.x, at.y + 40.0f, at.z, 0.0f, 0.0f, 0.0f, 12, 500.0f, 0.0f, 255, 220, 120, 240);
+    Burst(LAYER_DUST, &at, 40, 11.0f, 190.0f, -0.05f, 185, 180, 185);
+    Burst(LAYER_LIGHT, &at, 30, 16.0f, 55.0f, 0.5f, 255, 170, 60);
+    for (t = 1; t <= 48; t++) {
+        float s = (float)t;
+
+        p.x = at.x + 40.0f * s * dx;
+        p.y = at.y + 58.0f * s - 0.45f * s * s;
+        p.z = at.z + 40.0f * s * dz;
+        mbPlayerPosSet(playerNo, p.x, p.y, p.z);
+        mbPlayerRotSet(playerNo, fmodf(23.0f * s, 360.0f), yaw, 0.0f);
+        mbPlayerDispSet(playerNo, TRUE);
+        Puff(LAYER_DUST, p.x, p.y + 60.0f, p.z, 0.0f, 1.0f, 0.0f, 24, FxRange(90.0f, 150.0f), 0.0f, 230, 230, 235, 190);
+        HuPrcVSleep();
+    }
+    mbPlayerDispSet(playerNo, FALSE);
+    PlayerPlain(playerNo);
+    TumbleEnd(playerNo, mot);
+    FxWait(12);
+}
+
+#define METEOR_TIME 54
+
+void FxMeteorOut(int playerNo, const HuVecF *spot, BOOL iceF)
+{
+    HuVecF at = *spot, p;
+    s16 rock, flame = 0;
+    int mot, t, se;
+
+    mp6_event_post("space.fx", playerNo, iceF ? "icemeteor" : "meteor");
+    mbCameraFocusPosSet(&at);
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    PlayerGlide(playerNo, &at, 60.0f, 24);
+    LayerGet(LAYER_LIGHT);
+    LayerGet(LAYER_DUST);
+    LayerGet(LAYER_BALL);
+    rock = mbObjCreate(iceF ? DATA_ICE : DATA_ROCKS, NULL, FALSE);
+    if (rock > 0) {
+        if (iceF) {
+            IceLighten(rock);
+            mbObjMotionSpeedSet(rock, 0.0f);
+        }
+        mbObjLayerSet(rock, 3);
+    }
+    if (!iceF) {
+        flame = mbObjCreate(DATA_FLAME, NULL, FALSE);
+        if (flame > 0) {
+            mbObjLayerSet(flame, 3);
+            mbObjAttrSet(flame, MOT_LOOP);
+        }
+    }
+    se = mbAudFXPlay(MSM_SE_BRD00_KILLER_FLY);
+    for (t = 0; t <= METEOR_TIME; t++) {
+        float w = (float)t / METEOR_TIME, left = 1.0f - w * (0.4f + 0.6f * w); /* faster as it comes */
+        float s = iceF ? 1.15f : 0.42f;
+        int i;
+
+        p.x = at.x - 420.0f * left;
+        p.y = at.y + 90.0f + 700.0f * left;
+        p.z = at.z;
+        if (rock > 0) {
+            mbObjPosSetV(rock, &p);
+            mbObjRotSet(rock, fmodf(7.0f * t, 360.0f), fmodf(11.0f * t, 360.0f), 0.0f);
+            mbObjScaleSet(rock, s, s, s);
+        }
+        if (flame > 0) { /* its tail back up the way it came */
+            mbObjPosSetV(flame, &p);
+            mbObjRotSet(flame, 0.0f, 0.0f, -59.0f);
+            mbObjScaleSet(flame, 1.5f, 2.0f, 2.0f);
+        }
+        for (i = 0; i < 4; i++) {
+            Puff(LAYER_LIGHT, p.x + FxRange(-70.0f, 70.0f), p.y + FxRange(-70.0f, 70.0f), p.z + FxRange(-70.0f, 70.0f),
+                -5.0f, 9.0f, 0.0f, 16, FxRange(60.0f, 140.0f), 0.0f, iceF ? 150 : 255,
+                iceF ? 220 : (u8)FxRange(90.0f, 200.0f), iceF ? 255 : 40, 230);
+        }
+        Ring(&at, 15.0f, 150.0f - 70.0f * w, 0.0f, 255, iceF ? 220 : 120, iceF ? 255 : 40);
+        HuPrcVSleep();
+    }
+    if (rock > 0) {
+        mbObjKill(rock);
+    }
+    if (flame > 0) {
+        mbObjKill(flame);
+    }
+    if (se != -1) {
+        mbAudFXStop(se);
+    }
+    mot = TumbleStart(playerNo);
+    mbAudFXPlay(MSM_SE_BRD00_BLAST_EXPLODE);
+    mbAudFXPlay(MSM_SE_BRD00_IMPACT_THUMP);
+    mbCameraShakeSet(20, 45.0f);
+    p = at;
+    p.y += 50.0f;
+    Puff(LAYER_LIGHT, p.x, p.y, p.z, 0.0f, 0.0f, 0.0f, 12, 520.0f, 0.0f, iceF ? 200 : 255, iceF ? 240 : 190,
+        iceF ? 255 : 90, 240);
+    if (iceF) {
+        Burst(LAYER_BALL, &p, 50, 16.0f, 48.0f, 0.9f, 200, 232, 255);
+        Burst(LAYER_DUST, &p, 20, 8.0f, 130.0f, 0.0f, 225, 240, 255);
+    } else {
+        Burst(LAYER_DUST, &p, 40, 12.0f, 180.0f, 0.0f, 175, 140, 105);
+        Burst(LAYER_BALL, &p, 30, 15.0f, 34.0f, 1.0f, 120, 85, 60);
+    }
+    for (t = 1; t <= 44; t++) {
+        float s = (float)t;
+
+        mbPlayerPosSet(playerNo, at.x + 24.0f * s, at.y + 55.0f * s - 0.4f * s * s, at.z + 10.0f * s);
+        mbPlayerRotSet(playerNo, 0.0f, fmodf(28.0f * s, 360.0f), fmodf(17.0f * s, 360.0f));
+        HuPrcVSleep();
+    }
+    mbPlayerDispSet(playerNo, FALSE);
+    PlayerPlain(playerNo);
+    TumbleEnd(playerNo, mot);
+}
+
+void FxFallIn(int playerNo)
+{
+    HuVecF at;
+    int mot, t;
+
+    mp6_event_post("space.fx", playerNo, "fallin");
+    mbMasuPosGet(GwPlayer[playerNo].masuId, &at);
+    mbCameraFocusPosSet(&at);
+    mbPlayerColSnapPlayerSet(playerNo, FALSE);
+    PlayerPlain(playerNo);
+    mot = TumbleStart(playerNo);
+    mbAudFXPlay(MSM_SE_BRD00_KILLER_FLY);
+    FxWait(8);
+    for (t = 0; t <= 48; t++) {
+        float w = t / 48.0f;
+
+        mbPlayerPosSet(playerNo, at.x, at.y + 1500.0f * (1.0f - w * w), at.z);
+        mbPlayerRotSet(playerNo, 0.0f, fmodf(15.0f * t, 360.0f), 0.0f);
+        mbPlayerDispSet(playerNo, TRUE);
+        HuPrcVSleep();
+    }
+    FxHit(playerNo);
+    mbPlayerRotSet(playerNo, 0.0f, 0.0f, 0.0f);
+    TumbleEnd(playerNo, mot);
+    for (t = 1; t <= 28; t++) {
+        float w = t / 28.0f;
+
+        mbPlayerPosSet(playerNo, at.x, at.y + 160.0f * sinf(w * PI_F), at.z);
+        HuPrcVSleep();
+    }
+    mbAudFXPlay(MSM_SE_BRD00_PLAYER_LAND_BOUNCE);
+    for (t = 1; t <= 14; t++) {
+        float k = sinf(t * PI_F / 14.0f);
+
+        mbPlayerPosSetV(playerNo, &at);
+        mbPlayerScaleSet(playerNo, 1.0f + 0.18f * k, 1.0f - 0.22f * k, 1.0f + 0.18f * k);
+        HuPrcVSleep();
+    }
+    Arrive(playerNo, &at);
+    FxWait(8);
+}
+
+/* ---- Test lever: console "travelfx <what> <player>" runs one effect by itself ---- */
+
+static char travelWhat[16];
+static int travelPlayer;
+
+static void TravelProc(void)
+{
+    int p = travelPlayer, i;
+    HuVecF at;
+
+    mbPlayerPosGet(p, &at);
+    at.x += 200.0f;
+    if (strcmp(travelWhat, "out-tele") == 0) {
+        FxTeleportOut(p, &at);
+    } else if (strcmp(travelWhat, "out-cannon") == 0) {
+        at.y += 100.0f;
+        FxCannonOut(p, &at, 60.0f);
+    } else if (strcmp(travelWhat, "out-rock") == 0) {
+        FxMeteorOut(p, &at, FALSE);
+    } else if (strcmp(travelWhat, "out-ice") == 0) {
+        FxMeteorOut(p, &at, TRUE);
+    } else if (strcmp(travelWhat, "in-tele") == 0) {
+        FxTeleportIn(p);
+    } else if (strcmp(travelWhat, "in-fall") == 0) {
+        FxFallIn(p);
+    } else if (strcmp(travelWhat, "target") == 0) {
+        for (i = 0; i < 12; i++) {
+            mbMasuPosGet(GwPlayer[p].masuId + i % 6, &at);
+            FxTargetShow(&at, 12);
+            FxWait(12);
+        }
+        mbMasuPosGet(GwPlayer[p].masuId + 2, &at);
+        FxTargetShow(&at, 300);
+        FxWait(300);
+        FxTargetHide();
+    } else if (strcmp(travelWhat, "host") == 0) {
+        at.x -= 200.0f;
+        at.z += 160.0f;
+        FxHostCreate(p, &at, 0.0f);
+        mbCameraFocusPosSet(&at);
+        FxWait(90);
+        FxHostAct(p);
+    }
+    mp6_event_post("space.fx", p, "travel-done");
+    HuPrcEnd();
+}
+
+static void TravelCmd(int argc, const char *const *argv)
+{
+    int p = argc == 3 ? atoi(argv[2]) : -1;
+
+    if (p < 0 || p >= GW_PLAYER_MAX) {
+        OSReport("[SPACE] travelfx <what> <player 0-3>\n");
+        return;
+    }
+    strncpy(travelWhat, argv[1], sizeof(travelWhat) - 1);
+    travelPlayer = p;
+    HuPrcChildCreate(TravelProc, 200, 0x3000, 0, mbMainProc);
 }

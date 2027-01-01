@@ -563,12 +563,12 @@ static void PanelShow(const s16 *spr, BOOL showF)
     }
 }
 
-/* Up and down, faster when held. Returns 0 when they would rather not. */
-static int PayAsk(int p)
+/* Any board's: how many coins, 1 to most? Up and down, faster when held. Returns 0 when they would rather not. */
+int BoardCoinAsk(int p, int most)
 {
     static const s16 file[PANEL] = { 65, 67, 66, 66, 66 }, x[PANEL] = { 288, 230, 272, 312, 352 }, pri[PANEL] = { 120, 110, 100, 100, 100 };
     s16 spr[PANEL], help;
-    int most = mbPlayerCoinGet(p) < PAY_MAX ? mbPlayerCoinGet(p) : PAY_MAX, amount = 1, dirWas = 0, held = 0, pad = GwPlayer[p].padNo, k;
+    int amount = 1, dirWas = 0, held = 0, pad = GwPlayer[p].padNo, k;
 
     for (k = 0; k < PANEL; k++) {
         spr[k] = espEntry(DATANUM(DATA_capsulechar4, file[k]), pri[k], 0);
@@ -620,6 +620,11 @@ static int PayAsk(int p)
         espKill(spr[k]);
     }
     return amount;
+}
+
+static int PayAsk(int p)
+{
+    return BoardCoinAsk(p, mbPlayerCoinGet(p) < PAY_MAX ? mbPlayerCoinGet(p) : PAY_MAX);
 }
 
 /* ---- What they give goes to the altar ---- */

@@ -44,6 +44,23 @@ typedef BOOL (*FXPATH)(int playerNo, float d, HuVecF *out, float *yaw);
 void FxChomp(int playerNo, FXPATH road);
 void FxLakituDrop(int playerNo); /* lowers the player on to their space, shows them, leaves */
 
+/* The Bob-ombs that run the four ways to travel; index 0-3 = Station, Rings, Airship, Moons. */
+void FxHostCreate(int no, const HuVecF *pos, float yaw); /* stands there, idling, for as long as the board is up */
+void FxHostPose(int no, const HuVecF *pos, float yaw);   /* moved with the station's turn */
+void FxHostAct(int no);                                  /* a happy hop, about 30 ticks, waits */
+
+/* A bright target marker over a space: the first call makes it, later calls hop it on; never waits. ticks: how long
+ * it will stay there. */
+void FxTargetShow(const HuVecF *pos, int ticks);
+void FxTargetHide(void);
+
+/* Travel. All wait until done. After an Out the player is hidden; after an In they stand on their space. */
+void FxTeleportOut(int playerNo, const HuVecF *pad);
+void FxCannonOut(int playerNo, const HuVecF *muzzle, float yaw); /* yaw in degrees: 0 = +z, 90 = +x */
+void FxMeteorOut(int playerNo, const HuVecF *spot, BOOL iceF);   /* a burning asteroid, or a lump of ice */
+void FxTeleportIn(int playerNo);
+void FxFallIn(int playerNo);
+
 /* The shuttle is one of the board's UFOs (an mbObj the caller holds still). */
 void FxShuttleBoard(int playerNo, s16 ufo);
 void FxShuttleLand(int playerNo, s16 ufo);
