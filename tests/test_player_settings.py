@@ -134,7 +134,7 @@ class PlayerSettings(unittest.TestCase):
                     'Unlocked FPS', 'Show FPS Counter',
                     'Master Volume', 'More Sound Effects', 'Use Microphone', 'Fast Forward',
                     'Quick Party', 'Free Camera', 'Unlock All', 'Protect Orbs', 'Fix Shop Odds',
-                    'Board Speed', 'Minigames', 'Quick Matching Dice'}
+                    'Board Speed', 'Minigames', 'Quick Matching Dice', 'Joy-Cons'}
         for platform, source in self.variants.items():
             platform_keys = ({'Window Mode', 'Window Size', 'Display', 'VSync', 'HDR'} if platform != 'android'
                              else {'Show Touch Controls', 'Control Size', 'Control Opacity',

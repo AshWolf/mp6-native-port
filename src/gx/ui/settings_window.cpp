@@ -16,8 +16,11 @@
 #include "mp6_perf.h"
 #include "mp6_savestate.h"
 #include <aurora/aurora.h>
+#include <dolphin/pad.h>
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <string>
 #include <fmt/format.h>
 #include <utility>
 
@@ -211,6 +214,14 @@ SettingsRuntime SettingsWindow::runtime() const
     if (visible() && mChapterIndex == kSettingsTabMods) // rows follow the library and its builds
         skins::poll();
     values.skins = skins::revision();
+    std::string controllers;
+    for (u32 port = 0; port < PAD_MAX_CONTROLLERS; ++port) {
+        const s32 index = PADGetIndexForPort(port);
+        const char *name = index >= 0 ? PADGetNameForControllerIndex(static_cast<u32>(index)) : nullptr;
+        controllers += name ? name : "";
+        controllers += '\n';
+    }
+    values.controllers = std::hash<std::string>{}(controllers);
     return values;
 }
 

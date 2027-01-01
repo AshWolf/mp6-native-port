@@ -131,6 +131,9 @@ struct Mp6LauncherConfig {
     /* video.bloom_chain_test: dev builds' Bloom Chain Test (0 the platform's own
      * chain, 1 RGB10A2 four-tap, 2 RGBA16Float nine-tap); release builds ignore it. */
     int bloomChain;
+    int splitJoyCons;       /* input.split_joycons: off (default) = a left and a right
+                               Joy-Con make one controller; on = each is its own,
+                               held sideways. Applies live. */
     Mp6TouchConfig touch;   /* touch.* -- live, host-owned Android overlay */
 };
 

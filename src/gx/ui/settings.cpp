@@ -18,6 +18,8 @@
 #include "ui.hpp"
 #include "skins.hpp" /* [MP6] Extras tab: Characters (model skins) */
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_hints.h>
+#include <dolphin/pad.h>
 
 #include <SDL3/SDL_misc.h> /* [MP6] SDL_OpenURL for the save-folder action */
 #include <SDL3/SDL_filesystem.h> /* [MP6] SDL_GetPathInfo for savestate slot stat */
@@ -1242,6 +1244,47 @@ void SettingsWindow::build_sound(Pane &list)
 
 void SettingsWindow::build_controls(Pane &list)
 {
+    list.add_section("Controllers");
+    list.register_control(list.add_select_button({
+                              .key = "Joy-Cons",
+                              .getValue = [] { return Rml::String { cfg().splitJoyCons ? "Separate" : "Paired" }; },
+                              .isDisabled = [] { return getenv(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS) != nullptr; },
+                              .isModified = [] { return cfg().splitJoyCons != 0; },
+                          }),
+        [](SettingDetails &details) {
+            for (const bool split : { false, true }) {
+                details.add_choice({
+                    .text = split ? "Separate" : "Paired",
+                    .isSelected = [split] { return (cfg().splitJoyCons != 0) == split; },
+                    .isDefault = !split,
+                    .apply = [split] {
+                        cfg().splitJoyCons = split ? 1 : 0;
+                        cfg_save();
+                    },
+                });
+            }
+            details.add_rml("<br/>Paired: a left and a right Joy-Con make one player.<br/><br/>"
+                         "Separate: every Joy-Con is its own player, held sideways.<br/><br/>"
+                         "Applies to all Joy-Cons right away and can change who is which player, "
+                         "so set it before a game starts. Joy-Cons that another program shows as "
+                         "a different controller are paired there instead.");
+        });
+    for (u32 port = 0; port < PAD_MAX_CONTROLLERS; ++port) {
+        static const char *const players[] = { "Player 1", "Player 2", "Player 3", "Player 4" };
+        auto &row = list.add_select_button({
+            .key = players[port],
+            .getValue = [port] {
+                const s32 index = PADGetIndexForPort(port);
+                const char *name = index >= 0 ? PADGetNameForControllerIndex(static_cast<u32>(index)) : nullptr;
+                return Rml::String { name ? name : "None" };
+            },
+        });
+        row.root()->SetAttribute("data-info", "");
+        list.register_control(row, [](SettingDetails &details) {
+            details.add_text("The controller this player is using now.");
+        });
+    }
+
 #if defined(__ANDROID__) || defined(MP6_SETTINGS_TOUCH_QA)
     list.add_section("On-screen Controller");
     config_bool_select(list, {
