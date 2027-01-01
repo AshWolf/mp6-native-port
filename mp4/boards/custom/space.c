@@ -2197,12 +2197,11 @@ static s16 AimRun(int p, int area, int coins)
             break;
         }
     }
-    mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_STOP);
+    FxTargetLock();
     if (help >= 0) {
         mbWinKill(help);
     }
-    FxWait(20);
-    FxTargetShow(AIM_FILE, &pos, 1.0f);
+    FxWait(24);
     FxViewWide(&pos, AIM_PITCH, AIM_CLOSE, 30);
     FxWait(30);
     FxTargetHide();

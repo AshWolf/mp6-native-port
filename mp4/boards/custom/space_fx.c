@@ -128,6 +128,8 @@ static float markScale;
 static s16 markMdl; /* 0: not there */
 static HuVecF markFrom;
 static BOOL markGlideF;
+static float markNow, markSpin; /* its size on the way to markScale, and how far its dots have turned */
+static int markLock = -1;      /* ticks since it was stopped */
 
 static void TravelCmd(int argc, const char *const *argv);
 static void LifeTick(void);
@@ -535,27 +537,54 @@ static void AmbTick(void)
     }
 }
 
-/* The target: a ring round the space, open so that the space shows (the board's own model). It glides to a space next door and pops up anew on
- * one further off, and beats a little while it waits. */
+/* The target: a ring round the space, open so that the space shows (the board's own model), and dots that circle outside
+ * it and close in on each space it comes to. It hops to a space next door, pops up anew on one further off, and beats. */
 #define MARK_GLIDE 7     /* ticks */
 #define MARK_NEAR 620.0f /* further than this is a jump */
-#define MARK_SIZE 1.4f   /* the model is 100 to its edge and open for 60; a space's disc is 75 */
+#define MARK_SIZE 1.4f   /* the model is 100 to the ring's edge and open for 60; a space's disc is 75 */
+#define MARK_LOCK 22     /* ticks it takes to snap shut when it is stopped */
+#define MARK_DOTS 14     /* white and gold by turns; they live two ticks, so nothing is left behind */
 
 static void MarkTick(void)
 {
     float k = markTick < MARK_GLIDE ? Ease((markTick + 1.0f) / MARK_GLIDE) : 1.0f;
-    float size = MARK_SIZE * markScale * (1.0f + 0.05f * sinf(markTick * 0.25f));
+    float size, spin = 3.0f, wide = markTick < 8 ? 1.0f - markTick / 8.0f : 0.0f;
+    int i;
     HuVecF pos = markPos;
 
     if (markMdl <= 0) {
         return;
     }
+    markNow += (markScale - markNow) * 0.15f;
+    size = MARK_SIZE * markNow;
+    if (markLock >= 0) { /* wide open, then shut, in a whirl that runs out */
+        float w = markLock < MARK_LOCK ? (float)markLock / MARK_LOCK : 1.0f;
+
+        size *= 1.0f + 0.6f * (1.0f - w) * (1.0f - w) + 0.05f * sinf(markLock * 0.3f) * w;
+        spin = 2.0f + 22.0f * (1.0f - w);
+        wide = (1.0f - w) * (1.0f - w);
+        markLock++;
+    } else {
+        size *= 1.0f + 0.10f * sinf(markTick * 0.35f);
+    }
     if (markGlideF) {
         pos.x = markFrom.x + (markPos.x - markFrom.x) * k;
         pos.z = markFrom.z + (markPos.z - markFrom.z) * k;
-        pos.y = markFrom.y + (markPos.y - markFrom.y) * k + 70.0f * markScale * sinf(k * PI_F);
-    } else {
-        size *= k * (1.0f + 0.5f * sinf(k * PI_F));
+        pos.y = markFrom.y + (markPos.y - markFrom.y) * k + 110.0f * markNow * sinf(k * PI_F);
+        size *= 1.0f + 0.18f * sinf(k * PI_F);
+    } else if (k < 1.0f) {
+        size *= k * (1.0f + 0.7f * sinf(k * PI_F));
+    }
+    markSpin += spin;
+    if (markSpin >= 360.0f) {
+        markSpin -= 360.0f;
+    }
+    for (i = 0; i < MARK_DOTS; i++) {
+        float a = i * 2.0f * PI_F / MARK_DOTS + markSpin * PI_F / 180.0f;
+        float r = MARK_SIZE * markNow * 122.0f * (1.0f + 1.1f * wide);
+
+        Puff(LAYER_BALL, pos.x + r * cosf(a), pos.y + 30.0f, pos.z + r * sinf(a), 0.0f, 0.0f, 0.0f, 2, 58.0f * markNow, 0.0f,
+            255, i % 2 ? 250 : 200, i % 2 ? 240 : 30, 255);
     }
     mbObjPosSet(markMdl, pos.x, pos.y + 22.0f, pos.z);
     mbObjScaleSet(markMdl, size, size, size);
@@ -1596,15 +1625,34 @@ void FxTargetShow(int file, const HuVecF *pos, float scale)
             mbObjLayerSet(markMdl, 3);
             mbObjScaleSet(markMdl, 0.01f, 0.01f, 0.01f);
         }
+        LayerGet(LAYER_LIGHT);
+        LayerGet(LAYER_BALL);
         markF = FALSE;
+        markNow = scale;
+        markLock = -1;
     }
     markGlideF = markF && hypotf(pos->x - markPos.x, pos->z - markPos.z) < MARK_NEAR;
     markFrom = markPos;
     markPos = *pos;
     markTick = 0;
     markScale = scale;
+    if (!markGlideF) {
+        Ring(pos, 30.0f, 60.0f * scale, 9.0f * scale, 255, 190, 90);
+    }
     markF = TRUE;
     mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_TICK);
+}
+
+/* Stopped: it snaps shut on its space, and stays there at the size for a close view. */
+void FxTargetLock(void)
+{
+    markLock = 0;
+    markGlideF = FALSE;
+    markTick = MARK_GLIDE;
+    markScale = 1.0f;
+    Ring(&markPos, 30.0f, 90.0f * markNow, 14.0f * markNow, 255, 120, 90);
+    Burst(LAYER_LIGHT, &markPos, 24, 20.0f * markNow, 90.0f * markNow, 0.6f, 255, 224, 120);
+    mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_STOP);
 }
 
 void FxTargetHide(void)
