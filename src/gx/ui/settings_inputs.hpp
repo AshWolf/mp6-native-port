@@ -1,6 +1,7 @@
 #pragma once
 
 #include "launcher_state.hpp"
+#include <cstddef>
 #include <cstring>
 #include <tuple>
 
@@ -11,6 +12,7 @@ struct SettingsRuntime {
     bool hdrSupported = false, rtShadowsSupported = false, rtAoSupported = false;
     bool profiler = false, recording = false, frameThread = false, freecam = false;
     unsigned skins = 0; // skins::revision(): the library or a background build changed
+    std::size_t controllers = 0; // which controller each player has
     bool operator==(const SettingsRuntime &) const = default;
 };
 
@@ -45,7 +47,7 @@ private:
                         c.widescreen, c.windowMode, c.windowScale, c.tickHz, c.unlockAll,
                         c.quickPlay, c.microphone, c.touch.enabled, c.touch.size, c.touch.opacity,
                         c.touch.floating, c.touch.visible, c.protectOrbs, c.fixShopOdds,
-                        c.quickMatch, c.boardSpeed, c.minigames);
+                        c.quickMatch, c.boardSpeed, c.minigames, c.splitJoyCons);
     }
     static bool same_rows(const Mp6LauncherConfig &a, const Mp6LauncherConfig &b) {
         return row_values(a) == row_values(b) &&
