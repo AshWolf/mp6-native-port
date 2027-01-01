@@ -161,7 +161,7 @@ typedef struct {
 
 /* Saved bytes (BOARD_SCRIPT_SAVE_SIZE). */
 typedef struct {
-    u8 spot;    /* the Star's spot (index into spot[]), 0xFF none yet */
+    u8 starMoved; /* the Star has left its first spot (for SPACE_TEST_STAR) */
     u8 turned;  /* the station has turned an odd number of times */
     u8 roadEntry[GW_PLAYER_MAX]; /* on Rainbow Road: 1 + crossing * 2 + the end they got on at; 0 off it */
     u8 rode;    /* bit per player: just off the shuttle, the arrow ahead makes no offer */
@@ -1411,22 +1411,6 @@ static void MoversCreate(void)
 
 static void ZtarSale(void);
 
-static int SpotPick(int notArea)
-{
-    int cand[SPOT_MAX];
-    int n = 0, i;
-
-    for (i = 0; i < sd.spotNum; i++) {
-        if (notArea < 0 || AreaOf(sd.spot[i]) != notArea) {
-            cand[n++] = i;
-        }
-    }
-    if (n == 0) {
-        return 0;
-    }
-    return cand[mbRandMod(n)];
-}
-
 int SpaceScriptStarActivate(void)
 {
     int area;
@@ -1434,13 +1418,10 @@ int SpaceScriptStarActivate(void)
     if (!activeF) {
         return 0;
     }
-    if (save->spot >= sd.spotNum) {
-        const char *t = getenv("SPACE_TEST_STAR");
-        int spot = t != NULL ? atoi(t) : SpotPick(-1);
-
-        save->spot = (u8)(spot >= 0 && spot < sd.spotNum ? spot : 0);
+    starMasu = BoardStarListMasu(); /* the shared list (board.c); AreaOf keeps it from staying in an area */
+    if (!save->starMoved && getenv("SPACE_TEST_STAR") != NULL) {
+        starMasu = sd.spot[atoi(getenv("SPACE_TEST_STAR")) % sd.spotNum];
     }
-    starMasu = sd.spot[save->spot];
     if (!nightF) {
         mbStarMasuNextSet(starMasu); /* the Star, sold by MP6's own Star event */
         mbStarMasuFuncSet(NULL);
@@ -1467,7 +1448,8 @@ int SpaceScriptStarMove(void)
     if (starMasu > 0) {
         mbMasuTypeSet(starMasu, 1);
     }
-    save->spot = (u8)SpotPick(area); /* another area's spot */
+    save->starMoved = TRUE;
+    BoardStarListNext(); /* another area's spot */
     OSReport("[SPACE] Star bought: it leaves the %s\n", area >= 0 ? areaName[area] : "?");
     return SpaceScriptStarActivate();
 }
@@ -1825,7 +1807,8 @@ static void ZtarMove(void)
     mbZtarObjClose();
     mbMasuTypeSet(starMasu, 1);
     mbMasuMAttrSet(starMasu, mbMasuMAttrGet(starMasu) & ~MASU_MATTR_ZTAR);
-    save->spot = (u8)SpotPick(area);
+    save->starMoved = TRUE;
+    BoardStarListNext();
     OSReport("[SPACE] Ztar used: it leaves the %s\n", area >= 0 ? areaName[area] : "?");
     SpaceScriptStarActivate();
     mbCameraFocusMasuSet(starMasu);
@@ -2156,7 +2139,6 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     save = (SPACESAVE *)c->save;
     if (c->newF) {
         memset(save, 0, sizeof(*save));
-        save->spot = 0xFF;
         coinsDoneF = FALSE;
     }
     if (!SidecarRead()) {
@@ -2210,6 +2192,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     mp6CapHopPath = RoadHopPath;
     mbev_TurnStartSet(SpaceTurnStart);
     mbBranchComStarHookSet(SpaceComBranch);
+    BoardStarGroupSet(AreaOf); /* the Star never stays in an area */
     OSReport("[SPACE] script on: %s, station %s, centre (%.0f, %.0f)\n", nightF ? "night" : "day",
         save->turned ? "turned" : "as built", stationC[0], stationC[1]);
     return TRUE;

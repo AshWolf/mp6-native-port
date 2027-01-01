@@ -31,4 +31,11 @@ int SpaceScriptStarActivate(void);
 int SpaceScriptStarMove(void);
 void SpaceScriptKill(void);
 
+/* For scripts, from board.c: the shared shuffled list of the board's Star candidates (the plugin's Star spaces). It is
+ * ready once the script is created, and is saved with the party. */
+typedef int (*BoardStarGroupFunc)(s16 masuId);
+void BoardStarGroupSet(BoardStarGroupFunc func); /* in Create: never two candidates of one group in a row */
+s16 BoardStarListMasu(void);                     /* the space the list is at */
+s16 BoardStarListNext(void);                     /* on to the next, which it returns */
+
 #endif

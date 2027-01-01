@@ -13,7 +13,7 @@
  *
  * Space types are MP6's (the plugin's "Starlit Party (custom board)" game), plus:
  *   - Star (7): star candidates. One is active at a time; buying the Star moves it to the next
- *     candidate in a shuffled order. Inactive candidates are blue spaces.
+ *     candidate of a shuffled list, which is shuffled anew when used up. Inactive candidates are blue spaces.
  *   - Orb Gift (11): landing gives an orb (Mp4OrbGiftMasuExec, like MP4's Mushroom space).
  *   - Shop (9): MP6 shops, drawn with Towering Treetop's shop model. Mark the space the shop is
  *     walked to with the Shop Path Link flag, as on MP6 boards.
@@ -1459,23 +1459,120 @@ static int MoveStart(int playerNo, s16 id)
 
 /* ---- Star ---- */
 
-static void StarOrderShuffle(void)
+/* The Star goes through a shuffled list of its candidates, as on MP6's Towering Treetop and in E. Gadd's Garage:
+ * each comes up once before any comes again. MP6 then goes through the same list again; here a used-up list is
+ * shuffled anew. */
+static BoardStarGroupFunc starGroup; /* a board script's: which group (area) a candidate is in; NULL: no groups */
+
+void BoardStarGroupSet(BoardStarGroupFunc func)
+{
+    starGroup = func;
+}
+
+/* Is the list fit to follow a Star at prev (0: the party's first)? Not the same space again, and never two of one
+ * group in a row. */
+static BOOL StarOrderOk(s16 prev)
 {
     int i;
+
+    for (i = 0; i < work->starCount; i++) {
+        s16 id = starList[work->starOrder[i] % starListNum];
+
+        if (prev > 0 && (id == prev || (starGroup != NULL && starGroup(id) == starGroup(prev)))) {
+            return FALSE;
+        }
+        prev = starGroup != NULL ? id : 0;
+    }
+    return TRUE;
+}
+
+static void StarOrderShuffle(s16 prev)
+{
+    int i, pass;
 
     work->starIndex = 0;
     work->starCount = (u8)starListNum;
     for (i = 0; i < work->starCount; i++) {
         work->starOrder[i] = (u8)i;
     }
-    for (i = 0; i < 100 && work->starCount > 1; i++) {
-        int a = mbRandMod(work->starCount);
-        int b = mbRandMod(work->starCount);
-        u8 t = work->starOrder[a];
-
-        work->starOrder[a] = work->starOrder[b];
-        work->starOrder[b] = t;
+    if (work->starCount < 2) {
+        return;
     }
+    for (pass = 0; pass < 200; pass++) { /* Aurora Lane Galaxy's groups need about four; a board that can't have it gets the last */
+        for (i = 0; i < 100; i++) {
+            int a = mbRandMod(work->starCount);
+            int b = mbRandMod(work->starCount);
+            u8 t = work->starOrder[a];
+
+            work->starOrder[a] = work->starOrder[b];
+            work->starOrder[b] = t;
+        }
+        if (StarOrderOk(prev)) {
+            return;
+        }
+    }
+}
+
+/* The space the list is at. */
+static s16 StarListMasu(void)
+{
+    return starListNum > 0 && work->starCount > 0
+        ? starList[work->starOrder[work->starIndex % work->starCount] % starListNum] : 0;
+}
+
+/* On to the list's next space, which it returns; past the end, to a new list's first. */
+static s16 StarListNext(void)
+{
+    if (work->starIndex + 1 < work->starCount) {
+        work->starIndex++;
+    } else {
+        StarOrderShuffle(StarListMasu());
+    }
+    return StarListMasu();
+}
+
+s16 BoardStarListMasu(void)
+{
+    return StarListMasu();
+}
+
+s16 BoardStarListNext(void)
+{
+    return StarListNext();
+}
+
+/* Tests: MP6_MOD_TEST_STARLIST=1 goes through 500 lists, logs the first three and counts the breaks of the rules. */
+static void StarListTest(void)
+{
+    static BOOL doneF;
+    CUSTOMWORK keep = *work;
+    int bad = 0, i, k;
+    s16 prev = 0;
+
+    if (doneF || getenv("MP6_MOD_TEST_STARLIST") == NULL || starListNum <= 0) {
+        return;
+    }
+    doneF = TRUE;
+    StarOrderShuffle(0);
+    for (i = 0; i < 500; i++) {
+        u32 seen = 0;
+
+        for (k = 0; k < starListNum; k++) {
+            s16 id = i + k == 0 ? StarListMasu() : StarListNext();
+            u32 bit = 1u << work->starOrder[work->starIndex];
+
+            if ((seen & bit) || id == prev || (starGroup != NULL && prev > 0 && starGroup(id) == starGroup(prev))) {
+                bad++;
+            }
+            seen |= bit;
+            prev = id;
+            if (i < 3) {
+                OSReport("[CUSTOM] star list %d: space %d\n", i + 1, id);
+            }
+        }
+    }
+    OSReport("[CUSTOM] star list: 500 lists of %d, %d rule breaks\n", starListNum, bad);
+    *work = keep;
 }
 
 static void StarMasuActivate(void)
@@ -1485,7 +1582,7 @@ static void StarMasuActivate(void)
         OSReport("[CUSTOM] no Star spaces on this board\n");
         return;
     }
-    starMasuId = starList[work->starOrder[work->starIndex % work->starCount] % starListNum];
+    starMasuId = StarListMasu();
     if (getenv("MP6_MOD_TEST_STAR") != NULL) { /* test lever: the Star's space */
         starMasuId = (s16)atoi(getenv("MP6_MOD_TEST_STAR"));
     }
@@ -1508,7 +1605,7 @@ static void StarMove(void)
     if (starMasuId > 0) {
         mbMasuTypeSet(starMasuId, 1);
     }
-    work->starIndex = (u8)((work->starIndex + 1) % (work->starCount ? work->starCount : 1));
+    StarListNext();
     StarMasuActivate();
 }
 
@@ -1516,30 +1613,40 @@ static void StarMove(void)
 s16 BoardStarMove(void)
 {
     s16 was = starMasuId;
-    int k, p;
+    CUSTOMWORK keep = *work;
+    int pass, k, p;
 
     if (scriptF || starMasuId <= 0) {
         return 0;
     }
-    for (k = 1; k < work->starCount; k++) {
-        u8 *next = &work->starOrder[(work->starIndex + 1) % work->starCount];
-        u8 *pick = &work->starOrder[(work->starIndex + k) % work->starCount];
-        s16 id = starList[*pick % starListNum];
-        BOOL takenF = id == was;
-        u8 t = *pick;
+    for (pass = 0; pass < 2; pass++) { /* what is left of this list, then a new one */
+        int at = work->starIndex + 1;
 
-        for (p = 0; p < GW_PLAYER_MAX; p++) {
-            takenF |= GwPlayer[p].masuId == id;
+        if (pass > 0) {
+            StarOrderShuffle(was);
+            at = 0;
         }
-        if (takenF) {
-            continue;
+        for (k = at; k < work->starCount; k++) {
+            u8 pick = work->starOrder[k];
+            s16 id = starList[pick % starListNum];
+            BOOL takenF = id == was;
+
+            for (p = 0; p < GW_PLAYER_MAX; p++) {
+                takenF |= GwPlayer[p].masuId == id;
+            }
+            if (takenF) {
+                continue;
+            }
+            work->starOrder[k] = work->starOrder[at];
+            work->starOrder[at] = pick;
+            work->starIndex = (u8)at;
+            mbStarMasuObjKill(was);
+            mbMasuTypeSet(was, 1);
+            StarMasuActivate();
+            return starMasuId;
         }
-        *pick = *next;
-        *next = t;
-        mbStarMasuObjKill(was);
-        StarMove();
-        return starMasuId;
     }
+    *work = keep; /* the Star stays, so the list does too */
     return 0;
 }
 
@@ -1908,6 +2015,7 @@ static void CustomCreate(void)
     ArmsCreate(boardInfo);
     LooseCreate(boardInfo, modelMdl, modelNum);
     scriptF = FALSE;
+    BoardStarGroupSet(NULL);
     if (strcmp(boardInfo->script, "space") == 0) {
         BOARDSCRIPTCTX ctx;
 
@@ -1940,8 +2048,9 @@ static void CustomCreate(void)
         mbev_ShopInit(ShopDataNumGet(boardInfo->shop));
     }
 
+    StarListTest();
     if (mbSaveNewF) {
-        StarOrderShuffle();
+        StarOrderShuffle(0);
     }
     if (scriptF) {
         starMasuId = (s16)SpaceScriptStarActivate();
