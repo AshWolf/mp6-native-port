@@ -111,6 +111,13 @@ void Mp4HuSubVecF(Vec *dest, Vec *a, Vec *b);
 #define GXSETARRAY(attr, data, size, stride, le) GXSetArray((attr), (data), (stride))
 #endif
 
+/* The GameCube's uncached view of memory, 0x40000000 higher, is not there on a PC: m415 copies the shadow picture
+ * through it, and crashed unless something happened to be mapped at that address. */
+#undef OSCachedToUncached
+#undef OSUncachedToCached
+#define OSCachedToUncached(caddr) ((void *)(caddr))
+#define OSUncachedToCached(ucaddr) ((void *)(ucaddr))
+
 /* ---- Globals (MP4 name -> what MP4 code must see) */
 #define GWPlayerCfg mp4_GWPlayerCfg /* MP4-layout copy with MP4 character numbers (mp4_runtime.c) */
 #define GWSystem mp4_GWSystem       /* MP4-layout SystemState kept by the MP4 layer */

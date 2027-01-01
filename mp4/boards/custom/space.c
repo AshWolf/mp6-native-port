@@ -2260,7 +2260,7 @@ extern void mbev_CapCustomGet(int *playerNo, int *ownerNo);
 
 #define WORB_NUM 3
 #define WORB_FILE DATANUM(0xc0000, 22)
-#define COM_TERRA_SPARE 20 /* what a CPU keeps for the Star when it buys an orb */
+#define COM_TERRA_SPARE 5 /* what a CPU keeps when it buys an orb: at 20 none ever bought, in two 20-round games */
 
 static const struct {
     s16 no, like; /* its slot; the orb it behaves like: Mushroom, Goomba, Podoboo */
