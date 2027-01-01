@@ -102,7 +102,7 @@
 -                    PSVECAdd(&descriptionBasePos[componentIndex], &descriptionScroll, &screenPos);
 -                    mbWinPosSet(descWinId[componentIndex], screenPos.x, screenPos.y);
 +                    ev_ShopDescPosSet(descWinId[componentIndex], &descriptionBasePos[componentIndex], descriptionScroll.x, componentIndex);
-@@ -1349,0 +1384,66 @@
+@@ -1349,0 +1384,166 @@
 +
 +/* STARLIT: the shop's size (custom boards' shop_scale). The model, the shopkeeper who comes out on
 + * a visit, the orbs shown and the distances between them all scale. For the next mbev_ShopCreate only,
@@ -169,4 +169,103 @@
 +        }
 +    }
 +}
-\ No newline at end of file
++
++/* STARLIT: a custom board's own shop in MP6's shop screen: the folding panel with up to three turning orbs, their
++ * prices and descriptions, and MP6's way of paying, throwing an orb away with full hands, and saying what was bought.
++ * The board does the rest (the offer, its model, where the player stands). Orbs the player can't afford stay off the
++ * shelf. A CPU buys comPick (an index into capsuleNo) without opening the screen, as at MP6's shops, and never throws
++ * an orb away. Returns the index bought, or -1. */
++int mbev_ShopSell(int playerNo, const int *capsuleNo, const int *cost, int num, int comPick)
++{
++    MBSHOPWORK visit;
++    SHOP_OFFER offer[3];
++    int index[3];
++    int offerNum = 0, readId, pick, thrownNo = -1, slot, i;
++
++    for (i = 0; i < num && offerNum < 3; i++) {
++        if (cost[i] <= mbPlayerCoinGet(playerNo)) {
++            offer[offerNum].capsuleNo = capsuleNo[i];
++            offer[offerNum].cost = cost[i];
++            offer[offerNum].messageId = mbCapUseMesGet(capsuleNo[i]);
++            index[offerNum++] = i;
++        }
++    }
++    if (offerNum == 0) {
++        return -1;
++    }
++    visit.playerNo = playerNo;
++    visit.shopNo = lbl_80265750[playerNo].masuId;
++    if (lbl_80265750[playerNo].comF) {
++        for (pick = 0; pick < offerNum && index[pick] != comPick; pick++) {
++        }
++        if (pick >= offerNum || mbPlayerCapsuleNumGet(playerNo) >= mbPlayerCapsuleMaxGet()) {
++            return -1;
++        }
++    } else {
++        readId = mbBGRead(SHOP_DATA_NIGHT_MODEL); /* the panel and its cursor */
++        if (readId != -1) {
++            mbBGReadWait(readId);
++        }
++        mbStatusDispSetAll(FALSE);
++        while (!mbStatusOffCheckAll()) {
++            HuPrcVSleep();
++        }
++        mbStatusDispFocusSet(playerNo, TRUE);
++        for (;;) {
++            pick = ev_ShopSelect(&visit, offer, offerNum, -1);
++            if (pick < 0 || mbPlayerCapsuleNumGet(playerNo) < mbPlayerCapsuleMaxGet()) {
++                break;
++            }
++            mbWinCreateChoice(2, ev_ShopMesGet(SHOP_MESSAGE_DISCARD_CHOICE), -1, 0);
++            mbWinTopWait();
++            if (mbWinTopChoiceGet() != 0) {
++                continue;
++            }
++            while ((thrownNo = mbCapDelete(-1, TRUE)) == -3) { /* looked at the board: ask again */
++                mbev_Scroll(playerNo, FALSE);
++            }
++            if (thrownNo < 0) { /* kept them all: back to the shelf */
++                thrownNo = -1;
++                continue;
++            }
++            for (i = 0, slot = -1; i < mbPlayerCapsuleMaxGet(); i++) {
++                if (mbPlayerCapsuleGet(playerNo, i) == thrownNo) {
++                    slot = i;
++                }
++            }
++            if (slot >= 0) {
++                mbPlayerCapsuleRemove(playerNo, slot);
++            }
++            break;
++        }
++    }
++    if (pick >= 0) {
++        mbCoinAddExec(playerNo, -offer[pick].cost);
++        mbCapCapsuleGet(playerNo, offer[pick].capsuleNo);
++        mbPlayerCapsuleAdd(playerNo, offer[pick].capsuleNo);
++        mbPlayerWinLoseVoicePlay(playerNo, 12, MSM_SE_CHARVOICE_HAPPY_CHEER);
++        mbPlayerMotionShiftSet(playerNo, 12, 0.0f, 4.0f, 0);
++        if (thrownNo < 0) {
++            mbWinCreate(2, ev_ShopMesGet(SHOP_MESSAGE_PURCHASED), -1);
++            mbWinTopInsertMesSet(offer[pick].messageId, 0);
++        } else {
++            mbWinCreate(2, ev_ShopMesGet(SHOP_MESSAGE_REPLACED), -1);
++            mbWinTopInsertMesSet(mbCapUseMesGet(thrownNo), 0);
++            mbWinTopInsertMesSet(offer[pick].messageId, 1);
++        }
++        mbWinTopWait();
++        while (!mbPlayerMotionEndCheck(playerNo)) {
++            HuPrcVSleep();
++        }
++        mbPlayerMotIdleSet(playerNo);
++    }
++    if (!lbl_80265750[playerNo].comF) {
++        mbStatusDispFocusSet(playerNo, FALSE);
++        while (!mbStatusOffCheckAll()) {
++            HuPrcVSleep();
++        }
++        mbStatusDispSetAll(TRUE);
++        fn_800097F4(SHOP_DATA_NIGHT_MODEL);
++    }
++    return pick >= 0 ? index[pick] : -1;
++}

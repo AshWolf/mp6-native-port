@@ -2257,6 +2257,7 @@ extern void mbCapCustomSet(int capsuleNo, int likeNo, int file, u32 nameMes, u32
 extern void mbCapCustomChanceSet(int (*hook)(int capsuleNo, int playerNo));
 extern void mbev_CapCustomSet(int capsuleNo, void (*exec)(void), BOOL selfF); /* board/capevent.c */
 extern void mbev_CapCustomGet(int *playerNo, int *ownerNo);
+extern int mbev_ShopSell(int playerNo, const int *capsuleNo, const int *cost, int num, int comPick); /* board/shopevent.c */
 
 #define WORB_NUM 3
 #define WORB_FILE DATANUM(0xc0000, 22)
@@ -2268,8 +2269,8 @@ static const struct {
     const char *name, *desc; /* MP6 puts "Orb" after the name itself */
 } worb[WORB_NUM] = {
     { 9, 0, 15, "Weather", "Sends a storm to any area.\nIt hits everyone there but you." },
-    { 18, 11, 10, "Storm Trap", "Whoever lands on it brings\na storm to that area." },
-    { 26, 20, 12, "Storm Gate", "Whoever passes it brings\na storm to that area." },
+    { 18, 11, 5, "Storm Trap", "Whoever lands on it brings\na storm to that area." },
+    { 26, 20, 10, "Storm Gate", "Whoever passes it brings\na storm to that area." },
 };
 static char worbText[WORB_NUM][2][160]; /* the game keeps pointers to these */
 
@@ -2361,23 +2362,26 @@ static void WeatherOrbsSet(BOOL onF)
     mbCapCustomChanceSet(onF ? WeatherComChance : NULL);
 }
 
-/* The shop, in passing, day or night: a free yes or no, then the orbs with their prices, as at the shuttle. */
+/* The shop, in passing, day or night: a free yes or no, then MP6's own shop screen. Shut on the last turn, like MP6's. */
 static void TerraOffer(int p)
 {
-    int coins = mbPlayerCoinGet(p), i, len, want = -1;
-    BOOL fullF = mbPlayerCapsuleNumGet(p) >= mbPlayerCapsuleMaxGet();
-    char text[240];
+    static const u8 shelf[WORB_NUM] = { 1, 2, 0 }; /* cheapest first */
+    int no[WORB_NUM], cost[WORB_NUM], coins = mbPlayerCoinGet(p), i, want = -1;
 
-    if (coins < worb[1].cost) { /* not even the cheapest */
+    for (i = 0; i < WORB_NUM; i++) {
+        no[i] = worb[shelf[i]].no;
+        cost[i] = worb[shelf[i]].cost;
+    }
+    if (coins < cost[0] || GwSystem.turnNo >= GwSystem.turnMax) {
         return;
     }
-    if (!fullF) {
+    if (GwPlayer[p].comF && mbPlayerCapsuleNumGet(p) < mbPlayerCapsuleMaxGet()) {
         int first = (int)mbRandMod(WORB_NUM);
 
         for (i = 0; i < WORB_NUM && want < 0; i++) {
             int k = (first + i) % WORB_NUM;
 
-            if (coins >= worb[k].cost + (TestF("SPACE_TEST_EVENTS") ? 0 : COM_TERRA_SPARE)) {
+            if (coins >= cost[k] + (TestF("SPACE_TEST_EVENTS") ? 0 : COM_TERRA_SPARE)) {
                 want = k;
             }
         }
@@ -2385,13 +2389,6 @@ static void TerraOffer(int p)
     mp6_event_post("space.terra", p, "offer");
     mbMoveNumDispSet(p, FALSE);
     FaceCamera(p);
-    if (fullF) {
-        if (!GwPlayer[p].comF) {
-            Say("Storms for sale!\nBut your hands are full.\nCome back with room for an orb!#");
-        }
-        mbMoveNumDispSet(p, TRUE);
-        return;
-    }
     mbAudFXPlay(MSM_SE_BRD00_SHOP_OPEN);
     mbWinCreateChoice(2, Mes("Storms for sale!\nI make the weather around here.\nWant to see my orbs?\n{Yes___|No"), -1, 0);
     if (GwPlayer[p].comF) {
@@ -2402,46 +2399,14 @@ static void TerraOffer(int p)
         }
     }
     mbWinTopWait();
-    if (mbWinTopChoiceGet() != 0) {
-        mbMoveNumDispSet(p, TRUE);
-        return;
-    }
-    for (;;) {
-        len = sprintf(text, "Which one?");
-        for (i = 0; i < WORB_NUM; i++) {
-            len += sprintf(text + len, "\n%s%s Orb - %d coins", i == 0 ? "{" : "|", worb[i].name, worb[i].cost);
-        }
-        sprintf(text + len, "\n|Never mind");
-        mbWinCreateChoice(2, Mes(text), -1, 0);
-        for (i = 0; i < WORB_NUM; i++) {
-            if (coins < worb[i].cost) {
-                mbWinTopChoiceDisable(i);
-            }
-        }
+    if (mbWinTopChoiceGet() == 0) {
         mp6_event_post("space.terra", p, "orbs");
-        if (GwPlayer[p].comF) {
-            mbComChoiceListDownSet(want);
-        }
-        mbWinTopWait();
-        i = mbWinTopChoiceGet();
-        if (i < 0 || i >= WORB_NUM) {
-            mbMoveNumDispSet(p, TRUE);
-            return;
-        }
-        sprintf(text, TEXT_YELLOW "%s Orb" TEXT_PLAIN "\n%s\n{Buy___|Go back", worb[i].name, worb[i].desc); /* what it does, before paying */
-        mbWinCreateChoice(2, Mes(text), -1, 0);
-        if (GwPlayer[p].comF) {
-            mbComChoiceLeftSet();
-        }
-        mbWinTopWait();
-        if (mbWinTopChoiceGet() == 0) {
-            break;
+        i = mbev_ShopSell(p, no, cost, WORB_NUM, want);
+        if (i >= 0) {
+            OSReport("[SPACE] terraformer: player %d buys the %s for %d of %d coins\n", p, worb[shelf[i]].name, cost[i], coins);
+            mp6_event_post("space.terra", p, "buy");
         }
     }
-    OSReport("[SPACE] terraformer: player %d buys the %s for %d of %d coins\n", p, worb[i].name, worb[i].cost, coins);
-    mbCoinAddExec(p, -worb[i].cost);
-    Mp4OrbGive(p, worb[i].no);
-    mp6_event_post("space.terra", p, "buy");
     mbMoveNumDispSet(p, TRUE);
 }
 
