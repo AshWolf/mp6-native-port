@@ -144,6 +144,8 @@ typedef struct {
     s16 spot[SPOT_MAX];
     int spotNum;
     s16 stop[AREA_NUM];          /* as built; StopGet gives the station's after a turn */
+    s16 arrow[AREA_NUM];         /* the shuttle's arrow space after each stop: passing it makes the offer */
+    s16 arrowTurned;             /* the station's other one, which lies at the shuttle's place after a turn */
     s16 outer[RING_MAX], inner[RING_MAX];
     int outerNum, innerNum;
     int shiftOuter, shiftInner;  /* a half turn moves each ring this many spaces round */
@@ -162,7 +164,8 @@ typedef struct {
     u8 spot;    /* the Star's spot (index into spot[]), 0xFF none yet */
     u8 turned;  /* the station has turned an odd number of times */
     u8 roadEntry[GW_PLAYER_MAX]; /* on Rainbow Road: 1 + crossing * 2 + the end they got on at; 0 off it */
-    u8 pad[2];
+    u8 rode;    /* bit per player: just off the shuttle, the arrow ahead makes no offer */
+    u8 pad;
 } SPACESAVE;
 typedef char SpaceSaveSizeCheck[sizeof(SPACESAVE) <= BOARD_SCRIPT_SAVE_SIZE ? 1 : -1];
 
@@ -185,6 +188,7 @@ typedef struct {
 } ROADWALK;
 static ROADWALK roadWalk[GW_PLAYER_MAX]; /* the step each player is walking */
 static s16 roadStep[GW_PLAYER_MAX][2];    /* its two spaces */
+static BOOL hopSaidF[GW_PLAYER_MAX];       /* its orb hop is in the log */
 static char mesBuf[4][256];
 static int mesNo;
 static BOOL dumpedF;
@@ -458,6 +462,13 @@ static BOOL SidecarRead(void)
             JsonIdsKey(vb, ve, key, &sd.stop[a], 1);
         }
     }
+    if (JsonGet(text, end, "shuttle_arrows", &vb, &ve)) {
+        for (a = 0; a < AREA_NUM; a++) {
+            key[0] = areaKey[a];
+            JsonIdsKey(vb, ve, key, &sd.arrow[a], 1);
+        }
+    }
+    JsonIdsKey(text, end, "shuttle_arrow_turned", &sd.arrowTurned, 1);
     if (JsonGet(text, end, "roads", &vb, &ve)) {
         CrossingsRead(vb, ve);
     }
@@ -614,6 +625,17 @@ static s16 StopGet(int area)
 }
 
 /* A crossing's end e (0, 1) as it meets the board now. */
+/* The arrow space that makes an area's offer now. */
+static s16 ArrowAt(int area)
+{
+    return area == AREA_S && save->turned ? sd.arrowTurned : sd.arrow[area];
+}
+
+static BOOL IsArrow(s16 id)
+{
+    return id > 0 && (InList(sd.arrow, AREA_NUM, id) || id == sd.arrowTurned);
+}
+
 static s16 RoadEnd(int c, int e)
 {
     return StationNow(sd.cross[c].end[e]);
@@ -922,7 +944,8 @@ static int RoadHopPath(int p, float t, HuVecF *out)
         return 0;
     }
     LaneAt(w->lane, w->from + (w->to - w->from) * t, out);
-    if (t == 0.0f) {
+    if (!hopSaidF[p]) {
+        hopSaidF[p] = TRUE;
         OSReport("[SPACE] road hop: player %d %s -> %s follows the lane\n", p, Name(roadStep[p][0]), Name(roadStep[p][1]));
         mp6_event_post("space.road", p, "hop");
     }
@@ -978,6 +1001,7 @@ static int SpaceMoveStart(int p, s16 id)
         mp6_event_post("space.road", p, "off");
     }
     /* An orb that goes off on the way (Podoboo, Bob-omb) has its own hop over to the next space. */
+    hopSaidF[p] = FALSE;
     roadStep[p][0] = from;
     roadStep[p][1] = id;
     if (LaneStep(from, id, &roadWalk[p]) && mbPlayerWorkGet(p)->moveHook == NULL) {
@@ -1105,7 +1129,11 @@ static s16 RoadStepOn(int c, int e, s16 id)
         k += e == 0 ? 1 : -1;
         return (k >= 0 && k < x->num) ? x->sp[k] : RoadEnd(c, 1 - e);
     }
-    return (id < SPACE_CAP && baseLinkNum[id] > 0) ? (s16)baseLink[id][0] : 0; /* off it: the area's way on */
+    if (id >= SPACE_CAP || baseLinkNum[id] == 0) {
+        return 0;
+    }
+    id = (s16)baseLink[id][0]; /* off it: the area's way on */
+    return IsArrow(id) ? (s16)baseLink[id][0] : id; /* an arrow space is no step */
 }
 
 static void RoadHappening(int playerNo, s16 masuId)
@@ -1215,6 +1243,8 @@ static void StationCollect(void)
     for (i = 0; i < sd.innerNum; i++) {
         StationIdAdd(sd.inner[i]);
     }
+    StationIdAdd(sd.arrow[AREA_S]); /* they swap places with the turn */
+    StationIdAdd(sd.arrowTurned);
     for (i = 0; i < stationIdNum; i++) { /* grows as stands chain on */
         MASU *m = mbMasuGet(stationId[i]);
 
@@ -1926,6 +1956,7 @@ static void ShuttleOffer(int p, int area)
     }
     mbWipeFadeOut();
     PlayerPlace(p, StopGet(dest));
+    save->rode |= 1 << p; /* the way on from here is the other area's arrow */
     mbCameraPlayerViewSetFast(p, MB_CAMERA_VIEW_WALK);
     mbWipeFadeIn();
     if (moverHeld >= 0) {
@@ -1943,7 +1974,9 @@ static void ShuttleOffer(int p, int area)
 static int SpaceMoveEnd(int playerNo, s16 id)
 {
     int a;
+    BOOL rodeF = (save->rode >> playerNo) & 1;
 
+    save->rode &= ~(1 << playerNo);
     if (InList(sd.shop, sd.shopNum, id) && mbMasuTypeGet(id) == 9) { /* test log: MP6's shop runs next */
         OSReport("[SPACE] shop: player %d at %s with %d coins, %d orbs\n", playerNo, Name(id),
             mbPlayerCoinGet(playerNo), mbPlayerCapsuleNumGet(playerNo));
@@ -1953,8 +1986,10 @@ static int SpaceMoveEnd(int playerNo, s16 id)
         return 0;
     }
     for (a = 0; a < AREA_NUM; a++) {
-        if (StopGet(a) == id) {
-            if (mbPlayerCoinGet(playerNo) >= sd.priceShuttle) {
+        if (ArrowAt(a) == id) {
+            OSReport("[SPACE] shuttle arrow: player %d passes %s with %d steps to go%s\n", playerNo, Name(id),
+                GwPlayer[playerNo].moveNum, rodeF ? " (just rode here: no offer)" : "");
+            if (!rodeF && mbPlayerCoinGet(playerNo) >= sd.priceShuttle) {
                 ShuttleOffer(playerNo, a);
             }
             break;
@@ -2012,7 +2047,7 @@ static int SpaceComBranch(int p, int linkNum, s16 *linkTbl, BOOL debugF)
         best = -1;
         if (!nightF && area >= 0 && starArea >= 0 && starArea != area &&
             mbPlayerCoinGet(p) >= sd.priceShuttle + ComShuttleSpare()) {
-            goal[goalNum++] = StopGet(area);
+            goal[goalNum++] = ArrowAt(area);
             why = "the shuttle";
         } else if (sd.shopNum > 0 && mbPlayerCoinGet(p) >= COM_SHOP_COINS &&
                    mbPlayerCapsuleNumGet(p) < mbPlayerCapsuleMaxGet()) {
