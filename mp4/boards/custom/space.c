@@ -2316,6 +2316,7 @@ static void WeatherOrbUse(void)
         area = com >= 0 ? com : 0;
     }
     OSReport("[SPACE] weather orb: player %d picks the %s\n", p, areaName[area]);
+    mbAudFXPlay(MSM_SE_BRD00_TUMUJI_POWER_UP);
     WeatherExec(p, area, p, "A storm is brewing!");
 }
 
@@ -2336,6 +2337,7 @@ static void WeatherOrbSprung(void)
     }
     OSReport("[SPACE] storm orb of player %d: player %d sets it off at %s (%s)\n", owner, p, Name(id), areaName[area]);
     FaceCamera(p);
+    mbAudFXPlay(MSM_SE_BRD00_TUMUJI_POWER_UP);
     WeatherExec(owner, area, p, "A storm trap springs!");
 }
 
@@ -2390,6 +2392,7 @@ static void TerraOffer(int p)
         mbMoveNumDispSet(p, TRUE);
         return;
     }
+    mbAudFXPlay(MSM_SE_BRD00_SHOP_OPEN);
     mbWinCreateChoice(2, Mes("Storms for sale!\nI make the weather around here.\nWant to see my orbs?\n{Yes___|No"), -1, 0);
     if (GwPlayer[p].comF) {
         if (want >= 0) {

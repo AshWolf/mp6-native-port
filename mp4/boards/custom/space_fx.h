@@ -61,6 +61,16 @@ void FxMeteorOut(int playerNo, const HuVecF *spot, BOOL iceF);   /* a burning as
 void FxTeleportIn(int playerNo);
 void FxFallIn(int playerNo);
 
+/* Nightfall and dawn: call at every round's start. When the time of day has changed since the last round (never
+ * on a fresh load), shows the whole Rainbow Road and sweeps each lane: stars that build it at night, that
+ * dissolve it at dawn. Waits, about 1.5 s. lane: the point u (0 to 1) along lane c. roadMdl: the road's
+ * mbObj, shown at night and hidden by day. SPACE_TEST_NIGHTFALL=1 plays it at the first round start. */
+typedef void (*FXLANEAT)(int c, float u, HuVecF *out);
+void FxRoadTurnStart(BOOL nightF, int laneNum, FXLANEAT lane, s16 roadMdl);
+
+void FxStarIconLight(const HuVecF *pos); /* the Star's next space lights up: a column of gold; doesn't wait */
+void FxPerfect(int playerNo);            /* a travel shot that hit the Star's space: a gold burst, waits 20 ticks */
+
 /* The shuttle is one of the board's UFOs (an mbObj the caller holds still). */
 void FxShuttleBoard(int playerNo, s16 ufo);
 void FxShuttleLand(int playerNo, s16 ufo);
