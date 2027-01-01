@@ -11,26 +11,28 @@
 +#include "mp6_widescreen.h" /* widescreen support */
 @@ -26 +30,0 @@
 -#define WIN_DECIMAL_DIGIT_MASK 15
-@@ -232 +236,2 @@
+@@ -51,0 +56 @@ static ANIMDATA *iconAnim;
++static ANIMDATA *mp6IconSaved;
+@@ -232 +237,2 @@ static void HuWinChoice(HUWIN *winP);
 -static s32 GetMesMaxSizeSub(u32 messNum);
 +static s32 GetMesMaxSizeSub(uintptr_t messNum);
 +static s32 mp6_window_measure_bytes(const char *text);
-@@ -547,8 +552,32 @@
+@@ -274,0 +281 @@ void HuWinInit(s32 messageDataNo)
++        mp6IconSaved = NULL;
+@@ -547,3 +554,2 @@ char *HuWinMesPtrGet(u32 messNum)
 -    if(!messDataPtr) {
 -        OSReport("Error: Not Read Mess Data.");
 -        return NULL;
--    }
--    return HuWinMesDataPtrGet(messDataPtr, messNum);
--}
--
--// Returns the number of message directories in the loaded archive.
 +    if(messNum >= 0x01000000u) { /* STARLIT: a text pointer (MP6_MESSNUM_ENCODED_MAX) (ported games' names) */
 +        return (char *)(uintptr_t)messNum;
-+    }
+@@ -551,2 +557,3 @@ char *HuWinMesPtrGet(u32 messNum)
+-    return HuWinMesDataPtrGet(messDataPtr, messNum);
+-}
 +    if(messNum < 11) { /* MOD: a character costume's own name (src/audio/costume_voice.c) */
 +        const char *mp6_costume_name(int charNo);
 +        const char *name = mp6_costume_name((int)messNum);
-+
+@@ -554 +561,25 @@ char *HuWinMesPtrGet(u32 messNum)
+-// Returns the number of message directories in the loaded archive.
 +        if(name) {
 +            return (char *)name;
 +        }
@@ -56,39 +58,39 @@
 + * corrupted messData pointer it produced is the direct cause of the
 + * first-ever "GXBegin: called without matching GXEnd" Aurora FATAL this
 + * port hit, a few lines later, once real frame drawing tried to use it. */
-@@ -558 +587 @@
+@@ -558 +589 @@ u32 HuWinMesMaxDirGet(void)
 -    return *dirNum;
 +    return dirNum ? be32(dirNum) : 0;
-@@ -562 +590,0 @@
+@@ -562 +592,0 @@ u32 HuWinMesMaxDirGet(void)
 -// An out-of-range directory is reported but is still used to index the archive.
-@@ -567 +595 @@
+@@ -567 +597 @@ u32 HuWinMesMaxNumGet(u32 dirNum)
 -    if(directoryIndex >= *messData) {
 +    if(!messData || directoryIndex >= be32(messData)) {
-@@ -568,0 +597 @@
+@@ -568,0 +599 @@ u32 HuWinMesMaxNumGet(u32 dirNum)
 +        return 0;
-@@ -571,2 +600,2 @@
+@@ -571,2 +602,2 @@ u32 HuWinMesMaxNumGet(u32 dirNum)
 -    messData += messData[directoryIndex]/sizeof(u32);
 -    return *messData;
 +    messData += be32(&messData[directoryIndex])/sizeof(u32);
 +    return be32(messData);
-@@ -576 +604,0 @@
+@@ -576 +606,0 @@ u32 HuWinMesMaxNumGet(u32 dirNum)
 -// Out-of-range indices are reported but are still used to index the archive.
-@@ -582 +610 @@
+@@ -582 +612 @@ void *HuWinMesDataPtrGet(void *data, u32 messNum)
 -    if(directoryIndex >= *messageData) {
 +    if(!messageData || directoryIndex >= be32(messageData)) {
-@@ -583,0 +612 @@
+@@ -583,0 +614 @@ void *HuWinMesDataPtrGet(void *data, u32 messNum)
 +        return NULL;
-@@ -586,2 +615,2 @@
+@@ -586,2 +617,2 @@ void *HuWinMesDataPtrGet(void *data, u32 messNum)
 -    messageData += messageData[directoryIndex]/sizeof(u32);
 -    if(messageIndex >= *messageData) {
 +    messageData += be32(&messageData[directoryIndex])/sizeof(u32);
 +    if(messageIndex >= be32(messageData)) {
-@@ -588,0 +618 @@
+@@ -588,0 +620 @@ void *HuWinMesDataPtrGet(void *data, u32 messNum)
 +        return NULL;
-@@ -591 +621 @@
+@@ -591 +623 @@ void *HuWinMesDataPtrGet(void *data, u32 messNum)
 -    messageData += messageData[messageIndex]/sizeof(u32);
 +    messageData += be32(&messageData[messageIndex])/sizeof(u32);
-@@ -619 +649,19 @@
+@@ -619 +651,19 @@ static void MesDispFunc(HUSPRITE *sprP)
 -        C_MTXOrtho(proj, 0.0f, HU_DISP_HEIGHT, 0.0f, HU_DISP_WIDTH, 0.0f, 10.0f);
 +        /* This is a THIRD, independent copy of the exact ortho
 +         * HuSprDispInit sets up (game/sprput.c) -- MesDispFunc is a "func
@@ -109,7 +111,7 @@
 +         * same accessor, same formula, no-op (byte-identical native call)
 +         * when widescreen is disabled. */
 +        C_MTXOrtho(proj, 0.0f, HU_DISP_HEIGHT, -mp6_widescreen_half_width_delta(), HU_DISP_WIDTH + mp6_widescreen_half_width_delta(), 0.0f, 10.0f);
-@@ -746,0 +795,87 @@
+@@ -746,0 +797,87 @@ static u8 winBGMake(ANIMDATA *bgAnim)
 +/* [MP6] Quick Party (include/mp6_mods.h): on sped-up scenes a
 + * "press A to continue" pause dismisses itself after a short glance, as if
 + * every player allowed on the window had pressed its push key. Questions
@@ -197,51 +199,92 @@
 +    }
 +}
 +
-@@ -758,0 +894,6 @@
+@@ -758,0 +896,6 @@ static void HuWinProc(void)
 +                    if (winP->stat != HUWIN_STAT_KEYWAIT) {
 +                        mp6QuickKeyWaitTime[winId] = 0;
 +                    }
 +                    if (mp6QuickAction[winId]) {
 +                        mp6_quick_play_action_prompt();
 +                    }
-@@ -768,0 +910 @@
+@@ -768,0 +912 @@ static void HuWinProc(void)
 +                            mp6_quick_play_keywait(winId, winP);
-@@ -772,0 +915,5 @@
+@@ -772,0 +917,5 @@ static void HuWinProc(void)
 +                            /* [MP6] Quick Party: a choice waiting on live input
 +                             * (no scripted CPU keys queued) keeps normal speed. */
 +                            if (comKeyIdx == comKeyIdxNow) {
 +                                mp6_quick_play_hold("choice window");
 +                            }
-@@ -828 +975,4 @@
+@@ -828 +977,4 @@ static void HuWinDrawMes(HUWINID winId) {
 -    while(winP->mesTime >= winP->mesSpeed || (winP->attr & HUWIN_ATTR_CHOICE)) {
 +    /* [MP6] Quick Party: sped-up boards print the whole page at once (the
 +     * game's own speed 0, used by its help windows). */
 +    while(winP->mesTime >= (mp6_quick_play_instant_text() ? 0 : winP->mesSpeed) ||
 +          (winP->attr & HUWIN_ATTR_CHOICE)) {
-@@ -860,0 +1011 @@
+@@ -860,0 +1013 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if(!winP->messData[1]) break;
-@@ -863 +1014,3 @@
+@@ -863 +1016,3 @@ static void HuWinDrawMes(HUWINID winId) {
 -                    if(winP->messDataInsert[insertMesNo] != 0) {
 +                    if(insertMesNo >= 0 && insertMesNo < HUWIN_INSERTMES_MAX &&
 +                       winP->messSp >= 0 && winP->messSp < HUWIN_INSERTMES_MAX &&
 +                       winP->messDataInsert[insertMesNo] != NULL) {
-@@ -885,0 +1039 @@
+@@ -885,0 +1041 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if(!winP->messData[1]) break;
-@@ -886,0 +1041 @@
+@@ -886,0 +1043 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if((u8)winP->messData[0] > sizeof(winP->mesPal)/sizeof(winP->mesPal[0])) break;
-@@ -928,0 +1084 @@
+@@ -928,0 +1086 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if(!winP->messData[1]) break;
-@@ -929,0 +1086 @@
+@@ -929,0 +1088 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if((u8)winP->messData[0] > sizeof(spcFontTbl)/sizeof(spcFontTbl[0])) break;
-@@ -943,0 +1101 @@
+@@ -943,0 +1103 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if(!winP->messData[1]) break;
-@@ -944,0 +1103 @@
+@@ -944,0 +1105 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if((u8)winP->messData[0] > sizeof(speakerSeTbl)/sizeof(speakerSeTbl[0])) break;
-@@ -955,0 +1115 @@
+@@ -955,0 +1117 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if(winP->choiceNum >= HUWIN_CHOICE_MAX) break;
-@@ -958,0 +1119 @@
+@@ -958,0 +1121 @@ static void HuWinDrawMes(HUWINID winId) {
 +                    if(winP->choiceNum >= HUWIN_CHOICE_MAX) break;
-@@ -1606,3 +1767,27 @@
+@@ -1144,0 +1308,36 @@ static void HuWinKeyWait(HUWINID winId)
++/* [MP6] The button icons follow player 1's controller and bindings
++ * (src/gx/ui/button_icons.cpp). The disc's own bitmaps are kept here and put
++ * back whenever there is no replacement. */
++const void *mp6_button_icon(int bitmap, int width, int height);
++#define MP6_ICON_BITMAPS 12
++static ANIMDATA *mp6IconSaved;
++static ANIMBMP mp6IconOriginal[MP6_ICON_BITMAPS];
++
++static void mp6_button_icons_refresh(void)
++{
++    s16 i;
++
++    if(!iconAnim || iconAnim->bmpNum < MP6_ICON_BITMAPS) {
++        return;
++    }
++    if(mp6IconSaved != iconAnim) {
++        for(i=0; i<MP6_ICON_BITMAPS; i++) {
++            mp6IconOriginal[i] = iconAnim->bmp[i];
++        }
++        mp6IconSaved = iconAnim;
++    }
++    for(i=0; i<MP6_ICON_BITMAPS; i++) {
++        ANIMBMP *bmp = &iconAnim->bmp[i];
++        const void *data = mp6_button_icon(i, mp6IconOriginal[i].sizeX, mp6IconOriginal[i].sizeY);
++
++        *bmp = mp6IconOriginal[i];
++        if(data) {
++            bmp->dataFmt = 1; /* RGB5A3 */
++            bmp->palNum = 0;
++            bmp->palData = NULL;
++            bmp->dataSize = ((bmp->sizeX+3) & ~3) * bmp->sizeY * 2;
++            bmp->data = (void *)data;
++        }
++    }
++}
++
+@@ -1154,0 +1354,3 @@ static s16 HuWinSpcFontEntry(HUWIN *winP, s16 entry, s16 x, s16 y)
++            if(anim == iconAnim) {
++                mp6_button_icons_refresh();
++            }
+@@ -1606,3 +1808,27 @@ static char *HuWinMesCopy(HUWINID winId, char *messP);
 -// Starts a message by archive ID or inline pointer and resets the current page.
 -// With no loaded archive, an archive ID leaves the old page and pointer in draw-message state.
 -void HuWinMesSet(HUWINID winId, u32 messNum)
@@ -272,7 +315,7 @@
 +#define MP6_MESSNUM_ENCODED_MAX 0x01000000u
 +
 +static void mp6_window_finish_message(HUWINID winId, u32 messNum)
-@@ -1612,13 +1796,0 @@
+@@ -1612,13 +1837,0 @@ void HuWinMesSet(HUWINID winId, u32 messNum)
 -    winP->stat = HUWIN_STAT_DRAWMES;
 -    if(!(messNum & WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN)) {
 -        if(!messDataPtr) {
@@ -286,13 +329,7 @@
 -    } else {
 -        winP->messData = (void *)messNum;
 -    }
-@@ -1642,6 +1814,7 @@
--// Sets an insertion slot to an archive message ID or inline message pointer.
--void HuWinInsertMesSet(HUWINID winId, u32 messNum, s16 insertMesNo)
--{
--    HUWIN *winP = &winData[winId];
--    s16 messW;
--    if(!(messNum & WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN)) {
+@@ -1641,0 +1855,31 @@ void HuWinMesSet(HUWINID winId, u32 messNum)
 +void HuWinMesSet(HUWINID winId, u32 messNum)
 +{
 +    HUWIN *winP = &winData[winId];
@@ -300,7 +337,10 @@
 +    mp6QuickMustRead[winId] = mp6_quick_play_must_read(messNum);
 +    mp6QuickAction[winId] = 0;
 +    if(messNum < MP6_MESSNUM_ENCODED_MAX) {
-@@ -1651,0 +1825,31 @@
++        if(!messDataPtr) {
++            OSReport("Error: No Message\n");
++            return;
++        }
 +        winP->messData = HuWinMesPtrGet(messNum);
 +        if(!winP->messData) {
 +            OSReport("Error: No Message data\n");
@@ -321,23 +361,17 @@
 +    mp6_window_finish_message(winId, 0);
 +}
 +
-+// Sets an insertion slot to an archive message ID or inline message pointer.
-+void HuWinInsertMesSet(HUWINID winId, u32 messNum, s16 insertMesNo)
-+{
+@@ -1644,0 +1889 @@ void HuWinInsertMesSet(HUWINID winId, u32 messNum, s16 insertMesNo)
 +    if(insertMesNo < 0 || insertMesNo >= HUWIN_INSERTMES_MAX) return;
-+    HUWIN *winP = &winData[winId];
-+    s16 messW;
+@@ -1647 +1892 @@ void HuWinInsertMesSet(HUWINID winId, u32 messNum, s16 insertMesNo)
+-    if(!(messNum & WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN)) {
 +    if(messNum < MP6_MESSNUM_ENCODED_MAX) {
-+        if(!messDataPtr) {
-+            OSReport("Error: No Message\n");
-+            return;
-+        }
-@@ -1669,2 +1873,2 @@
+@@ -1669,2 +1914,2 @@ static char *mesWordTblEngPlural[10] = {
 -// Concatenates decimal digits from the whole inserted message, ignoring nondigits and skipping
 -// the arguments of the handled message controls. Its 12-byte digit buffer has no bounds check.
 +// Counts can contain styling codes. Skip their argument bytes, and
 +// saturate long concatenations instead of growing a fixed digit buffer.
-@@ -1673,29 +1877,13 @@
+@@ -1673,23 +1918,12 @@ int HuWinAtoi(char *message)
 -    char *messageCursor;
 -    int digitIndex;
 -    int digitCount;
@@ -361,12 +395,6 @@
 -            case 31:
 -                messageCursor++;
 -                break;
--        }
--        messageCursor++;
--    }
--    value = 0;
--    for(placeValue=1, digitIndex=digitCount-1; digitIndex>=0; digitIndex--, placeValue *= 10) {
--        value += digit[digitIndex]*placeValue;
 +    int value = 0;
 +    if(!message) return 0;
 +    while(*message) {
@@ -379,15 +407,20 @@
 +                  token == 28 || token == 30 || token == 31) {
 +            if(!*message) break;
 +            message++;
-+        }
-@@ -1713 +1901 @@
+@@ -1697,5 +1930,0 @@ int HuWinAtoi(char *message)
+-        messageCursor++;
+-    }
+-    value = 0;
+-    for(placeValue=1, digitIndex=digitCount-1; digitIndex>=0; digitIndex--, placeValue *= 10) {
+-        value += digit[digitIndex]*placeValue;
+@@ -1713 +1942 @@ static char *HuWinPluralGet(char *message, char **singular, char **plural)
 -        if(*message == 10 || *message == 11 || *message == 255) {
 +        if(*message == 10 || *message == 11 || (u8)*message == 255) {
-@@ -1744 +1932,2 @@
+@@ -1744 +1973,2 @@ static char *HuWinMesCopy(HUWINID winId, char *messP)
 -    s16 messageLength;
 +    s32 messageLength;
 +    char *newCopy;
-@@ -1754,4 +1943,5 @@
+@@ -1754,4 +1984,5 @@ static char *HuWinMesCopy(HUWINID winId, char *messP)
 -    if(winP->mesCopy) {
 -        HuMemDirectFree(winP->mesCopy);
 -    }
@@ -397,7 +430,7 @@
 +    if(messageLength > 0x3fffffff) return messP;
 +    newCopy = messageOutput = HuMemDirectMalloc(HEAP_HEAP, messageLength*2+1);
 +    if(!messageOutput) return messP;
-@@ -1762,2 +1952,6 @@
+@@ -1762,2 +1993,6 @@ static char *HuWinMesCopy(HUWINID winId, char *messP)
 -            insertMesNo = *messageInput-1;
 -            if(winP->messDataInsert[insertMesNo]) {
 +            if(!*messageInput) {
@@ -406,14 +439,14 @@
 +            }
 +            insertMesNo = (u8)*messageInput-1;
 +            if(insertMesNo < HUWIN_INSERTMES_MAX && winP->messDataInsert[insertMesNo]) {
-@@ -1775,0 +1970 @@
+@@ -1775,0 +2011 @@ static char *HuWinMesCopy(HUWINID winId, char *messP)
 +                       continue;
-@@ -1784,0 +1980,2 @@
+@@ -1784,0 +2021,2 @@ static char *HuWinMesCopy(HUWINID winId, char *messP)
 +    if(winP->mesCopy) HuMemDirectFree(winP->mesCopy);
 +    winP->mesCopy = newCopy;
-@@ -1798,0 +1996 @@
+@@ -1798,0 +2037 @@ static BOOL HuWinMesCopyCheck(char *messP)
 +                if(!s[1]) return FALSE;
-@@ -2056,0 +2255,21 @@
+@@ -2056,0 +2296,21 @@ void HuWinPadMaskSet(HUWINID winId, s16 mask)
 +static void mp6_window_finish_size(HuVec2f *maxSize)
 +{
 +    s16 i;
@@ -435,7 +468,7 @@
 +    mp6_window_finish_size(maxSize);
 +}
 +
-@@ -2070,7 +2289 @@
+@@ -2070,7 +2330 @@ void HuWinMesMaxSizeGet(s16 messCnt, HuVec2f *maxSize, ...)
 -    for(i=0; i<HUWIN_INSERTMES_MAX; i++) {
 -        mesWInsert[i] = mesHInsert[i] = 0;
 -    }
@@ -444,9 +477,9 @@
 -    maxSize->x = (winMaxWidth+31)&WIN_TILE_DIMENSION_MASK;
 -    maxSize->y = winMaxHeight+16;
 +    mp6_window_finish_size(maxSize);
-@@ -2083,0 +2297 @@
+@@ -2083,0 +2338 @@ void HuWinInsertMesSizeGet(u32 messNum, s16 insertMesNo)
 +    if(insertMesNo < 0 || insertMesNo >= HUWIN_INSERTMES_MAX) return;
-@@ -2110,7 +2324 @@
+@@ -2110,7 +2365 @@ void HuWinMesMaxSizeBetGet(HuVec2f *maxSize, u32 messStart, u32 messEnd)
 -    for(i=0; i<HUWIN_INSERTMES_MAX; i++) {
 -        mesWInsert[i] = mesHInsert[i] = 0;
 -    }
@@ -455,7 +488,7 @@
 -    maxSize->x = (winMaxWidth+31)&WIN_TILE_DIMENSION_MASK;
 -    maxSize->y = winMaxHeight+16;
 +    mp6_window_finish_size(maxSize);
-@@ -2120 +2328,10 @@
+@@ -2120 +2369,10 @@ void HuWinMesMaxSizeBetGet(HuVec2f *maxSize, u32 messStart, u32 messEnd)
 -static s32 GetMesMaxSizeSub(u32 messNum)
 +static s32 GetMesMaxSizeSub(uintptr_t messNum)
 +{
@@ -467,11 +500,11 @@
 +/* Callers with native strings must not decode their address as an archive ID.
 + * Text controls, glyph indices and extended letters are unsigned bytes. */
 +static s32 mp6_window_measure_bytes(const char *text)
-@@ -2126,2 +2343 @@
+@@ -2126,2 +2384 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -    char *messData;
 -    char *messDataOrig = NULL;
 +    const u8 *messData = (const u8 *)text;
-@@ -2129,9 +2345 @@
+@@ -2129,9 +2386 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -    s16 messDataF;
 -
 -    if(messNum > WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN) {
@@ -482,68 +515,68 @@
 -        messData = messDataOrig = HuWinMesPtrGet(messNum);
 -    }
 +    if (!messData) return 0;
-@@ -2150 +2358 @@
+@@ -2150 +2399 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -                messData++;
 +                if(messData[1]) messData++;
-@@ -2188 +2396 @@
+@@ -2188 +2437 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -                messData++;
 +                if(messData[1]) messData++;
-@@ -2200,0 +2409,4 @@
+@@ -2200,0 +2450,4 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 +                if(!messData[1]) {
 +                    charW = 0;
 +                    break;
 +                }
-@@ -2202 +2414,2 @@
+@@ -2202 +2455,2 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -                charW = spcFontTbl[messData[0]-1].glyphWidth+1;
 +                charW = messData[0] <= sizeof(spcFontTbl)/sizeof(spcFontTbl[0])
 +                    ? spcFontTbl[messData[0]-1].glyphWidth+1 : 0;
-@@ -2211,0 +2425,4 @@
+@@ -2211,0 +2466,4 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 +                if(!messData[1]) {
 +                    charW = 0;
 +                    break;
 +                }
-@@ -2213 +2430 @@
+@@ -2213 +2471 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -                charW = mesWInsert[messData[0]-1];
 +                charW = messData[0] <= HUWIN_INSERTMES_MAX ? mesWInsert[messData[0]-1] : 0;
-@@ -2218 +2435 @@
+@@ -2218 +2476 @@ static s32 GetMesMaxSizeSub(u32 messNum)
 -                messData++;
 +                if(messData[1]) messData++;
-@@ -2242 +2458,0 @@
+@@ -2242 +2499,0 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -    char *messDataOrig = NULL;
-@@ -2248 +2464 @@
+@@ -2248 +2505 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -    char *messData;
 +    const u8 *messData;
-@@ -2252 +2468 @@
+@@ -2252 +2509 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -            HuWinInsertMesSizeGet((u32)winP->messDataInsert[i], i);
 +            mp6_window_measure_insert_text(winP->messDataInsert[i], i);
-@@ -2287 +2503 @@
+@@ -2287 +2544 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -                messData++;
 +                if(messData[1]) messData++;
-@@ -2298,0 +2515,4 @@
+@@ -2298,0 +2556,4 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 +                if(!messData[1]) {
 +                    charW = 0;
 +                    break;
 +                }
-@@ -2300 +2520,2 @@
+@@ -2300 +2561,2 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -                charW = spcFontTbl[messData[0]-1].glyphWidth+1;
 +                charW = messData[0] <= sizeof(spcFontTbl)/sizeof(spcFontTbl[0])
 +                    ? spcFontTbl[messData[0]-1].glyphWidth+1 : 0;
-@@ -2304,0 +2526,4 @@
+@@ -2304,0 +2567,4 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 +                if(!messData[1]) {
 +                    charW = 0;
 +                    break;
 +                }
-@@ -2306 +2531 @@
+@@ -2306 +2572 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -                charW = mesWInsert[messData[0]-1];
 +                charW = messData[0] <= HUWIN_INSERTMES_MAX ? mesWInsert[messData[0]-1] : 0;
-@@ -2311 +2536 @@
+@@ -2311 +2577 @@ static s32 GetMesMaxSizeSub2(HUWIN *winP, void *data)
 -                messData++;
 +                if(messData[1]) messData++;
-@@ -2327 +2552,2 @@
+@@ -2327 +2593,2 @@ s16 HuWinKeyWaitNumGet(u32 messNum)
 -    if(messNum > WIN_INLINE_MESSAGE_POINTER_BIT_PATTERN) {
 +    /* Same fix, third instance in this file. */
 +    if(messNum >= MP6_MESSNUM_ENCODED_MAX) {
-@@ -2710,0 +2937,9 @@
+@@ -2710,0 +2978,9 @@ void HuWinWarningKill(HUWINID winId)
 +
 +void mp6_window_measure_insert_text(const char *text, s16 slot)
 +{

@@ -224,6 +224,9 @@ extern "C" void mp6_launcher_apply_texture_filtering(void)
     mp6_particle_hull_note_anisotropy((unsigned)(anisotropy > 1 ? anisotropy : 1));
 }
 
+/* src/gx/ui/button_icons.cpp */
+extern "C" void mp6_button_icons_set_positions(int positions);
+
 static void mp6_launcher_publish_enh(void)
 {
     if (!g_launcherMode) return;
@@ -247,6 +250,7 @@ static void mp6_launcher_publish_enh(void)
     /* SDL re-sorts connected Joy-Cons when this changes. An environment
      * variable of the same name overrides it. */
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, g_cfg.splitJoyCons ? "0" : "1");
+    mp6_button_icons_set_positions(g_cfg.iconPositions);
     mp6_launcher_apply_texture_filtering();
 }
 
@@ -293,6 +297,7 @@ static void mp6_launcher_defaults(void)
     g_cfg.minigames = MP6_MG_MODE_PLAY;
     g_cfg.microphone = 1;
     g_cfg.splitJoyCons = 0;
+    g_cfg.iconPositions = 0;
     g_cfg.touch = mp6_touch_defaults();
     /* A fresh install starts on the Modern preset; every enhancement has an off
          * switch. Launcher-only: automation never publishes these. An existing
@@ -330,6 +335,7 @@ enum Mp6ConfigKeyBit : uint64_t {
     MP6_CFG_QUICK_MATCH = 1ull << 56,
     MP6_CFG_BOARD_SPEED = 1ull << 57,
     MP6_CFG_SPLIT_JOYCONS = 1ull << 58,
+    MP6_CFG_ICON_POSITIONS = 1ull << 59,
     MP6_CFG_MENU_MOTION = 1u << 31,
     MP6_CFG_SKIP = 1u << 0,
     MP6_CFG_WINDOW_MODE = 1u << 1,
@@ -402,6 +408,7 @@ static uint64_t js_known_key_bit(const char *key)
     if (strcmp(key, "game.minigames") == 0) return MP6_CFG_MINIGAMES;
     if (strcmp(key, "game.microphone") == 0) return MP6_CFG_MICROPHONE;
     if (strcmp(key, "input.split_joycons") == 0) return MP6_CFG_SPLIT_JOYCONS;
+    if (strcmp(key, "input.icon_positions") == 0) return MP6_CFG_ICON_POSITIONS;
     if (strcmp(key, "interface.menu_motion") == 0) return MP6_CFG_MENU_MOTION;
     if (strcmp(key, "enhancements.ambient_occlusion") == 0) return MP6_CFG_ENH_AMBIENT_OCCLUSION;
     if (strcmp(key, "enhancements.bloom") == 0) return MP6_CFG_ENH_BLOOM;
@@ -590,6 +597,7 @@ static int mp6_launcher_parse_config(const char *text)
             else if (bit == MP6_CFG_MICROPHONE)    parsed.microphone = boolValue;
             else if (bit == MP6_CFG_PROTECT_ORBS)  parsed.protectOrbs = boolValue;
             else if (bit == MP6_CFG_SPLIT_JOYCONS) parsed.splitJoyCons = boolValue;
+            else if (bit == MP6_CFG_ICON_POSITIONS) parsed.iconPositions = boolValue;
             else if (bit == MP6_CFG_FIX_SHOP_ODDS) parsed.fixShopOdds = boolValue;
             else if (bit == MP6_CFG_QUICK_MATCH)   parsed.quickMatch = boolValue;
             else if (bit == MP6_CFG_EIGHT_PLAYER)  parsed.eightPlayer = boolValue;
@@ -837,6 +845,7 @@ static void mp6_launcher_config_save(void)
             "    \"game.minigames\": %d,\n"
             "    \"game.microphone\": %s,\n"
             "    \"input.split_joycons\": %s,\n"
+            "    \"input.icon_positions\": %s,\n"
             "    \"audio.master_volume\": %d,\n"
             "    \"audio.music_volume\": %d,\n"
             "    \"audio.sfx_volume\": %d,\n"
@@ -893,6 +902,7 @@ static void mp6_launcher_config_save(void)
             g_cfg.minigames,
             g_cfg.microphone ? "true" : "false",
             g_cfg.splitJoyCons ? "true" : "false",
+            g_cfg.iconPositions ? "true" : "false",
             g_cfg.masterVolume,
             g_cfg.musicVolume,
             g_cfg.sfxVolume,

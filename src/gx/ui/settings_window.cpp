@@ -3,6 +3,7 @@
 // Window lifecycle, interaction, invalidation and the adapter from live
 // controls to a printed spread. The setting definitions live in settings.cpp.
 #include "settings.hpp"
+#include "controller_bindings.hpp"
 #include "pane.hpp"
 #include "skins.hpp" /* Extras: Characters */
 #include "storybook_controls.hpp"
@@ -221,6 +222,7 @@ SettingsRuntime SettingsWindow::runtime() const
         controllers += name ? name : "";
         controllers += '\n';
     }
+    controllers += std::to_string(controller_bindings_revision());
     values.controllers = std::hash<std::string>{}(controllers);
     return values;
 }
