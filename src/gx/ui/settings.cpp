@@ -10,6 +10,7 @@
 #include <filesystem>
 
 #include "bool_button.hpp"
+#include "controller_bindings.hpp"
 #include "content_setup.hpp"  /* [MP6] A4: guided content import dialog */
 #include "launcher_state.hpp" /* [MP6] our config bridge */
 #include "number_button.hpp"
@@ -1284,6 +1285,7 @@ void SettingsWindow::build_controls(Pane &list)
             details.add_text("The controller this player is using now.");
         });
     }
+    add_controller_bindings(list);
 
 #if defined(__ANDROID__) || defined(MP6_SETTINGS_TOUCH_QA)
     list.add_section("On-screen Controller");

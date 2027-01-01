@@ -47,7 +47,8 @@ private:
                         c.widescreen, c.windowMode, c.windowScale, c.tickHz, c.unlockAll,
                         c.quickPlay, c.microphone, c.touch.enabled, c.touch.size, c.touch.opacity,
                         c.touch.floating, c.touch.visible, c.protectOrbs, c.fixShopOdds,
-                        c.quickMatch, c.boardSpeed, c.minigames, c.splitJoyCons);
+                        c.quickMatch, c.boardSpeed, c.minigames, c.splitJoyCons,
+                        c.iconPositions);
     }
     static bool same_rows(const Mp6LauncherConfig &a, const Mp6LauncherConfig &b) {
         return row_values(a) == row_values(b) &&

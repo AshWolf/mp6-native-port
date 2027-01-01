@@ -140,3 +140,15 @@ uint32_t mp6_gxarray_lookup(const void *data)
     int index = *mp6_gxarray_link(data);
     return index ? g_entries[index - 1].byteSize : 0;
 }
+
+#ifdef MP6_HEADLESS_BUILD
+/* window.c asks for controller button pictures (src/gx/ui/button_icons.cpp);
+ * with no window there is no controller, so the disc's own stay. */
+const void *mp6_button_icon(int bitmap, int width, int height)
+{
+    (void)bitmap;
+    (void)width;
+    (void)height;
+    return 0;
+}
+#endif

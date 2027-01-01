@@ -134,6 +134,8 @@ struct Mp6LauncherConfig {
     int splitJoyCons;       /* input.split_joycons: off (default) = a left and a right
                                Joy-Con make one controller; on = each is its own,
                                held sideways. Applies live. */
+    int iconPositions;      /* input.icon_positions: off (default) = button icons show
+                               the controller's lettering; on = which of the four. */
     Mp6TouchConfig touch;   /* touch.* -- live, host-owned Android overlay */
 };
 

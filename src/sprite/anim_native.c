@@ -31,6 +31,8 @@ typedef struct MP6AnimRecord_s {
     unsigned rawOwned : 1;
 } MP6AnimRecord;
 
+Mp6AnimArtHook mp6_anim_art_hook;
+
 static MP6AnimRecord *s_animRecords;
 static size_t s_animRecordCapacity;
 static size_t s_animRecordLive;
@@ -367,6 +369,15 @@ static ANIMDATA *mp6_anim_parse(void *data, size_t explicitSize,
         bitmaps[i].palData = paletteOffset != 0
                            ? (void *)(raw + paletteOffset) : NULL;
         bitmaps[i].data = (void *)(raw + dataOffset);
+    }
+
+    if (mp6_anim_art_hook != NULL) {
+        for (i = 0; i < valid.bmpNum; ++i) {
+            const void *art = mp6_anim_art_hook(bitmaps[i].data, bitmaps[i].dataSize,
+                                                bitmaps[i].sizeX, bitmaps[i].sizeY,
+                                                bitmaps[i].dataFmt);
+            if (art != NULL) bitmaps[i].data = (void *)art;
+        }
     }
 
     mp6_anim_record_add(data, anim, rawOwned, rawHeap, rawTag,
