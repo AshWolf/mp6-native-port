@@ -42,6 +42,8 @@
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
  *   SPACE_TEST_TURNED=1      the station starts half a turn round
+ *   SPACE_TEST_TRAP=boble|bomhei  every road space that takes one starts with that orb on it,
+ *                            player 1's (the CPU test of a hit on the road)
  *   SPACE_TEST_LANES=1       CPUs take every Rainbow Road lane they come to
  *   SPACE_TEST_SHUTTLE_SPARE=n  CPUs ride the shuttle with the fare + n coins (default COM_SHUTTLE_SPARE)
  * (MP6_MOD_TEST_NIGHT=1, in board.c, starts a party at night.) */
@@ -88,6 +90,7 @@ extern BOOL mbExitCheck(void);
 extern void mbPlayerColSnapPlayerSet(int playerNo, BOOL snapF);
 extern int mp6_quick_play_scale_ticks(int ticks);
 extern void mbev_ShopPosRefresh(void);       /* shopevent.c patch */
+extern int (*mp6CapHopPath)(int p, float t, HuVecF *out); /* captrap.c patch */
 
 #define AREA_NUM 4
 #define AREA_S 0
@@ -181,6 +184,7 @@ typedef struct {
     float from, to; /* along it, 0 to 1 */
 } ROADWALK;
 static ROADWALK roadWalk[GW_PLAYER_MAX]; /* the step each player is walking */
+static s16 roadStep[GW_PLAYER_MAX][2];    /* its two spaces */
 static char mesBuf[4][256];
 static int mesNo;
 static BOOL dumpedF;
@@ -909,6 +913,22 @@ static void RoadWalk(int p)
     LaneRun(p, &roadWalk[p], GwPlayer[p].masuIdNext, LANE_WALK);
 }
 
+/* mp6CapHopPath: a Podoboo's or Bob-omb's hop to the next space follows the lane too. */
+static int RoadHopPath(int p, float t, HuVecF *out)
+{
+    const ROADWALK *w = &roadWalk[p];
+
+    if (!nightF || w->lane < 0 || roadStep[p][0] != GwPlayer[p].masuId || roadStep[p][1] != GwPlayer[p].masuIdNext) {
+        return 0;
+    }
+    LaneAt(w->lane, w->from + (w->to - w->from) * t, out);
+    if (t == 0.0f) {
+        OSReport("[SPACE] road hop: player %d %s -> %s follows the lane\n", p, Name(roadStep[p][0]), Name(roadStep[p][1]));
+        mp6_event_post("space.road", p, "hop");
+    }
+    return 1;
+}
+
 /* FXPATH for the Chain Chomp: the road d units on from the space player p stands on. FALSE past
  * the ends of the ribbon. */
 static BOOL RoadAhead(int p, float d, HuVecF *out, float *yaw)
@@ -958,6 +978,8 @@ static int SpaceMoveStart(int p, s16 id)
         mp6_event_post("space.road", p, "off");
     }
     /* An orb that goes off on the way (Podoboo, Bob-omb) has its own hop over to the next space. */
+    roadStep[p][0] = from;
+    roadStep[p][1] = id;
     if (LaneStep(from, id, &roadWalk[p]) && mbPlayerWorkGet(p)->moveHook == NULL) {
         mbPlayerMoveHookSet(p, RoadWalk);
     }
@@ -2134,6 +2156,15 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
         RoadSpacesShow(TRUE);
         memset(lakituPending, 0, sizeof(lakituPending));
         RoadLinksApply();
+        if (getenv("SPACE_TEST_TRAP") != NULL) {
+            int i, orb = strcmp(getenv("SPACE_TEST_TRAP"), "bomhei") == 0 ? 24 : 20;
+
+            for (i = 0; i < sd.roadNum; i++) {
+                if (mbMasuTypeGet(sd.road[i]) == 1 || mbMasuTypeGet(sd.road[i]) == 2) {
+                    mbMasuCapsuleSet(sd.road[i], orb);
+                }
+            }
+        }
         OSReport("[SPACE] night: Rainbow Road is open, a lane each way\n");
         mp6_event_post("space.road", 1, "night");
     }
@@ -2141,6 +2172,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     mbev_MasuHatenaSet(SpaceHatena);
     mbev_MasuMoveEndSet(SpaceMoveEnd);
     mbev_MasuMoveStartSet(SpaceMoveStart);
+    mp6CapHopPath = RoadHopPath;
     mbev_TurnStartSet(SpaceTurnStart);
     mbBranchComStarHookSet(SpaceComBranch);
     OSReport("[SPACE] script on: %s, station %s, centre (%.0f, %.0f)\n", nightF ? "night" : "day",
@@ -2150,6 +2182,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
 
 void SpaceScriptKill(void)
 {
+    mp6CapHopPath = NULL;
     if (activeF) {
         mbStarMasuFuncSet(NULL);
         mbBranchComStarHookSet(NULL);

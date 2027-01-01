@@ -12,16 +12,49 @@
 +    HuVecF scale, int kind, int time, int bank, GXColor color);
 +extern void mbev_CapEffRingHitAdd(OMOBJ *obj, HuVecF *pos, HuVecF *rot,
 +    HuVecF *scale);
-@@ -822 +824 @@
+@@ -319,0 +322,16 @@
++/* MP6_NATIVE_PORT: a custom board's curved path for an orb's hop (Rainbow Road); NULL or 0: straight. */
++int (*mp6CapHopPath)(int playerNo, float t, HuVecF *out) = 0;
++
++static void CapHopBend(int playerNo, float t, const HuVecF *start, HuVecF *base)
++{
++    HuVecF at, from;
++    float k = t < 0.4f ? 1.0f - t / 0.4f : 0.0f;
++
++    if (mp6CapHopPath == 0 || !mp6CapHopPath(playerNo, t, &at) || !mp6CapHopPath(playerNo, 0.0f, &from)) {
++        return;
++    }
++    base->x = at.x + (start->x - from.x) * k;
++    base->y = at.y + (start->y - from.y) * k;
++    base->z = at.z + (start->z - from.z) * k;
++}
++
+@@ -365,4 +383,6 @@
+-        playerPos.x = moveStartPos.x + progress * (nextSpacePos.x - moveStartPos.x);
+-        playerPos.y = moveStartPos.y + progress * (nextSpacePos.y - moveStartPos.y)
+-            + 300.0 * sin((M_PI * (180.0f * progress)) / 180.0f);
+-        playerPos.z = moveStartPos.z + progress * (nextSpacePos.z - moveStartPos.z);
++        cameraFocusPos.x = moveStartPos.x + progress * (nextSpacePos.x - moveStartPos.x);
++        cameraFocusPos.y = moveStartPos.y + progress * (nextSpacePos.y - moveStartPos.y);
++        cameraFocusPos.z = moveStartPos.z + progress * (nextSpacePos.z - moveStartPos.z);
++        CapHopBend(playerNo, progress, &moveStartPos, &cameraFocusPos);
++        playerPos = cameraFocusPos;
++        playerPos.y += 300.0 * sin((M_PI * (180.0f * progress)) / 180.0f);
+@@ -372,3 +392 @@
+-        cameraFocusPos.x = moveStartPos.x + progress * (nextSpacePos.x - moveStartPos.x);
+-        cameraFocusPos.y = moveStartPos.y + progress * (nextSpacePos.y - moveStartPos.y) + 100.0f;
+-        cameraFocusPos.z = moveStartPos.z + progress * (nextSpacePos.z - moveStartPos.z);
++        cameraFocusPos.y += 100.0f;
+@@ -822 +840 @@
 -        mbev_CapEffRingAdd(ringObj, &ringPosArg, &ringRotArg, &ringScaleArg,
 +        mbev_CapEffRingAdd(ringObj, ringPosArg, ringRotArg, ringScaleArg,
-@@ -824 +826 @@
+@@ -824 +842 @@
 -            &ringColorArg);
 +            ringColorArg);
-@@ -994 +996 @@
+@@ -994 +1012 @@
 -    return (int)((char *)mbev_CapBiriQShockDelayGet(playerNo) + masuNum);
 +    return mbev_CapBiriQShockDelayGet(playerNo) + masuNum;
-@@ -1036,13 +1038 @@
+@@ -1036,13 +1054 @@
 -        {
 -            int playerNo;
 -            int masuNumField;
@@ -36,7 +69,7 @@
 -            masuNum = masuNumResult;
 -        }
 +        masuNum = ev_CapMasuNumGet(work->playerNo);
-@@ -1057,49 +1047,9 @@
+@@ -1057,49 +1063,9 @@
 -    {
 -        {
 -            int playerNo;
@@ -95,14 +128,14 @@
 +        time = 1.0f - ((float)(masuNumPrev - 1) / masuNumStart);
 +        HuPrcVSleep();
 +    } while (time < 1.0f && ev_CapMasuNumGet(work->playerNo) <= masuNumPrev);
-@@ -1144,2 +1094,4 @@
+@@ -1144,2 +1110,4 @@
 -        ((void (*)(OMOBJ *, HuVecF))mbev_CapEffDustHeavyAdd)(
 -            work->explodeObj, setupPos);
 +        /* MWCC passes the vector struct by address; natively the pointer
 +         * must be explicit (AArch64 passes a 12-byte float struct in FP
 +         * registers, so the cast call handed the callee a garbage pointer). */
 +        mbev_CapEffDustHeavyAdd(work->explodeObj, &setupPos);
-@@ -1460,30 +1412,5 @@
+@@ -1460,30 +1428,5 @@
 -    {
 -        int masuNumCur;
 -        int playerNo;
@@ -138,7 +171,7 @@
 +        masuNumCur = ev_CapMasuNumGet(work->playerNo);
 +    } while (masuNumCur < 0 || masuNumCur > 20);
 +    masuNum = (float)masuNumCur;
-@@ -1494,14 +1421,2 @@
+@@ -1494,14 +1437,2 @@
 -        {
 -            int playerNo;
 -            int masuNumField;
@@ -155,7 +188,7 @@
 -        }
 +        masuNumCur = ev_CapMasuNumGet(work->playerNo);
 +        time = 1.0f - ((float)(masuNumCur - 1) / masuNum);
-@@ -1509,13 +1423,0 @@
+@@ -1509,13 +1439,0 @@
 -        {
 -            int playerNo;
 -            int masuNumField;
@@ -169,7 +202,7 @@
 -            masuNumResult = masuNumSum;
 -            masuNumCur = masuNumResult;
 -        }
-@@ -1529,17 +1431 @@
+@@ -1529,17 +1447 @@
 -        if (time < 1.0f) {
 -            int playerNo;
 -            int masuNumField;
@@ -188,16 +221,39 @@
 -        break;
 -    } while (TRUE);
 +    } while (time < 1.0f && ev_CapMasuNumGet(work->playerNo) <= masuNumCur);
-@@ -1592,4 +1478,2 @@
+@@ -1592,4 +1494,2 @@
 -            GXColor *colorP = &colorArg;
 -
 -            ((int (*)())mbev_CapEffRingAdd)(work->ringObj,
 -                ringPos, ringRot, ringScale, 1, 12, 2, colorP);
 +            mbev_CapEffRingAdd(work->ringObj,
 +                ringPos, ringRot, ringScale, 1, 12, 2, colorArg);
-@@ -1777 +1661 @@
+@@ -1777 +1677 @@
 -        mbev_CapEffRingHitAdd(work->ringObj, ringPos, ringRot, ringScale);
 +        mbev_CapEffRingHitAdd(work->ringObj, &ringPos, &ringRot, &ringScale);
-@@ -1812 +1696 @@
+@@ -1812 +1712 @@
 -        mbev_CapEffRingHitAdd(work->ringObj, ringPos, ringRot, ringScale);
 +        mbev_CapEffRingHitAdd(work->ringObj, &ringPos, &ringRot, &ringScale);
+@@ -2046,6 +1946,8 @@
+-        mbMasuPosGet(masuIdNext, &posEnd); pos.x = posStart.x
+-            + time * (posEnd.x - posStart.x);
+-        pos.y = posStart.y + time * (posEnd.y - posStart.y) + 300.0f
+-            * sin((M_PI * (180.0f * time)) / 180.0f);
+-        pos.z = posStart.z + time * (posEnd.z - posStart.z); rot.y = rotStart.y
+-            + (720.0f * time * spinDir);
++        mbMasuPosGet(masuIdNext, &posEnd);
++        focusPos.x = posStart.x + time * (posEnd.x - posStart.x);
++        focusPos.y = posStart.y + time * (posEnd.y - posStart.y);
++        focusPos.z = posStart.z + time * (posEnd.z - posStart.z);
++        CapHopBend(playerNo, time, &posStart, &focusPos);
++        pos = focusPos;
++        pos.y += 300.0f * sin((M_PI * (180.0f * time)) / 180.0f);
++        rot.y = rotStart.y + (720.0f * time * spinDir);
+@@ -2053,5 +1955,2 @@
+-        mbPlayerWorkGet(playerNo)->_unk08 = frameMax - frame; focusPos.x = posStart.x
+-            + time * (posEnd.x - posStart.x);
+-        focusPos.y = posStart.y + time * (posEnd.y - posStart.y)
+-            + 100.0f;
+-        focusPos.z = posStart.z + time * (posEnd.z - posStart.z);
++        mbPlayerWorkGet(playerNo)->_unk08 = frameMax - frame;
++        focusPos.y += 100.0f;
