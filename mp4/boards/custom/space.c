@@ -40,6 +40,7 @@
  *   SPACE_TEST_VIEW=S|R|A|M  the game opens with a look at that planet and its weather
  *   SPACE_TEST_COINS=n       every player starts with n coins
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
+ *   SPACE_TEST_PLACE=<n>     every player starts on MP6 space n (1-based)
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
  *   SPACE_TEST_TURNED=1      the station starts half a turn round
  *   SPACE_TEST_TRAP=boble|bomhei  every road space that takes one starts with that orb on it,
@@ -1080,6 +1081,13 @@ static void SpaceTurnStart(void)
             }
             OSReport("[SPACE] test: every player has %d coins\n", atoi(v));
         }
+        v = getenv("SPACE_TEST_PLACE");
+        if (v != NULL) {
+            for (p = 0; p < GW_PLAYER_MAX; p++) {
+                PlayerPlace(p, (s16)atoi(v));
+            }
+            OSReport("[SPACE] test: every player starts on space %d\n", atoi(v));
+        }
     }
 
     for (p = 0; p < GW_PLAYER_MAX; p++) {
@@ -1655,7 +1663,7 @@ static int SpaceHatena(int playerNo, s16 masuId)
     return TRUE;
 }
 
-/* ---- Ztar curses (row 6): everyone in the area ---- */
+/* ---- Ztar curses (row 6): everyone in the area but the buyer (user, 2027-01-01) ---- */
 
 static int PlayersIn(int area, int except)
 {
@@ -1692,7 +1700,7 @@ static void AreaCentre(int area, HuVecF *out)
 static void CurseExec(int buyer, int area)
 {
     int p;
-    u32 hitMask = 0; /* who the curse carries off: never the buyer, who is mid-walk at the Star spot */
+    u32 hitMask = 0; /* who the curse carries off */
     HuVecF centre, look;
 
     AreaCentre(area, &centre);
@@ -1704,7 +1712,7 @@ static void CurseExec(int buyer, int area)
     FxViewWide(&look, area == AREA_S ? STATION_PITCH : -38.0f, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
     switch (area) {
     case AREA_S:
-        Say("The Ztar's curse!\nA tornado flings everyone\noff the station!#");
+        Say("The Ztar's curse!\nA tornado flings rivals\noff the station!#");
         FxTornadoStart(&centre, STATION_TORNADO);
         for (p = 1; p <= 20; p++) {
             FxTornadoPose(p / 20.0f);
@@ -1730,9 +1738,9 @@ static void CurseExec(int buyer, int area)
         mbWipeFadeIn();
         break;
     case AREA_R:
-        Say("The Ztar's curse!\nLightning strikes both lanes!\nEveryone there loses 10 coins.#");
+        Say("The Ztar's curse!\nLightning strikes both lanes!\nRivals there lose 10 coins.#");
         for (p = 0; p < GW_PLAYER_MAX; p++) {
-            if (AreaOf(GwPlayer[p].masuId) == AREA_R) {
+            if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_R) {
                 OSReport("[SPACE] curse rings: player %d -10\n", p);
                 mbCameraPlayerViewSet(p, MB_CAMERA_VIEW_WALK);
                 mbCameraMoveWait();
@@ -1742,7 +1750,7 @@ static void CurseExec(int buyer, int area)
         }
         break;
     case AREA_A:
-        Say("The Ztar's curse!\nA sandstorm blows everyone\nback to the tail!#");
+        Say("The Ztar's curse!\nA sandstorm blows rivals\nback to the tail!#");
         {
             HuVecF tail;
 
@@ -1761,11 +1769,11 @@ static void CurseExec(int buyer, int area)
         mbWipeFadeIn();
         break;
     case AREA_M:
-        Say("The Ztar's curse!\nHail pounds the moons!\nEveryone there loses an orb.#");
+        Say("The Ztar's curse!\nHail pounds the moons!\nRivals there lose an orb.#");
         FxHailStart(-1, &centre, 1100.0f, FALSE);
         FxWait(70);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
-            if (AreaOf(GwPlayer[p].masuId) == AREA_M) {
+            if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_M) {
                 FxHit(p);
                 OrbLose(p);
             }
