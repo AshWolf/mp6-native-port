@@ -15,6 +15,13 @@
 #define MP7_STREAM_BASE 0x800
 #define MP7_GID_BASE 0x4000
 
+/* MP5: only its music, for custom boards (`night_music = mp5:9`), from the extracted disc (MP5_DISC_ROOT, else
+ * <parent of starlit-src>/mp5-disc/GP5E01). Streams 5..11 are its seven boards', Toy Dream first. */
+#define MP5_DVD_PATH_PREFIX "mp5:"
+#define MP5_DVD_PATH_PREFIX_LEN 4
+#define MP5_STREAM_BASE 0x1000
+#define MP5_STREAM_MAX 0x200
+
 /* Starlit data number for an MP7-native data number (dir index in the upper half). */
 #define MP7_DATANUM(num) ((int)((unsigned int)(num) + ((unsigned int)MP7_DIR_BASE << 16)))
 

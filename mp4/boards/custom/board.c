@@ -1942,15 +1942,13 @@ static void CameraSetup(float size)
         orbitRadius[1], boardInfo->cameraZoom, boardInfo->cameraPitch);
 }
 
-/* ---- Star icons: a little see-through Star by every space the Star can still come to (user, 2027-01-01, after Mario Party
- * Jamboree). The map is the board itself from above, so there they lie flat and grow. ---- */
+/* ---- Star icons: the map's own little Star, painted on every space the Star can still come to (user, 2027-01-01, after
+ * Mario Party Jamboree). masu.c draws it with the space; the map has its sprites over the board instead. ---- */
 
-#define ICON_SCALE 0.45f
-#define ICON_ALPHA 210
-/* The Star model lies flat, face up; -90 stands it upright. This faces the play camera. */
-#define ICON_PITCH -45.0f
+#define ICON_FILE DATANUM(0x50000, 166)
 
-static s16 iconMdl[CUSTOM_STAR_MAX];
+extern void mbMasuPicSet(ANIMDATA *anim, BOOL (*hook)(int id)); /* masu.c, patched in */
+static ANIMDATA *iconAnim;
 static BOOL iconMapF; /* the map is open */
 
 /* Can the Star still come to candidate i from this list? It has been to those before starIndex. On the list's last, the
@@ -1993,33 +1991,28 @@ static void StarIconsLog(void)
     }
 }
 
-static void StarIconsPose(void)
+static BOOL StarIconOn(int masuId)
 {
     int i;
 
-    for (i = 0; i < starListNum; i++) {
-        HuVecF pos;
-
-        if (iconMdl[i] < 0) {
-            continue;
+    for (i = 0; !iconMapF && i < starListNum; i++) {
+        if (starList[i] == masuId) {
+            return StarIconF(i);
         }
-        mbMasuPosGet(starList[i], &pos);
-        /* the far corner, clear of whoever stands there */
-        mbObjPosSet(iconMdl[i], pos.x + 62.0f, pos.y + 34.0f, pos.z - 52.0f);
-        mbObjRotSet(iconMdl[i], ICON_PITCH, 0.0f, 0.0f);
-        mbObjScaleSet(iconMdl[i], ICON_SCALE, ICON_SCALE, ICON_SCALE);
-        mbObjDispSet(iconMdl[i], !iconMapF && StarIconF(i));
     }
-    StarIconsLog();
+    return FALSE;
 }
 
 static void StarIconsExec(OMOBJ *obj)
 {
     if (mbExitCheck()) {
+        mbMasuPicSet(NULL, NULL);
+        HuSprAnimKill(iconAnim);
+        iconAnim = NULL;
         omDelObjEx(mbObjMan, obj);
         return;
     }
-    StarIconsPose();
+    StarIconsLog();
 }
 
 static void StarIconsMap(BOOL enterF)
@@ -2032,23 +2025,14 @@ static void StarIconsMap(BOOL enterF)
             mbMapSprAdd(21, (s16)starList[i]);
         }
     }
-    StarIconsPose();
 }
 
 static void StarIconsCreate(void)
 {
-    int i;
-
     iconMapF = FALSE;
-    for (i = 0; i < starListNum; i++) {
-        /* A copy of its own: the linked Star's materials are set to its shine hook, and draw nothing without it. */
-        iconMdl[i] = mbObjCreate(mbBoardDataNumGet(DATANUM(0x50000, 5)), NULL, FALSE);
-        if (iconMdl[i] >= 0) {
-            mbObjAlphaSet(iconMdl[i], ICON_ALPHA);
-            mbObjLayerSet(iconMdl[i], 3);
-        }
-    }
-    StarIconsPose();
+    iconAnim = HuSprAnimDataRead(mbBoardDataNumGet(ICON_FILE));
+    mbMasuPicSet(iconAnim, StarIconOn);
+    StarIconsLog();
     omAddObjEx(mbObjMan, 0x100, 0, 0, -1, StarIconsExec);
     mbMapHookSet(StarIconsMap);
 }

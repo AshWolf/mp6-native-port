@@ -105,6 +105,8 @@
 #include "mod_board.h"
 #include "mp4_board.h"
 #include "mp4_music.h"
+#include "mp7_data.h" /* MP5_STREAM_BASE */
+#include "mp4_dvd.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -171,7 +173,7 @@ static int BoardNameParse(const char *value)
 }
 
 /* Music: a board name -> that board's stream for the given time of day; a number -> that stream;
- * "mp4:N" -> MP4 song N (MusyX, src/mp4/mp4_music.c), e.g. mp4:0x0D. */
+ * "mp4:N" -> MP4 song N (MusyX, src/mp4/mp4_music.c), e.g. mp4:0x0D; "mp5:N" -> MP5 stream N, -1 without its disc. */
 static int MusicParse(const char *value, int night)
 {
     int board;
@@ -179,6 +181,10 @@ static int MusicParse(const char *value, int night)
     if (strncmp(value, "mp4:", 4) == 0) {
         long song = strtol(value + 4, NULL, 0);
         return (song >= 0 && song < MP4_MUS_STREAM_MAX) ? MP4_MUS_STREAM_BASE + (int)song : -1;
+    }
+    if (strncmp(value, "mp5:", 4) == 0) {
+        long song = strtol(value + 4, NULL, 0);
+        return (song > 0 && song < MP5_STREAM_MAX && mp5_dvd_path_to_entrynum("/sound/MP5_Str.pdt") >= 0) ? MP5_STREAM_BASE + (int)song : -1;
     }
     if (isdigit((unsigned char)value[0])) {
         return atoi(value);
@@ -529,8 +535,12 @@ static void IniRead(MODBOARDINFO *info)
             info->music[0] = MusicParse(value, 0);
             if (!nightMusicSet) info->music[1] = MusicParse(value, 1);
         } else if (strcmp(key, "night_music") == 0) {
-            info->music[1] = MusicParse(value, 1);
-            nightMusicSet = 1;
+            int music = MusicParse(value, 1);
+
+            if (music >= 0) { /* a song of a game that isn't here leaves the day's music on */
+                info->music[1] = music;
+                nightMusicSet = 1;
+            }
         } else if (strcmp(key, "shop") == 0) {
             int board = BoardNameParse(value);
             if (board >= 0) info->shop = board;

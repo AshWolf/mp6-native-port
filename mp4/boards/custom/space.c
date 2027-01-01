@@ -15,7 +15,7 @@
  *   - CPUs at junctions head for the Star, else (by day) the shuttle when the Star is elsewhere,
  *     else a shop.
  *   - The Star moves to another area when bought; at night the Star spot sells the Ztar instead
- *     (the sidecar's price, 5, then the buyer curses a planet) and the spot stays put (rows 3, 6).
+ *     (any price: the more coins, the stronger the curse on an area) and the spot stays put (rows 3, 6).
  *   - The shuttle: passing an area's stop by day offers a 10-coin ride to another area (row 7).
  *   - Weather on Happening spaces, by area (row 4). A Happening only affects the player who landed
  *     on it: lightning (-5 coins, or golden +5), sandstorm (blown 3 spaces toward the airship's
@@ -40,6 +40,7 @@
  *   SPACE_TEST_VIEW=S|R|A|M  the game opens with a look at that planet and its weather
  *   SPACE_TEST_COINS=n       every player starts with n coins
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
+ *   SPACE_TEST_PAY=N         what CPUs pay the Ztar
  *   SPACE_TEST_PLACE=<n>     every player starts on MP6 space n (1-based)
  *   SPACE_TEST_PLACE_EVERY=1 ...and is put back there each round
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
@@ -161,7 +162,7 @@ typedef struct {
     int pinnedNum;
     s16 terra; /* the terraformer's space, 0 if none */
     s16 gadd[4]; /* who runs it, as built: x y z, yaw */
-    int priceZtar, priceShuttle, priceShuttleStar; /* ...Star: the ride to the Star's area */
+    int priceShuttle, priceShuttleStar; /* ...Star: the ride to the Star's area */
     s16 planet[AREA_NUM][4];     /* the scenery planets: centre x y z, radius */
     s16 travel[AREA_NUM];        /* the space whose passing offers an area's other way to travel; 0: none */
     s16 host[AREA_NUM][4];       /* its Bob-omb and its machine, as built: x y z, yaw toward the path */
@@ -531,13 +532,11 @@ static BOOL SidecarRead(void)
             }
         }
     }
-    sd.priceZtar = 5; /* the sidecar's prices.ztar wins */
     sd.priceShuttle = 10;
     sd.priceShuttleStar = 15;
     if (JsonGet(text, end, "prices", &vb, &ve)) {
         const char *pb, *pe;
 
-        if (JsonGet(vb, ve, "ztar", &pb, &pe)) sd.priceZtar = atoi(pb);
         if (JsonGet(vb, ve, "shuttle", &pb, &pe)) sd.priceShuttle = atoi(pb);
         if (JsonGet(vb, ve, "shuttle_star", &pb, &pe)) sd.priceShuttleStar = atoi(pb);
     }
@@ -564,10 +563,10 @@ static BOOL SidecarRead(void)
     }
     OSReport("[SPACE] sidecar: areas %d/%d/%d/%d, %d crossings (%d road spaces), %d star spots, "
              "stops %d %d %d %d, station rings %d+%d (turn %d/%d), %d shops, tail %d, %d pinned, "
-             "Ztar %d, shuttle %d\n",
+             "shuttle %d\n",
         sd.areaNum[0], sd.areaNum[1], sd.areaNum[2], sd.areaNum[3], sd.crossNum, sd.roadNum,
         sd.spotNum, sd.stop[0], sd.stop[1], sd.stop[2], sd.stop[3], sd.outerNum, sd.innerNum,
-        sd.shiftOuter, sd.shiftInner, sd.shopNum, sd.tail, sd.pinnedNum, sd.priceZtar, sd.priceShuttle);
+        sd.shiftOuter, sd.shiftInner, sd.shopNum, sd.tail, sd.pinnedNum, sd.priceShuttle);
     if (sd.outerNum == 0) {
         OSReport("[SPACE] the sidecar has no station_outer (an old layout): the script needs layout v2\n");
     }
@@ -1761,8 +1760,78 @@ static void AreaCentre(int area, HuVecF *out)
     }
 }
 
-/* An area's bad weather, on everyone there but `buyer`; the camera ends up on `viewer`. */
-static void WeatherExec(int buyer, int area, int viewer, const char *title)
+/* What the coins paid to the Ztar are worth, one by one (user, 2027-01-01). 5, its old price, still takes about 10 coins
+ * or an orb. `power` is the coins paid after CursePower's roll. */
+#define CURSE_COINS_MAX 20
+#define ZTAR_COM_SPARE 20
+#define CURSE_COINS(power) ((power) * 2)
+#define CURSE_SPACES(power) (((power) + 1) / 2)
+#define CURSE_ORBS(power) (((power) + 4) / 5)
+
+/* The space before `at` on the path that a player can stand on, in the same area and ring if there is one; 0: none. Spaces
+ * that are only passed (orb, shop, helper spaces) don't count, and some of those lead nowhere. */
+static s16 SpaceBefore(s16 at, int area, BOOL innerF, int depth, int *like)
+{
+    s16 parents[10], to = 0;
+    int i, n = mbMasuLinkParentGet(at, parents);
+
+    *like = 0;
+    for (i = 0; i < n; i++) {
+        s16 id = parents[i];
+        int k = 0;
+
+        if (OnRoad(id)) {
+            continue;
+        }
+        if (mbMasuDispCheck(id) || id == starMasu) {
+            k = AreaOf(id) != area ? 0 : InList(sd.inner, sd.innerNum, id) == innerF ? 2 : 1;
+        } else if (depth > 0) {
+            id = SpaceBefore(id, area, innerF, depth - 1, &k);
+        }
+        if (k > *like) {
+            *like = k;
+            to = id;
+        }
+    }
+    return to;
+}
+
+/* The space up to num spaces back on the path, in the same area; *moved: how many it is. On a loop, no farther than its far
+ * side: beyond that every space back is one less to go. */
+static s16 SpaceBack(s16 from, int num, int *moved)
+{
+    s16 path[64], at = from;
+    int area = AreaOf(from), n = 0, like;
+
+    while (n < 64) {
+        s16 next = SpaceBefore(at, area, InList(sd.inner, sd.innerNum, at), 6, &like);
+
+        if (next == 0) { /* the path starts here */
+            break;
+        }
+        if (next == from) { /* once round: n + 1 spaces in all */
+            n = (n + 1) / 2;
+            break;
+        }
+        path[n++] = at = next;
+    }
+    *moved = num < n ? num : n;
+    return *moved > 0 ? path[*moved - 1] : from;
+}
+
+static void CurseBack(int p, int area, int power)
+{
+    int moved;
+    s16 from = GwPlayer[p].masuId, to = SpaceBack(from, CURSE_SPACES(power), &moved);
+
+    PlayerPlace(p, to);
+    OSReport("[SPACE] curse %s: player %d back %d of %d, %s -> %s\n", areaName[area], p, moved, CURSE_SPACES(power), Name(from),
+        Name(to));
+}
+
+/* An area's bad weather, on everyone there but `buyer`; the camera ends up on `viewer`. power: the
+ * Ztar's strength; 0 is a weather orb, which always does the same. */
+static void WeatherExec(int buyer, int area, int viewer, const char *title, int power)
 {
     int p;
     char text[160];
@@ -1778,7 +1847,11 @@ static void WeatherExec(int buyer, int area, int viewer, const char *title)
     FxViewWide(&look, area == AREA_S ? STATION_PITCH : -38.0f, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
     switch (area) {
     case AREA_S:
-        sprintf(text, "%s\nA tornado flings rivals\nonto the inner ring!#", title);
+        if (power > 0) {
+            sprintf(text, "%s\nA tornado blows rivals\nback up to %d space%s!#", title, CURSE_SPACES(power), CURSE_SPACES(power) == 1 ? "" : "s");
+        } else {
+            sprintf(text, "%s\nA tornado flings rivals\nonto the inner ring!#", title);
+        }
         Say(text);
         FxTornadoStart(&centre, STATION_TORNADO);
         for (p = 1; p <= 20; p++) {
@@ -1799,6 +1872,10 @@ static void WeatherExec(int buyer, int area, int viewer, const char *title)
                  * of the station is nearer. S15 is one farther, but a Star spot (user, 2027-01-01). */
                 s16 to = sd.inner[sd.innerNum - 1];
 
+                if (power > 0) {
+                    CurseBack(p, area, power);
+                    continue;
+                }
                 PlayerPlace(p, to);
                 OSReport("[SPACE] curse station: player %d flung to %s\n", p, Name(to));
             }
@@ -1807,20 +1884,26 @@ static void WeatherExec(int buyer, int area, int viewer, const char *title)
         mbWipeFadeIn();
         break;
     case AREA_R:
-        sprintf(text, "%s\nLightning strikes both lanes!\nRivals there lose 10 coins.#", title);
+        sprintf(text, "%s\nLightning strikes both lanes!\nRivals there lose %d coins.#", title, power > 0 ? CURSE_COINS(power) : 10);
         Say(text);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_R) {
-                OSReport("[SPACE] curse rings: player %d -10\n", p);
+                int lose = power > 0 ? CURSE_COINS(power) : 10;
+
+                OSReport("[SPACE] curse rings: player %d -%d\n", p, lose);
                 mbCameraPlayerViewSet(p, MB_CAMERA_VIEW_WALK);
                 mbCameraMoveWait();
                 FxBolt(p, FALSE);
-                mbCoinAddExec(p, -10);
+                mbCoinAddExec(p, -lose);
             }
         }
         break;
     case AREA_A:
-        sprintf(text, "%s\nA sandstorm blows rivals\nback to the tail!#", title);
+        if (power > 0) {
+            sprintf(text, "%s\nA sandstorm blows rivals\nback up to %d space%s!#", title, CURSE_SPACES(power), CURSE_SPACES(power) == 1 ? "" : "s");
+        } else {
+            sprintf(text, "%s\nA sandstorm blows rivals\nback to the tail!#", title);
+        }
         Say(text);
         {
             HuVecF tail;
@@ -1833,6 +1916,10 @@ static void WeatherExec(int buyer, int area, int viewer, const char *title)
         FxStop();
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_A) {
+                if (power > 0) {
+                    CurseBack(p, area, power);
+                    continue;
+                }
                 PlayerPlace(p, sd.tail);
                 OSReport("[SPACE] curse airship: player %d to the tail\n", p);
             }
@@ -1840,14 +1927,22 @@ static void WeatherExec(int buyer, int area, int viewer, const char *title)
         mbWipeFadeIn();
         break;
     case AREA_M:
-        sprintf(text, "%s\nHail pounds the moons!\nRivals there lose an orb.#", title);
+        if (CURSE_ORBS(power) > 1) {
+            sprintf(text, "%s\nHail pounds the moons!\nRivals there lose %d orbs.#", title, CURSE_ORBS(power));
+        } else {
+            sprintf(text, "%s\nHail pounds the moons!\nRivals there lose an orb.#", title);
+        }
         Say(text);
         FxHailStart(-1, &centre, 1100.0f, FALSE);
         FxWait(70);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_M) {
+                int orbs = power > 0 ? CURSE_ORBS(power) : 1;
+
                 FxHit(p);
-                OrbLose(p);
+                do {
+                    OrbLose(p);
+                } while (--orbs > 0 && mbPlayerCapsuleNumGet(p) > 0);
             }
         }
         FxStop();
@@ -1857,9 +1952,20 @@ static void WeatherExec(int buyer, int area, int viewer, const char *title)
     mp6_event_post("space.curse", area, areaName[area]);
 }
 
-static void CurseExec(int buyer, int area)
+/* A little luck (user, 2027-01-01): up to a fifth more or less than was paid for, at least a coin's worth; never nothing. */
+static int CursePower(int paid)
 {
-    WeatherExec(buyer, area, buyer, "The Ztar's curse!");
+    int swing = (paid + 4) / 5, power = paid - swing + (int)mbRandMod(2 * swing + 1);
+
+    return power < 1 ? 1 : power;
+}
+
+static void CurseExec(int buyer, int area, int paid)
+{
+    int power = CursePower(paid);
+
+    OSReport("[SPACE] curse strength: %d for %d coins\n", power, paid);
+    WeatherExec(buyer, area, buyer, "The Ztar's curse!", power);
 }
 
 /* CPU: the planet with the most rivals, never its own; -1 when no planet has a rival. */
@@ -1902,25 +2008,42 @@ static void ZtarMove(void)
 }
 
 /* mbStarMasuFuncSet at night: runs in place of MP6's Star sale. */
+/* A CPU pays the old price or more, and keeps a Star's price when it has it. */
+static int CurseComPay(int p)
+{
+    const char *v = getenv("SPACE_TEST_PAY");
+    int coins = mbPlayerCoinGet(p), pay = 5 + (int)mbRandMod(11), spare = coins - ZTAR_COM_SPARE;
+
+    if (v != NULL) {
+        pay = atoi(v);
+    } else if (pay > spare) {
+        pay = spare > 5 ? spare : 5;
+    }
+    pay = pay > CURSE_COINS_MAX ? CURSE_COINS_MAX : pay;
+    return pay > coins ? coins : pay;
+}
+
 static void ZtarSale(void)
 {
-    int p = GwSystem.turnPlayerNo;
+    static const char *const rate[AREA_NUM] = {
+        "A tornado! It blows rivals back\nabout 1 space for every 2 coins.#",
+        "Lightning! It costs rivals\nabout 2 coins for each coin.#",
+        "A sandstorm! It blows rivals back\nabout 1 space for every 2 coins.#",
+        "Hail! It costs rivals about\nan orb for every 5 coins.#",
+    };
+    int p = GwSystem.turnPlayerNo, coins = mbPlayerCoinGet(p);
     int com = GwPlayer[p].comF ? CurseComPick(p) : -1;
     BOOL wantF = com >= 0 || (GwPlayer[p].comF && TestF("SPACE_TEST_EVENTS"));
-    char text[200];
-    int area;
+    int area, paid;
 
     FaceCamera(p);
     mbCameraMoveWait();
     mp6_event_post("space.ztar", p, "offer");
-    if (mbPlayerCoinGet(p) < sd.priceZtar) {
-        sprintf(text, "The Ztar is out tonight.\nCome back with %d coins\nto use its curse!#", sd.priceZtar);
-        Say(text);
+    if (coins < (GwPlayer[p].comF ? 5 : 1)) {
+        Say("The Ztar is out tonight.\nCome back with some coins\nto use its curse!#");
         return;
     }
-    sprintf(text, "The Ztar is out tonight!\nFor %d coins, it curses\na planet of your choice.\n{Buy___|Don't buy",
-        sd.priceZtar);
-    mbWinCreateChoice(2, Mes(text), -1, 0);
+    mbWinCreateChoice(2, Mes("The Ztar is out tonight!\nCurse an area? The more you\npay, the stronger the curse.\n{Yes___|No"), -1, 0);
     if (GwPlayer[p].comF) {
         if (wantF) {
             mbComChoiceLeftSet();
@@ -1933,8 +2056,7 @@ static void ZtarSale(void)
         Say("Maybe another night.#");
         return;
     }
-    mbCoinAddExec(p, -sd.priceZtar);
-    mbWinCreateChoice(2, Mes("Which planet will you curse?\n{Station\n|Rings\n|Airship\n|Moons"), -1, 0);
+    mbWinCreateChoice(2, Mes("Which area will you curse?\n{Station\n|Rings\n|Airship\n|Moons"), -1, 0);
     if (GwPlayer[p].comF) {
         mbComChoiceListDownSet(com >= 0 ? com : (int)mbRandMod(AREA_NUM));
     }
@@ -1943,9 +2065,21 @@ static void ZtarSale(void)
     if (area < 0 || area >= AREA_NUM) {
         area = 0;
     }
-    OSReport("[SPACE] Ztar: player %d curses the %s\n", p, areaName[area]);
+    if (GwPlayer[p].comF) {
+        paid = CurseComPay(p);
+    } else {
+        Say(rate[area]);
+        mp6_event_post("space.ztar", area, "coins");
+        paid = BoardCoinAsk(p, coins < CURSE_COINS_MAX ? coins : CURSE_COINS_MAX);
+        if (paid <= 0) {
+            Say("Maybe another night.#");
+            return;
+        }
+    }
+    mbCoinAddExec(p, -paid);
+    OSReport("[SPACE] Ztar: player %d curses the %s for %d coins\n", p, areaName[area], paid);
     mp6_event_post("space.ztar", area, "buy");
-    CurseExec(p, area);
+    CurseExec(p, area, paid);
     ZtarMove();
     mbCameraFocusPlayerSet(p);
     mbCameraMoveWait();
@@ -2110,18 +2244,35 @@ static int ComAimMiss(int p, int coins)
 #define AIM_CLUMP_MAX 6
 #define AIM_ROUTE_MAX ((AREA_NUM - 1) * AREA_SPACE_MAX)
 
+/* Where a flight can end: not on an orb or shop space, which a player only ever passes (user, 2027-01-01). The Star's space
+ * is one of those too, but whoever comes down there is offered the Star. Returns how many of the area's spaces it is. */
+static int LandList(int area, s16 *out)
+{
+    int i, n = 0;
+
+    for (i = 0; i < sd.areaNum[area]; i++) {
+        s16 id = sd.area[area][i];
+
+        if (mbMasuDispCheck(id) || id == starMasu) {
+            out[n++] = id;
+        }
+    }
+    return n;
+}
+
 /* A round of the target: every space of every other area once, in clumps (user, 2027-01-01). A clump is a few neighbours
  * in walking order, so the player can see the next one coming; the clumps are cut and shuffled anew each round, and two in
  * a row are never in the same area. from: the area the last round ended in, or -1. Returns how many spaces. */
 static int AimRoute(s16 *route, int area, int from)
 {
     struct { u8 area, first, num; } clump[AIM_ROUTE_MAX], c;
-    int start[AREA_NUM], num = 0, n = 0, a, i, k, tries;
+    s16 land[AREA_NUM][AREA_SPACE_MAX];
+    int landNum[AREA_NUM], start[AREA_NUM], num = 0, n = 0, a, i, k, tries;
 
     for (a = 0; a < AREA_NUM; a++) {
-        int left = a == area ? 0 : sd.areaNum[a];
+        int left = landNum[a] = a == area ? 0 : LandList(a, land[a]);
 
-        start[a] = sd.areaNum[a] > 0 ? (int)mbRandMod(sd.areaNum[a]) : 0;
+        start[a] = left > 0 ? (int)mbRandMod(left) : 0;
         for (i = 0; left > 0; i += k, left -= k) {
             k = AIM_CLUMP_MIN + (int)mbRandMod(AIM_CLUMP_MAX - AIM_CLUMP_MIN + 1);
             if (left - k < AIM_CLUMP_MIN) { /* no scrap at the end */
@@ -2151,7 +2302,7 @@ static int AimRoute(s16 *route, int area, int from)
     for (i = 0; i < num; i++) {
         a = clump[i].area;
         for (k = 0; k < clump[i].num; k++) {
-            route[n++] = sd.area[a][(start[a] + clump[i].first + k) % sd.areaNum[a]];
+            route[n++] = land[a][(start[a] + clump[i].first + k) % landNum[a]];
         }
     }
     return n;
@@ -2275,7 +2426,12 @@ static void TravelOffer(int p, int area)
         do {
             dest = (int)mbRandMod(AREA_NUM);
         } while (dest == area);
-        to = sd.area[dest][mbRandMod(sd.areaNum[dest])];
+        {
+            s16 land[AREA_SPACE_MAX];
+            int n = LandList(dest, land);
+
+            to = land[mbRandMod(n)];
+        }
     }
     OSReport("[SPACE] %s: player %d, %d coins, lands on %s (Star at %s)\n", travelName[area], p,
         paid, Name(to), Name(starMasu));
@@ -2373,7 +2529,7 @@ static void WeatherOrbUse(void)
     }
     OSReport("[SPACE] weather orb: player %d picks the %s\n", p, areaName[area]);
     mbAudFXPlay(MSM_SE_BRD00_TUMUJI_POWER_UP);
-    WeatherExec(p, area, p, "A storm is brewing!");
+    WeatherExec(p, area, p, "A storm is brewing!", 0);
 }
 
 /* Somebody lands on a Storm Trap or passes a Storm Gate: that area's weather, for all there but the orb's owner. */
@@ -2394,7 +2550,7 @@ static void WeatherOrbSprung(void)
     OSReport("[SPACE] storm orb of player %d: player %d sets it off at %s (%s)\n", owner, p, Name(id), areaName[area]);
     FaceCamera(p);
     mbAudFXPlay(MSM_SE_BRD00_TUMUJI_POWER_UP);
-    WeatherExec(owner, area, p, "A storm trap springs!");
+    WeatherExec(owner, area, p, "A storm trap springs!", 0);
 }
 
 /* Professor E. Gadd, who runs the shop (user, 2027-01-01): the game's own, as he comes to work in his Garage. */

@@ -332,23 +332,34 @@ int32_t mod_dvd_path_to_entrynum(const char *path)
     return mod_slot_for(g_modFilesRoot, path);
 }
 
-/* MP7_DISC_ROOT, else <parent of starlit-src>/mp7-disc/GP7E01. */
-int32_t mp7_dvd_path_to_entrynum(const char *path)
+/* A file of another extracted disc: its root is $env, else <parent of starlit-src>/<dir>. */
+static int32_t other_disc_entrynum(char *root, const char *env, const char *dir, const char *path)
 {
-    static char root[MP4_PATH_CAP];
     if (path == NULL) return -1;
     if (root[0] == '\0') {
-        const char *env = getenv("MP7_DISC_ROOT");
+        const char *set = getenv(env);
         char guess[MP4_PATH_CAP];
-        if (env != NULL && env[0] != '\0') {
-            if (mp6_path_join_checked(root, sizeof(root), env, "files") != 0) root[0] = '\0';
+        if (set != NULL && set[0] != '\0') {
+            if (mp6_path_join_checked(root, MP4_PATH_CAP, set, "files") != 0) root[0] = '\0';
         } else if (mp6_path_copy_checked(guess, sizeof(guess), __FILE__) == 0) {
             mp4_strip_components(guess, 4);
-            if (mp6_path_join_checked(root, sizeof(root), guess, "mp7-disc/GP7E01/files") != 0) root[0] = '\0';
+            if (mp6_path_join_checked(root, MP4_PATH_CAP, guess, dir) != 0) root[0] = '\0';
         }
         if (root[0] == '\0') return -1;
     }
     return mod_slot_for(root, path);
+}
+
+int32_t mp7_dvd_path_to_entrynum(const char *path)
+{
+    static char root[MP4_PATH_CAP];
+    return other_disc_entrynum(root, "MP7_DISC_ROOT", "mp7-disc/GP7E01/files", path);
+}
+
+int32_t mp5_dvd_path_to_entrynum(const char *path)
+{
+    static char root[MP4_PATH_CAP];
+    return other_disc_entrynum(root, "MP5_DISC_ROOT", "mp5-disc/GP5E01/files", path);
 }
 
 static Mp6HostFile *mod_acquire(ModFile *m)

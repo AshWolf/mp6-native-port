@@ -84,7 +84,19 @@
 @@ -221 +263 @@
 -        masuP->capsuleNo = lbl_80265B70.masuCapsule[masuP->id];
 +        masuP->capsuleNo = MASU_CAPSULE_REF(masuP->id); /* STARLIT: ids past the save table */
-@@ -339,0 +382,16 @@
+@@ -252,0 +295,11 @@
++}
++
++/* STARLIT: a picture a board puts on some of its spaces, over the game's own (board.c's Star icons). */
++static ANIMDATA *masuPicAnim;
++static BOOL (*masuPicHook)(int id);
++
++/* The hook says whether a space wears it; NULL: none do. The picture stays the caller's. */
++void mbMasuPicSet(ANIMDATA *anim, BOOL (*hook)(int id))
++{
++    masuPicAnim = anim;
++    masuPicHook = hook;
+@@ -339,0 +393,16 @@
 +/* STARLIT: type 6 is MP6's DK space by day and Bowser space by night. A board can pin one to its
 + * own event whatever the time (custom boards: space board w38's A2 Bowser, M5 DK) with these mAttr
 + * bits; TRUE = DK. */
@@ -101,9 +113,9 @@
 +    return MBTimeDayGet();
 +}
 +
-@@ -354,0 +413 @@
+@@ -354,0 +424 @@
 +    int mp6StableSpaceDraw = FALSE;
-@@ -359,0 +419,10 @@
+@@ -359,0 +430,10 @@
 +    /* These matrices share one hook-model identity. Camera culling shifts
 +     * their ordinals and snaps the whole space group while the terrain keeps
 +     * interpolating. Keep membership stable during paced replay; the GPU
@@ -114,76 +126,116 @@
 +#endif
 +
 +    mp6_ao_decals(Hu3DCameraNo, FALSE);
-@@ -392 +461 @@
+@@ -392 +472 @@
 -            patNo = masuPatTbl[masuP->type];
 +            patNo = masuPatTbl[(masuP->mAttr & 0x00800000) ? 10 : masuP->type]; /* STARLIT: a board's own Ztar space (space.c) */
-@@ -397 +466 @@
+@@ -397 +477 @@
 -                patNo = MBTimeDayGet() ? 4 : 3;
 +                patNo = MasuDonkeyCheck(masuP->mAttr) ? 4 : 3;
-@@ -407 +476 @@
+@@ -407 +487 @@
 -        if (!mbCameraCullCheck(&pos, 200.0f)) {
 +        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
-@@ -431,0 +501 @@
+@@ -431,0 +512 @@
 +        mp6_world_bend_piece(model[0][3], model[2][3]);
-@@ -459,0 +530 @@
+@@ -459 +540,40 @@
+-
++    if (masuPicAnim != NULL && masuPicHook != NULL) { /* STARLIT: a board's picture on some of its spaces */
++        HuSprTexLoad(masuPicAnim, 0, GX_TEXMAP3, GX_CLAMP, GX_CLAMP, GX_TRUE);
++        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP3, GX_COLOR0A0);
++        GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
++        PSMTXScale(texMtx, 1.0f, 1.0f, 0.0f);
++        GXLoadTexMtxImm(texMtx, GX_TEXMTX0, GX_MTX2x4);
++        masuP = &masuData[masuLayer][1];
++        for (i = 0; i < masuNum[masuLayer]; i++, masuP++) {
++            /* an orb's own picture has the middle: then it is a small one on the far rim */
++            BOOL rimF = mbCapMasuPlayerGet(i + 1) >= 0;
++            float size = rimF ? 0.3f : 0.52f;
++
++            if (!masuPicHook(i + 1)) {
++                continue;
++            }
++            mbMasuPosGet(i + 1, &pos);
++            if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
++                continue;
++            }
++            if (!masuP->useMtxF) {
++                fn_80022E38(rot, masuP->rot.x, masuP->rot.y, masuP->rot.z);
++                PSMTXTrans(trans, masuP->pos.x, masuP->pos.y + 3.0f, masuP->pos.z);
++                PSMTXConcat(trans, rot, model);
++            } else {
++                PSMTXCopy(masuP->matrix, model);
++            }
++            model[1][3] += 4.0f;
++            if (rimF) {
++                model[2][3] -= 60.0f;
++            }
++            PSMTXScale(modelView, size, size, size);
++            PSMTXConcat(model, modelView, model);
++            PSMTXConcat(*mtx, model, modelView);
++            mp6_world_bend_piece(model[0][3], model[2][3]);
++            GXLoadPosMtxImm(modelView, GX_PNMTX0);
++            GXCallDisplayList(masuDisplayList, masuDisplayListLen);
++        }
++    }
++
 +    mp6_ao_decals(Hu3DCameraNo, TRUE);
-@@ -475 +546 @@
+@@ -475 +595 @@
 -        if (!mbCameraCullCheck(&pos, 200.0f)) {
 +        if (!mp6StableSpaceDraw && !mbCameraCullCheck(&pos, 200.0f)) {
-@@ -694,0 +766 @@
+@@ -694,0 +815 @@
 +        mp6_world_bend_piece(masuMtx[0][3], masuMtx[2][3]);
-@@ -812 +884 @@
+@@ -812 +933 @@
 -                    if (!lbl_80265B70.curTime) {
 +                    if (MasuDonkeyCheck(mbMasuMAttrGet(id))) {
-@@ -868,0 +941,2 @@
+@@ -868,0 +990,2 @@
 +#define mp6_test_hatena_masu(playerNo, id) (id)
 +
-@@ -884 +958 @@
+@@ -884 +1007 @@
 -        switch (mbMasuTypeGet(id)) {
 +        switch (mp6_test_masu_type(mbMasuTypeGet(id))) {
-@@ -892,2 +966,2 @@
+@@ -892,2 +1015,2 @@
 -                if (!fn_8006A124(65550)) {
 -                    if (!lbl_80265B70.curTime) {
 +                if (!_CheckFlag(FLAG_BOARD_TUTORIAL)) {
 +                    if (MasuDonkeyCheck(mbMasuMAttrGet(id))) {
-@@ -901 +975 @@
+@@ -901 +1024 @@
 -                result = ev_MasuHatena(playerNo, id);
 +                result = ev_MasuHatena(playerNo, mp6_test_hatena_masu(playerNo, id));
-@@ -914,0 +989,5 @@
+@@ -914,0 +1038,5 @@
 +                }
 +                break;
 +            case MASU_TYPE_MP4_CUSTOM: /* MP4 */
 +                if (masuev_Mp4CustomHook != NULL && !_CheckFlag(FLAG_BOARD_TUTORIAL)) {
 +                    result = masuev_Mp4CustomHook(playerNo, id);
-@@ -955,0 +1035 @@
+@@ -955,0 +1084 @@
 +    { MASU_TYPE_MP4_CUSTOM, TRUE }, /* MP4; also gives the 12-entry search in mbMasuDispCheck a real 12th row */
-@@ -982,0 +1063,4 @@
+@@ -982,0 +1112,4 @@
 +        /* [MP6] Quick Party: each board hook call is one board event (its
 +         * timed challenges and what to watch around them keep normal
 +         * speed, include/mp6_mods.h). */
 +        mp6_quick_play_event_begin(playerNo);
-@@ -983,0 +1068 @@
+@@ -983,0 +1117 @@
 +        mp6_quick_play_event_end();
-@@ -1020,0 +1106 @@
+@@ -1020,0 +1155 @@
 +        mp6_quick_play_event_begin(playerNo);
-@@ -1021,0 +1108 @@
+@@ -1021,0 +1157 @@
 +        mp6_quick_play_event_end();
-@@ -1056,0 +1144 @@
+@@ -1056,0 +1193 @@
 +        mp6_quick_play_event_begin(playerNo);
-@@ -1057,0 +1146 @@
+@@ -1057,0 +1195 @@
 +        mp6_quick_play_event_end();
-@@ -1210 +1299 @@
+@@ -1210 +1348 @@
 -        lbl_80265B70.masuCapsule[i] = MASU_NULL;
 +        MASU_CAPSULE_REF(i) = MASU_NULL; /* STARLIT: was GwSystem.masuCapsule[i] up to MASU_MAX */
-@@ -1222 +1311 @@
+@@ -1222 +1360 @@
 -    lbl_80265B70.masuCapsule[id] = capsuleNo;
 +    MASU_CAPSULE_REF(id) = capsuleNo; /* STARLIT: ids past the save table */
-@@ -2160,0 +2250 @@
+@@ -2160,0 +2299 @@
 +        { MASU_TYPE_MP4_CUSTOM, STATUS_COLOR_GREEN }, /* MP4 */
-@@ -2188 +2278 @@
+@@ -2188 +2327 @@
 -            color = MBTimeDayGet() ? STATUS_COLOR_BLUE : STATUS_COLOR_RED;
 +            color = MasuDonkeyCheck(mbMasuMAttrGet(id)) ? STATUS_COLOR_BLUE : STATUS_COLOR_RED;
-@@ -2236,3 +2326,5 @@
+@@ -2236,3 +2375,5 @@
 -    u8 resultVisit[MASU_MAX];
 -    u8 candidateTbl[MASU_MAX];
 -    MASUPKINOKORESULT resultTbl[MASU_MAX];
@@ -192,6 +244,6 @@
 +    static u8 resultVisit[MASU_MAX];
 +    static s16 candidateTbl[MASU_MAX];
 +    static MASUPKINOKORESULT resultTbl[MASU_MAX];
-@@ -2321 +2413 @@
+@@ -2321 +2462 @@
 -            || (!lbl_80265B70.curTime && type == 6)) {
 +            || (type == 6 && MasuDonkeyCheck(mbMasuMAttrGet(resultTbl[i].id)))) {

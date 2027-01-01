@@ -576,6 +576,9 @@ s32 mp6_dvd_path_to_entrynum(const char *path)
     if (strncmp(path, MP7_DVD_PATH_PREFIX, MP7_DVD_PATH_PREFIX_LEN) == 0) {
         return mp7_dvd_path_to_entrynum(path + MP7_DVD_PATH_PREFIX_LEN);
     }
+    if (strncmp(path, MP5_DVD_PATH_PREFIX, MP5_DVD_PATH_PREFIX_LEN) == 0) {
+        return mp5_dvd_path_to_entrynum(path + MP5_DVD_PATH_PREFIX_LEN);
+    }
     fst_load_once();
     if (!g_fstOk) return -1;
 
