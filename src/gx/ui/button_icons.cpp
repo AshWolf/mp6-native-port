@@ -9,10 +9,18 @@
 #include "controller_style.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
 #include <cmath>
 #include <cstdint>
 
 #include "mp6_host_section.h" /* drawn textures and a setting, not game state */
+
+/* include/mp6_anim_native.h, whose decomp headers C++ cannot take. */
+extern "C" {
+typedef const void *(*Mp6AnimArtHook)(const void *texels, uint32_t size, int width, int height, int dataFmt);
+extern Mp6AnimArtHook mp6_anim_art_hook;
+}
 
 namespace {
 
@@ -188,34 +196,81 @@ alignas(32) uint8_t sTextures[kStyles][GlyphCount][2][kBytes];
 bool sDrawn = false;
 bool sPositions = false; /* Settings > Controls > Button Icons */
 
-void draw(uint8_t *texels, Glyph glyph, ControllerStyle style, int width)
+struct Pixel { uint8_t r, g, b, a; };
+
+/* Largest picture replaced: the four-button badge. */
+constexpr int kMaxSide = 128;
+
+/* Lays a button over `canvas`, centred on (cx, cy), `scale` canvas pixels to
+ * one of the design's. `halfWidth` is in design units. */
+void paint(Pixel *canvas, int width, int height, Glyph glyph, ControllerStyle style,
+           float cx, float cy, float scale, float halfWidth, float shade)
 {
     const Look look = look_of(glyph, style);
-    const float halfWidth = width / 2.0f - 0.5f;
-    for (int y = 0; y < kHeight; ++y) {
+    for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             float r = 0, g = 0, b = 0;
             int hits = 0;
             for (int s = 0; s < 16; ++s) {
                 Colour c;
-                if (sample(glyph, look, x + (s % 4 + 0.5f) / 4 - width / 2.0f,
-                           y + (s / 4 + 0.5f) / 4 - kHeight / 2.0f, halfWidth, c)) {
+                if (sample(glyph, look, (x + (s % 4 + 0.5f) / 4 - cx) / scale,
+                           (y + (s / 4 + 0.5f) / 4 - cy) / scale, halfWidth, c)) {
                     r += c.r, g += c.g, b += c.b, ++hits;
                 }
             }
             if (!hits) continue;
-            const int ir = static_cast<int>(r / hits), ig = static_cast<int>(g / hits),
-                      ib = static_cast<int>(b / hits), alpha = hits * 7 / 16;
-            const uint16_t texel = hits == 16
-                ? static_cast<uint16_t>(0x8000 | (ir >> 3) << 10 | (ig >> 3) << 5 | ib >> 3)
-                : static_cast<uint16_t>(alpha << 12 | (ir >> 4) << 8 | (ig >> 4) << 4 | ib >> 4);
-            /* GX stores 16-bit textures as big-endian 4 x 4 tiles. */
-            const int paddedWidth = (width + 3) & ~3;
-            const int at = ((y / 4) * (paddedWidth / 4) + x / 4) * 32 + ((y % 4) * 4 + x % 4) * 2;
+            Pixel &p = canvas[y * width + x];
+            const float cover = hits / 16.0f, under = p.a / 255.0f * (1 - cover), alpha = cover + under;
+            const auto mix = [&](float sum, uint8_t below) {
+                return static_cast<uint8_t>((sum / hits * shade * cover + below * under) / alpha);
+            };
+            p = { mix(r, p.r), mix(g, p.g), mix(b, p.b), static_cast<uint8_t>(alpha * 255 + 0.5f) };
+        }
+    }
+}
+
+/* GX stores 16-bit textures as big-endian 4 x 4 tiles. */
+int texel_offset(int x, int y, int width)
+{
+    return ((y / 4) * ((width + 3) / 4) + x / 4) * 32 + ((y % 4) * 4 + x % 4) * 2;
+}
+
+void encode(const Pixel *canvas, int width, int height, uint8_t *texels)
+{
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const Pixel p = canvas[y * width + x];
+            const uint16_t texel = p.a >= 224
+                ? static_cast<uint16_t>(0x8000 | (p.r >> 3) << 10 | (p.g >> 3) << 5 | p.b >> 3)
+                : static_cast<uint16_t>((p.a >> 5) << 12 | (p.r >> 4) << 8 | (p.g >> 4) << 4 | p.b >> 4);
+            const int at = texel_offset(x, y, width);
             texels[at] = static_cast<uint8_t>(texel >> 8);
             texels[at + 1] = static_cast<uint8_t>(texel);
         }
     }
+}
+
+void decode(const uint8_t *texels, int width, int height, Pixel *canvas)
+{
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int at = texel_offset(x, y, width);
+            const int v = texels[at] << 8 | texels[at + 1];
+            const auto five = [](int c) { return static_cast<uint8_t>((c & 31) * 255 / 31); };
+            const auto four = [](int c) { return static_cast<uint8_t>((c & 15) * 17); };
+            canvas[y * width + x] = v & 0x8000
+                ? Pixel { five(v >> 10), five(v >> 5), five(v), 255 }
+                : Pixel { four(v >> 8), four(v >> 4), four(v), static_cast<uint8_t>((v >> 12 & 7) * 255 / 7) };
+        }
+    }
+}
+
+void draw(uint8_t *texels, Glyph glyph, ControllerStyle style, int width)
+{
+    static Pixel canvas[kWide * kHeight];
+    std::fill(std::begin(canvas), std::end(canvas), Pixel {});
+    paint(canvas, width, kHeight, glyph, style, width / 2.0f, kHeight / 2.0f, 1.0f, width / 2.0f - 0.5f, 1.0f);
+    encode(canvas, width, kHeight, texels);
 }
 
 Glyph glyph_for(SDL_Gamepad *gamepad, ControllerStyle style, PADButton target)
@@ -258,11 +313,6 @@ Glyph glyph_for(SDL_Gamepad *gamepad, ControllerStyle style, PADButton target)
 
 } // namespace
 
-extern "C" void mp6_button_icons_set_positions(int positions)
-{
-    sPositions = positions != 0;
-}
-
 /* `bitmap` is the index inside win.bin's icon animation. */
 extern "C" const void *mp6_button_icon(int bitmap, int width, int height)
 {
@@ -297,4 +347,108 @@ extern "C" const void *mp6_button_icon(int bitmap, int width, int height)
         sDrawn = true;
     }
     return sTextures[style == ControllerStyle::Xbox ? 0 : 1][glyph][width == kWide];
+}
+
+namespace {
+
+struct Art {
+    uint64_t hash;
+    PADButton button;
+    bool darker;
+    int badge; /* -1 a single button; else the badge, and which it highlights */
+};
+constexpr Art kArt[] = {
+#include "button_art_table.inc"
+};
+
+/* Finished pictures. Sprites keep pointing at them, so a slot is never reused
+ * for something else; once full, the disc's picture stays. */
+template <int Slots, int Side>
+struct Pictures {
+    uint64_t keys[Slots] {};
+    alignas(32) uint8_t texels[Slots][Side * Side * 2] {};
+
+    uint8_t *find(uint64_t key, bool &fresh)
+    {
+        for (int i = 0; i < Slots; ++i) {
+            if (keys[i] == key || !keys[i]) {
+                fresh = !keys[i];
+                keys[i] = key;
+                return texels[i];
+            }
+        }
+        return nullptr;
+    }
+};
+Pictures<192, 48> sButtons;
+Pictures<40, kMaxSide> sBadges;
+
+uint64_t fnv(uint64_t hash, const void *data, size_t size)
+{
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 0x100000001b3ull;
+    return hash;
+}
+
+const void *button_art(const void *texels, uint32_t size, int width, int height, int dataFmt)
+{
+    /* The sizes in the table; everything else is not worth hashing. */
+    if (width != height || (width != 24 && width != 32 && width != 46 && width != 48 && width != kMaxSide))
+        return nullptr;
+    const uint8_t head[] = { static_cast<uint8_t>(width), static_cast<uint8_t>(width >> 8),
+                             static_cast<uint8_t>(height), static_cast<uint8_t>(height >> 8),
+                             static_cast<uint8_t>(dataFmt) };
+    const uint64_t hash = fnv(fnv(0xcbf29ce484222325ull, head, sizeof(head)), texels, size);
+    const Art *art = std::find_if(std::begin(kArt), std::end(kArt), [hash](const Art &a) { return a.hash == hash; });
+    if (art == std::end(kArt)) return nullptr;
+
+    SDL_Gamepad *gamepad = mp6::ui::player_gamepad(0);
+    if (!gamepad) return nullptr;
+    const ControllerStyle style = mp6::ui::controller_style(gamepad);
+    if (style == ControllerStyle::GameCube) return nullptr;
+
+    /* What each button would show now; the badge shows all four. */
+    static constexpr PADButton badge[] = { PAD_BUTTON_A, PAD_BUTTON_B, PAD_BUTTON_Y, PAD_BUTTON_X };
+    Glyph glyphs[4] {};
+    const int count = art->badge < 0 ? 1 : 4;
+    uint64_t key = fnv(hash, &style, sizeof(style));
+    for (int i = 0; i < count; ++i) {
+        glyphs[i] = glyph_for(gamepad, style, count == 1 ? art->button : badge[i]);
+        if (glyphs[i] == GlyphCount) return nullptr;
+        key = fnv(key, &glyphs[i], sizeof(glyphs[i]));
+    }
+    if (!key) return nullptr;
+
+    bool fresh = false;
+    uint8_t *out = width == kMaxSide ? sBadges.find(key, fresh) : sButtons.find(key, fresh);
+    if (!out || !fresh) return out;
+
+    static Pixel canvas[kMaxSide * kMaxSide];
+    std::fill(std::begin(canvas), std::end(canvas), Pixel {});
+    if (art->badge < 0) {
+        /* A little smaller than the bitmap, like the disc's buttons. */
+        paint(canvas, width, height, glyphs[0], style, width / 2.0f, height / 2.0f, width / 26.0f, 11.5f,
+              art->darker ? 0.6f : 1.0f);
+    } else {
+        /* Keep the disc's wheel and stars; cover each letter with a button.
+         * In `badge` order, centre and radius in the 128-pixel picture. */
+        static constexpr float at[4][3] = { { 67, 68, 22 }, { 18, 92, 16 }, { 55, 22, 15 }, { 115, 58, 13 } };
+        static constexpr int highlight[] = { 1, 2, 4, 3 }; /* this order to the table's A, B, X, Y */
+        decode(static_cast<const uint8_t *>(texels), width, height, canvas);
+        for (int i = 0; i < 4; ++i) {
+            paint(canvas, width, height, glyphs[i], style, at[i][0], at[i][1], at[i][2] / 11.5f, 11.5f,
+                  art->badge == 0 || art->badge == highlight[i] ? 1.0f : 0.65f);
+        }
+    }
+    encode(canvas, width, height, out);
+    return out;
+}
+
+} // namespace
+
+/* Called whenever the preferences are published, before any sprite loads. */
+extern "C" void mp6_button_icons_set_positions(int positions)
+{
+    sPositions = positions != 0;
+    mp6_anim_art_hook = button_art;
 }
