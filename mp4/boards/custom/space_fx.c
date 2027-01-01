@@ -612,6 +612,37 @@ static void IceStart(const EMITTER *e, BOOL crystalF)
     }
 }
 
+/* Tests: SPACE_TEST_SOUNDS=1 plays each sound the effects use, once, and says how long it lasts. One that is still
+ * going after 6 seconds (by the clock: a fast test run does not hurry the sound) loops, and its effect must stop it. */
+static void SoundTest(void)
+{
+    static const s16 id[] = { MSM_SE_BRD00_TUMUJI_SPIN_LOOP, MSM_SE_BRD00_TUMUJI_POWER_UP, MSM_SE_BRD00_ELECTRIC_SHOCK,
+        MSM_SE_BRD00_PRIZE_SPARKLE, MSM_SE_BRD00_KILLER_FLY, MSM_SE_BRD00_IMPACT_THUMP, MSM_SE_BRD00_PAKKUN_GROWL,
+        MSM_SE_BRD00_GUIDE_FADE_IN, MSM_SE_BRD00_PLAYER_LAND_BOUNCE, MSM_SE_BRD00_MIRACLE_SPACE_RISE };
+    static BOOL doneF;
+    int i;
+
+    if (doneF || getenv("SPACE_TEST_SOUNDS") == NULL) {
+        return;
+    }
+    doneF = TRUE;
+    for (i = 0; i < (int)(sizeof(id) / sizeof(id[0])); i++) {
+        int se = mbAudFXPlay(id[i]);
+        OSTime from = OSGetTime();
+        float sec = 0.0f;
+
+        while (se != -1 && sec < 6.0f && HuAudFXStatusGet(se) != 0) {
+            HuPrcVSleep();
+            sec = OSTicksToMilliseconds(OSGetTime() - from) / 1000.0f;
+        }
+        OSReport("[SPACE] sound %d: %s, %.1f s\n", id[i], se == -1 ? "not played" : sec < 6.0f ? "over" : "LOOPS", sec);
+        if (se != -1) {
+            mbAudFXStop(se);
+        }
+    }
+    mp6_event_post("space.fx", 0, "sounds");
+}
+
 /* Tests: a long look at one planet, once, on the first turn (the board is still black when it starts). */
 static void AmbTestView(void)
 {
@@ -637,6 +668,7 @@ void FxAmbientStart(s16 (*planet)[4])
     int i;
 
     if (ambF) {
+        SoundTest();
         AmbTestView();
         return;
     }
@@ -1187,7 +1219,7 @@ void FxChomp(int playerNo, FXPATH road)
     s16 mdl;
     HuVecF at, on;
     float yaw = 90.0f, size = 0.0f;
-    int mot = -1, t;
+    int mot = -1, t, se;
     const int hitT = 26, endT = 66;
 
     mp6_event_post("space.fx", playerNo, "chomp");
@@ -1198,7 +1230,7 @@ void FxChomp(int playerNo, FXPATH road)
         mbObjScaleSet(mdl, 0.01f, 0.01f, 0.01f);
     }
     mbCameraFocusPosSet(&at); /* stay on the road while they fall */
-    mbAudFXPlay(MSM_SE_BRD00_PAKKUN_GROWL);
+    se = mbAudFXPlay(MSM_SE_BRD00_PAKKUN_GROWL); /* MP6 stops this one itself too */
     for (t = 0; t <= endT; t++) {
         size += road(playerNo, (t - hitT) * 34.0f, &on, &yaw) ? 0.2f : -0.2f;
         size = size < 0.01f ? 0.01f : size > 1.0f ? 1.0f : size;
@@ -1220,6 +1252,9 @@ void FxChomp(int playerNo, FXPATH road)
             mbPlayerRotSet(playerNo, 0.0f, fmodf(28.0f * s, 360.0f), 0.0f);
         }
         HuPrcVSleep();
+    }
+    if (se != -1) {
+        mbAudFXStop(se);
     }
     mbPlayerDispSet(playerNo, FALSE);
     if (mot != -1) {
@@ -1293,7 +1328,7 @@ static void UfoGlide(s16 ufo, const HuVecF *from, const HuVecF *to, int time)
 void FxShuttleBoard(int playerNo, s16 ufo)
 {
     HuVecF at, from, over, away;
-    int t;
+    int t, se;
 
     mp6_event_post("space.fx", playerNo, "shuttle");
     mbPlayerPosGet(playerNo, &at);
@@ -1304,7 +1339,7 @@ void FxShuttleBoard(int playerNo, s16 ufo)
     away = over;
     away.x += 500.0f;
     away.y += 1500.0f;
-    mbAudFXPlay(MSM_SE_BRD00_MIRACLE_SPACE_RISE);
+    se = mbAudFXPlay(MSM_SE_BRD00_MIRACLE_SPACE_RISE); /* it loops */
     UfoGlide(ufo, &from, &over, 40);
     EmitStart(EMIT_BEAM, LAYER_LIGHT, -1, &at, 90.0f);
     FxWait(8);
@@ -1322,6 +1357,9 @@ void FxShuttleBoard(int playerNo, s16 ufo)
     mbPlayerScaleSet(playerNo, 1.0f, 1.0f, 1.0f);
     mbPlayerRotSet(playerNo, 0.0f, 0.0f, 0.0f);
     FxStop();
+    if (se != -1) {
+        mbAudFXStop(se);
+    }
     mbAudFXPlay(MSM_SE_BRD00_KILLER_FLY);
     UfoGlide(ufo, &over, &away, 24);
 }
