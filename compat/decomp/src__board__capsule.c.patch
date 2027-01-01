@@ -184,36 +184,44 @@
 -    depth++;
 -    if (masuId == targetId) {
 +    depth++;    if (masuId == targetId) {
-@@ -4754 +4841 @@
+@@ -4556,0 +4644,2 @@
++static int (*capsuleCustomChance)(int capsuleNo, int playerNo); /* a custom board's own orbs, see mbCapCustomSet */
++
+@@ -4579,0 +4669,4 @@
++        if (capsuleCustomChance != NULL) {
++            chance = capsuleCustomChance(capsuleNo, playerNo);
++            return mode == 2 ? 100 - chance : chance;
++        }
+@@ -4754 +4847 @@
 -    s8 visited[256];
 +    static s8 visited[MASU_MAX]; /* STARLIT: was 256; static, too big for a process stack */
-@@ -4874,0 +4962,3 @@
+@@ -4874,0 +4968,3 @@
 +    if ((i = mp6_test_capsule_sweep_force(playerNo, capsuleTbl, capsuleNum)) != -2) {
 +        return i; /* MP6_TEST_CAPSULE_SWEEP: use the swept capsule */
 +    }
-@@ -5191 +5281 @@
+@@ -5191 +5287 @@
 -        HEAP_HEAP, sizeof(s16) * 256, 0x10000000);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -5193 +5283 @@
+@@ -5193 +5289 @@
 -    memset(masuFlag, 0, sizeof(s16) * 256);
 +    memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -5196 +5286 @@
+@@ -5196 +5292 @@
 -    for (i = 0, num = 0; i < 256; i++) {
 +    for (i = 0, num = 0; i < MASU_MAX; i++) {
-@@ -5215 +5305 @@
+@@ -5215 +5311 @@
 -        HEAP_HEAP, sizeof(s16) * 256, 0x10000000);
 +        HEAP_HEAP, sizeof(s16) * MASU_MAX, HU_MEMNUM_OVL);
-@@ -5217 +5307 @@
+@@ -5217 +5313 @@
 -    memset(masuFlag, 0, sizeof(s16) * 256);
 +    memset(masuFlag, 0, sizeof(s16) * MASU_MAX);
-@@ -5220 +5310 @@
+@@ -5220 +5316 @@
 -    for (i = 0, num = 0; i < 256; i++) {
 +    for (i = 0, num = 0; i < MASU_MAX; i++) {
-@@ -5450,0 +5541 @@
+@@ -5450,0 +5547 @@
 +    int odds; /* [MP6] Fix Shop Odds: which weights the roll's total uses */
-@@ -5452,0 +5544 @@
+@@ -5452,0 +5550 @@
 +    odds = mp6_shop_odds_enabled() ? 8 + rank : rank; /* retail: rank, the orb-space weights */
-@@ -5474,4 +5566,4 @@
+@@ -5474,4 +5572,4 @@
 -                listWork->weight[rank] /= 2;
 -            }
 -        }
@@ -222,35 +230,66 @@
 +            }
 +        }
 +        total += listWork->weight[odds];
-@@ -5770 +5862,4 @@
+@@ -5770 +5868,4 @@
 -extern int capsuleBorderFileTbl[6];
 +/* MP6_NATIVE_PORT: this TU owns the table below with internal linkage.
 + * Keep the forward declaration static so latest-main's later initialized
 + * definition does not conflict with an earlier extern declaration. */
 +static int capsuleBorderFileTbl[6];
-@@ -7427 +7522,2 @@
+@@ -7427 +7528,2 @@
 -    GXSetArray(GX_VA_POS, work->vtx, sizeof(*work->vtx));
 +    mp6_gxarray_bind_span(GX_VA_POS, work->vtx,
 +        work->vtxNum * sizeof(*work->vtx), sizeof(*work->vtx));
-@@ -7430 +7526,3 @@
+@@ -7430 +7532,3 @@
 -    GXSetArray(GX_VA_CLR0, &work->data->color, sizeof(*work->data));
 +    mp6_gxarray_bind_span(GX_VA_CLR0, &work->data->color,
 +        (work->num - 1) * sizeof(*work->data) + sizeof(GXColor),
 +        sizeof(*work->data));
-@@ -7433 +7531,2 @@
+@@ -7433 +7537,2 @@
 -    GXSetArray(GX_VA_TEX0, work->st, sizeof(*work->st));
 +    mp6_gxarray_bind_span(GX_VA_TEX0, work->st,
 +        work->vtxNum * sizeof(*work->st), sizeof(*work->st));
-@@ -7995 +8094,2 @@
+@@ -7995 +8100,2 @@
 -        GXSetArray(GX_VA_POS, effP->vertex, sizeof(HuVecF));
 +        mp6_gxarray_bind_span(GX_VA_POS, effP->vertex,
 +            effP->num * 4 * sizeof(HuVecF), sizeof(HuVecF));
-@@ -7998 +8098,3 @@
+@@ -7998 +8104,3 @@
 -        GXSetArray(GX_VA_CLR0, &effP->data->color, sizeof(CAP_EFF_DATA));
 +        mp6_gxarray_bind_span(GX_VA_CLR0, &effP->data->color,
 +            (effP->num - 1) * sizeof(CAP_EFF_DATA) + sizeof(GXColor),
 +            sizeof(CAP_EFF_DATA));
-@@ -8001 +8103,2 @@
+@@ -8001 +8109,2 @@
 -        GXSetArray(GX_VA_TEX0, effP->st, sizeof(HuVec2f));
 +        mp6_gxarray_bind_span(GX_VA_TEX0, effP->st,
 +            effP->num * 4 * sizeof(HuVec2f), sizeof(HuVec2f));
+@@ -8539,0 +8649,30 @@
++
++/* Custom boards (mp4/boards/custom): fills an empty slot of the orb table (8, 9 self; 14, 18, 19 land; 26-29 pass) with an
++ * orb like `likeNo` (its use, look on a space and colour), with its own item model, name, description and price.
++ * likeNo < 0 empties the slot again. mbev_CapCustomSet (capevent.c) says what it does. */
++void mbCapCustomSet(int capsuleNo, int likeNo, int file, u32 nameMes, u32 descMes, int cost)
++{
++    CAPSULE_DATA *dataP = &capsuleData[capsuleNo];
++
++    if (likeNo < 0) {
++        dataP->file = 0;
++        dataP->objFile = 0;
++        dataP->cost = 0;
++        return;
++    }
++    *dataP = capsuleData[likeNo];
++    if (file != 0) {
++        dataP->file = file;
++    }
++    dataP->useMes = nameMes;
++    dataP->descMes = descMes;
++    dataP->cost = cost;
++    dataP->code = 'Z'; /* never handed out at random */
++    dataP->debugName = "CUSTOM";
++}
++
++/* How much a CPU wants to use one of those orbs now, 0 to 100 (like the chances in capsuleChanceTbl). */
++void mbCapCustomChanceSet(int (*hook)(int capsuleNo, int playerNo))
++{
++    capsuleCustomChance = hook;
++}

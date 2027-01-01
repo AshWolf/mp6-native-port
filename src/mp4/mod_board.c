@@ -655,6 +655,10 @@ static void IniRead(MODBOARDINFO *info)
             if (sscanf(value, "%f %f | %d %d", &info->present[0], &info->present[1], &info->presentFile, &info->presentFileNum) != 4) {
                 info->presentFileNum = 0;
             }
+        } else if (strcmp(key, "item_files") == 0) {
+            if (sscanf(value, "%d %d", &info->itemFile, &info->itemFileNum) != 2) {
+                info->itemFileNum = 0;
+            }
         } else if (strcmp(key, "bowl") == 0) {
             info->bowlF = sscanf(value, "%f %f", &info->bowl[0], &info->bowl[1]) == 2;
         } else if (strcmp(key, "island_gap") == 0) {

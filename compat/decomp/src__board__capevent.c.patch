@@ -152,3 +152,39 @@
 +    if (selectedPlayer < 0) {
 +        return -1;
 +    }
+@@ -8684,0 +8769,35 @@
++
++static void (*ev_CapCustom[53])(void);
++
++static void ev_CapCustomMain(void)
++{
++    CAPWORK *work = fn_8000DD9C()->property;
++
++    ev_CapCustom[work->capsuleNo]();
++    HuPrcEnd(); /* a process function that returns is started over */
++}
++
++/* Custom boards: what an orb from mbCapCustomSet does (`exec` runs as its own process and ends by returning). */
++void mbev_CapCustomSet(int capsuleNo, void (*exec)(void), BOOL selfF)
++{
++    EVCAPSULEDATA *dataP = &ev_CapsuleData[capsuleNo];
++
++    ev_CapCustom[capsuleNo] = exec;
++    dataP->main = ev_CapCustomMain;
++    dataP->cleanup = NULL;
++    dataP->trapSetup = NULL;
++    dataP->statusDisplayMode = selfF ? 2 : 1;
++    dataP->cameraViewMode = selfF ? 0 : 1;
++    dataP->bgDataNum = -1;
++    dataP->trapCapsuleF = 0;
++}
++
++/* Inside `exec`: who it happens to and whose orb it is (-1 when used from the hand). Waits for the camera first. */
++void mbev_CapCustomGet(int *playerNo, int *ownerNo)
++{
++    CAPWORK *work = fn_8000DD9C()->property;
++
++    mbev_CapWait(work);
++    *playerNo = work->playerNo;
++    *ownerNo = work->targetPlayerNo;
++}

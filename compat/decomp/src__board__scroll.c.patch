@@ -95,7 +95,12 @@
 @@ -772,0 +854,2 @@
 +        /* [MP6] Quick Party: waiting on a human -- keep normal speed. */
 +        mp6_quick_play_hold("board map");
-@@ -1296 +1379,2 @@
+@@ -892,0 +976,4 @@
++        case 21: /* custom boards: a space the Star can go to next, a small Star */
++            work->sprId[0] = MapSprEntry(SCROLL_DATA_MAP_DONKEY_ICON, 2450);
++            espScaleSet(work->sprId[0], 0.44f, 0.44f);
++            break;
+@@ -1296 +1383,2 @@
 -    C_MTXOrtho(projection, 0.0f, 480.0f, 0.0f, 576.0f, 0.0f, 100.0f);
 +    C_MTXOrtho(projection, 0.0f, 480.0f, -mp6_widescreen_half_width_delta(),
 +        576.0f + mp6_widescreen_half_width_delta(), 0.0f, 100.0f);

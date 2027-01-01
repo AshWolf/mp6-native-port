@@ -157,6 +157,7 @@ typedef struct {
     s16 tail;
     s16 pinned[4][2];            /* space, 1 DK / 2 Bowser */
     int pinnedNum;
+    s16 terra; /* the terraformer's space, 0 if none */
     int priceZtar, priceShuttle, priceShuttleStar; /* ...Star: the ride to the Star's area */
     s16 planet[AREA_NUM][4];     /* the scenery planets: centre x y z, radius */
     s16 travel[AREA_NUM];        /* the space whose passing offers an area's other way to travel; 0: none */
@@ -506,6 +507,11 @@ static BOOL SidecarRead(void)
         memset(sd.planet, 0, sizeof(sd.planet));
     }
     memset(sd.travel, 0, sizeof(sd.travel));
+    {
+        s16 v[5];
+
+        sd.terra = JsonNumsKey(text, end, "terraformer", v, 5) == 5 ? v[0] + 1 : 0;
+    }
     if (JsonGet(text, end, "travel", &vb, &ve)) {
         int a;
 
@@ -1096,6 +1102,7 @@ static void SpaceTurnStart(void)
     int p;
 
     FxAmbientStart(sd.planet);
+    FxRoadTurnStart(nightF, sd.crossNum, LaneAt, roadMdl); /* nightfall and dawn */
     if (!coinsDoneF) { /* test lever: after the opening, which hands out the starting coins */
         const char *v = getenv("SPACE_TEST_COINS");
 
@@ -1745,9 +1752,11 @@ static void AreaCentre(int area, HuVecF *out)
     }
 }
 
-static void CurseExec(int buyer, int area)
+/* An area's bad weather, on everyone there but `buyer`; the camera ends up on `viewer`. */
+static void WeatherExec(int buyer, int area, int viewer, const char *title)
 {
     int p;
+    char text[160];
     u32 hitMask = 0; /* who the curse carries off */
     HuVecF centre, look;
 
@@ -1760,7 +1769,8 @@ static void CurseExec(int buyer, int area)
     FxViewWide(&look, area == AREA_S ? STATION_PITCH : -38.0f, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
     switch (area) {
     case AREA_S:
-        Say("The Ztar's curse!\nA tornado flings rivals\nonto the inner ring!#");
+        sprintf(text, "%s\nA tornado flings rivals\nonto the inner ring!#", title);
+        Say(text);
         FxTornadoStart(&centre, STATION_TORNADO);
         for (p = 1; p <= 20; p++) {
             FxTornadoPose(p / 20.0f);
@@ -1788,7 +1798,8 @@ static void CurseExec(int buyer, int area)
         mbWipeFadeIn();
         break;
     case AREA_R:
-        Say("The Ztar's curse!\nLightning strikes both lanes!\nRivals there lose 10 coins.#");
+        sprintf(text, "%s\nLightning strikes both lanes!\nRivals there lose 10 coins.#", title);
+        Say(text);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (p != buyer && AreaOf(GwPlayer[p].masuId) == AREA_R) {
                 OSReport("[SPACE] curse rings: player %d -10\n", p);
@@ -1800,7 +1811,8 @@ static void CurseExec(int buyer, int area)
         }
         break;
     case AREA_A:
-        Say("The Ztar's curse!\nA sandstorm blows rivals\nback to the tail!#");
+        sprintf(text, "%s\nA sandstorm blows rivals\nback to the tail!#", title);
+        Say(text);
         {
             HuVecF tail;
 
@@ -1819,7 +1831,8 @@ static void CurseExec(int buyer, int area)
         mbWipeFadeIn();
         break;
     case AREA_M:
-        Say("The Ztar's curse!\nHail pounds the moons!\nRivals there lose an orb.#");
+        sprintf(text, "%s\nHail pounds the moons!\nRivals there lose an orb.#", title);
+        Say(text);
         FxHailStart(-1, &centre, 1100.0f, FALSE);
         FxWait(70);
         for (p = 0; p < GW_PLAYER_MAX; p++) {
@@ -1831,8 +1844,13 @@ static void CurseExec(int buyer, int area)
         FxStop();
         break;
     }
-    FxViewRestore(buyer);
+    FxViewRestore(viewer);
     mp6_event_post("space.curse", area, areaName[area]);
+}
+
+static void CurseExec(int buyer, int area)
+{
+    WeatherExec(buyer, area, buyer, "The Ztar's curse!");
 }
 
 /* CPU: the planet with the most rivals, never its own; -1 when no planet has a rival. */
@@ -2225,8 +2243,202 @@ static void TravelOffer(int p, int area)
     } else {
         FxFallIn(p);
     }
+    if (aimF && to == starMasu) {FxPerfect(p);}
     mp6_event_post("space.travel", dest, "land");
     StarLandCheck(p, to);
+    mbMoveNumDispSet(p, TRUE);
+}
+
+/* ---- The terraformer and the weather orbs (user, 2027-01-01) ----
+ * Three orbs that set off an area's bad weather (the Ztar's curses, day or night): one used from the hand on an area of
+ * your choice, one laid on a space for whoever lands there, one for whoever passes. The owner is never hit. They live in
+ * empty slots of MP6's orb table, so the orb menu, throwing, the spaces and the save treat them like any other. */
+extern void mbCapCustomSet(int capsuleNo, int likeNo, int file, u32 nameMes, u32 descMes, int cost); /* board/capsule.c */
+extern void mbCapCustomChanceSet(int (*hook)(int capsuleNo, int playerNo));
+extern void mbev_CapCustomSet(int capsuleNo, void (*exec)(void), BOOL selfF); /* board/capevent.c */
+extern void mbev_CapCustomGet(int *playerNo, int *ownerNo);
+
+#define WORB_NUM 3
+#define WORB_FILE DATANUM(0xc0000, 22)
+#define COM_TERRA_SPARE 20 /* what a CPU keeps for the Star when it buys an orb */
+
+static const struct {
+    s16 no, like; /* its slot; the orb it behaves like: Mushroom, Goomba, Podoboo */
+    int cost;
+    const char *name, *desc; /* MP6 puts "Orb" after the name itself */
+} worb[WORB_NUM] = {
+    { 9, 0, 15, "Weather", "Sends a storm to any area.\nIt hits everyone there but you." },
+    { 18, 11, 10, "Storm Trap", "Whoever lands on it brings\na storm to that area." },
+    { 26, 20, 12, "Storm Gate", "Whoever passes it brings\na storm to that area." },
+};
+static char worbText[WORB_NUM][2][160]; /* the game keeps pointers to these */
+
+/* The area with the most rivals of p, its own included; -1 when there is none. */
+static int WeatherComPick(int p)
+{
+    int best = -1, bestNum = 0, a;
+
+    for (a = 0; a < AREA_NUM; a++) {
+        int n = PlayersIn(a, p);
+
+        if (n > bestNum) {
+            best = a;
+            bestNum = n;
+        }
+    }
+    return best;
+}
+
+static int WeatherComChance(int no, int p)
+{
+    int a = WeatherComPick(p);
+
+    if (no != worb[0].no) {
+        return 50;
+    }
+    return a < 0 ? 0 : PlayersIn(a, p) >= 2 ? 80 : 30;
+}
+
+/* The Weather Orb, from the hand. */
+static void WeatherOrbUse(void)
+{
+    int p, owner, area, com;
+
+    mbev_CapCustomGet(&p, &owner);
+    com = WeatherComPick(p);
+    mbWinCreateChoice(2, Mes("Where should the storm hit?\n{Station\n|Rings\n|Airship\n|Moons"), -1, 0);
+    if (GwPlayer[p].comF) {
+        mbComChoiceListDownSet(com >= 0 ? com : (int)mbRandMod(AREA_NUM));
+    }
+    mbWinTopWait();
+    area = mbWinTopChoiceGet();
+    if (area < 0 || area >= AREA_NUM) {
+        area = com >= 0 ? com : 0;
+    }
+    OSReport("[SPACE] weather orb: player %d picks the %s\n", p, areaName[area]);
+    WeatherExec(p, area, p, "A storm is brewing!");
+}
+
+/* Somebody lands on a Storm Trap or passes a Storm Gate: that area's weather, for all there but the orb's owner. */
+static void WeatherOrbSprung(void)
+{
+    int p, owner, area, cross;
+    s16 id;
+
+    mbev_CapCustomGet(&p, &owner);
+    id = GwPlayer[p].masuId;
+    area = AreaOf(id);
+    if (area < 0 && (cross = RoadCrossOf(id)) >= 0) { /* on Rainbow Road: where that lane leads */
+        area = AreaOf(RoadEnd(cross, 1));
+    }
+    if (area < 0) {
+        area = (int)mbRandMod(AREA_NUM);
+    }
+    OSReport("[SPACE] storm orb of player %d: player %d sets it off at %s (%s)\n", owner, p, Name(id), areaName[area]);
+    FaceCamera(p);
+    WeatherExec(owner, area, p, "A storm trap springs!");
+}
+
+static void WeatherOrbsSet(BOOL onF)
+{
+    char text[160];
+    int i;
+
+    for (i = 0; i < WORB_NUM; i++) {
+        if (onF) {
+            Mp4TextEncode(worbText[i][0], worb[i].name);
+            sprintf(text, TEXT_YELLOW "%s Orb" TEXT_PLAIN "\n%s", worb[i].name, worb[i].desc);
+            Mp4TextEncode(worbText[i][1], text);
+            mbCapCustomSet(worb[i].no, worb[i].like, i < ctx.info->itemFileNum ? MOD_DATANUM(ctx.boardIndex, ctx.info->itemFile + i) : WORB_FILE, (u32)(uintptr_t)worbText[i][0],
+                (u32)(uintptr_t)worbText[i][1], worb[i].cost);
+            mbev_CapCustomSet(worb[i].no, i == 0 ? WeatherOrbUse : WeatherOrbSprung, i == 0);
+        } else {
+            mbCapCustomSet(worb[i].no, -1, 0, 0, 0, 0);
+        }
+    }
+    mbCapCustomChanceSet(onF ? WeatherComChance : NULL);
+}
+
+/* The shop, in passing, day or night: a free yes or no, then the orbs with their prices, as at the shuttle. */
+static void TerraOffer(int p)
+{
+    int coins = mbPlayerCoinGet(p), i, len, want = -1;
+    BOOL fullF = mbPlayerCapsuleNumGet(p) >= mbPlayerCapsuleMaxGet();
+    char text[240];
+
+    if (coins < worb[1].cost) { /* not even the cheapest */
+        return;
+    }
+    if (!fullF) {
+        int first = (int)mbRandMod(WORB_NUM);
+
+        for (i = 0; i < WORB_NUM && want < 0; i++) {
+            int k = (first + i) % WORB_NUM;
+
+            if (coins >= worb[k].cost + (TestF("SPACE_TEST_EVENTS") ? 0 : COM_TERRA_SPARE)) {
+                want = k;
+            }
+        }
+    }
+    mp6_event_post("space.terra", p, "offer");
+    mbMoveNumDispSet(p, FALSE);
+    FaceCamera(p);
+    if (fullF) {
+        if (!GwPlayer[p].comF) {
+            Say("Storms for sale!\nBut your hands are full.\nCome back with room for an orb!#");
+        }
+        mbMoveNumDispSet(p, TRUE);
+        return;
+    }
+    mbWinCreateChoice(2, Mes("Storms for sale!\nI make the weather around here.\nWant to see my orbs?\n{Yes___|No"), -1, 0);
+    if (GwPlayer[p].comF) {
+        if (want >= 0) {
+            mbComChoiceLeftSet();
+        } else {
+            mbComChoiceRightSet();
+        }
+    }
+    mbWinTopWait();
+    if (mbWinTopChoiceGet() != 0) {
+        mbMoveNumDispSet(p, TRUE);
+        return;
+    }
+    for (;;) {
+        len = sprintf(text, "Which one?");
+        for (i = 0; i < WORB_NUM; i++) {
+            len += sprintf(text + len, "\n%s%s Orb - %d coins", i == 0 ? "{" : "|", worb[i].name, worb[i].cost);
+        }
+        sprintf(text + len, "\n|Never mind");
+        mbWinCreateChoice(2, Mes(text), -1, 0);
+        for (i = 0; i < WORB_NUM; i++) {
+            if (coins < worb[i].cost) {
+                mbWinTopChoiceDisable(i);
+            }
+        }
+        mp6_event_post("space.terra", p, "orbs");
+        if (GwPlayer[p].comF) {
+            mbComChoiceListDownSet(want);
+        }
+        mbWinTopWait();
+        i = mbWinTopChoiceGet();
+        if (i < 0 || i >= WORB_NUM) {
+            mbMoveNumDispSet(p, TRUE);
+            return;
+        }
+        sprintf(text, TEXT_YELLOW "%s Orb" TEXT_PLAIN "\n%s\n{Buy___|Go back", worb[i].name, worb[i].desc); /* what it does, before paying */
+        mbWinCreateChoice(2, Mes(text), -1, 0);
+        if (GwPlayer[p].comF) {
+            mbComChoiceLeftSet();
+        }
+        mbWinTopWait();
+        if (mbWinTopChoiceGet() == 0) {
+            break;
+        }
+    }
+    OSReport("[SPACE] terraformer: player %d buys the %s for %d of %d coins\n", p, worb[i].name, worb[i].cost, coins);
+    mbCoinAddExec(p, -worb[i].cost);
+    Mp4OrbGive(p, worb[i].no);
+    mp6_event_post("space.terra", p, "buy");
     mbMoveNumDispSet(p, TRUE);
 }
 
@@ -2248,6 +2460,10 @@ static int SpaceMoveEnd(int playerNo, s16 id)
             TravelOffer(playerNo, a);
             return 0;
         }
+    }
+    if (id > 0 && sd.terra == id) {
+        TerraOffer(playerNo);
+        return 0;
     }
     if (nightF) {
         return 0;
@@ -2478,6 +2694,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     mp6CapHopPath = RoadHopPath;
     mbev_TurnStartSet(SpaceTurnStart);
     mbBranchComStarHookSet(SpaceComBranch);
+    WeatherOrbsSet(TRUE);
     BoardStarGroupSet(AreaOf); /* the Star never stays in an area */
     OSReport("[SPACE] script on: %s, station %s, centre (%.0f, %.0f)\n", nightF ? "night" : "day",
         save->turned ? "turned" : "as built", stationC[0], stationC[1]);
@@ -2490,6 +2707,7 @@ void SpaceScriptKill(void)
     if (activeF) {
         mbStarMasuFuncSet(NULL);
         mbBranchComStarHookSet(NULL);
+        WeatherOrbsSet(FALSE);
         FxKill();
     }
     activeF = FALSE;

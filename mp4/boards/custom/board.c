@@ -80,6 +80,7 @@ extern void mbOpeningWelcomeSet(u32 mess);                       /* board/openin
 extern void mbScrollWrapSet(float periodX, float periodZ, float centreX, float centreZ); /* board/scroll.c MOD patch */
 extern void mbMapCameraSet(const HuVecF *rot, const HuVecF *pos, float zoom);           /* board/scroll.c */
 extern BOOL mbExitCheck(void);
+extern void mbMapSprAdd(int type, s16 id);                                                /* board/scroll.c */
 extern void mbMapHookSet(void (*hook)(BOOL enterF));                                    /* board/scroll.c */
 extern void mbScrollInit(int dataNum);                                                  /* board/scroll.c */
 extern int mbCapThrowColCreate(int dataNum);                                            /* board/capsule.c */
@@ -320,6 +321,9 @@ static int ArchiveScan(void)
         }
         if (boardInfo != NULL && i >= boardInfo->presentFile && i < boardInfo->presentFile + boardInfo->presentFileNum) {
             continue; /* and present.c these */
+        }
+        if (boardInfo != NULL && i >= boardInfo->itemFile && i < boardInfo->itemFile + boardInfo->itemFileNum) {
+            continue; /* and the board script these */
         }
         int num = CUSTOM_FILE(i);
         s32 size = HuDataGetSize(num);
@@ -1942,12 +1946,10 @@ static void CameraSetup(float size)
 
 #define ICON_SCALE 0.45f
 #define ICON_ALPHA 210
-/* The Star model lies flat, face up; -90 stands it upright. These face the play camera and the map (78 down). */
+/* The Star model lies flat, face up; -90 stands it upright. This faces the play camera. */
 #define ICON_PITCH -45.0f
-#define ICON_MAP_PITCH -12.0f
 
 static s16 iconMdl[CUSTOM_STAR_MAX];
-static float iconMapScale;
 static BOOL iconMapF; /* the map is open */
 
 /* Can the Star still come to candidate i from this list? It has been to those before starIndex. On the list's last, the
@@ -1996,20 +1998,16 @@ static void StarIconsPose(void)
 
     for (i = 0; i < starListNum; i++) {
         HuVecF pos;
-        float s = iconMapF ? iconMapScale : ICON_SCALE;
 
         if (iconMdl[i] < 0) {
             continue;
         }
         mbMasuPosGet(starList[i], &pos);
-        if (iconMapF) {
-            mbObjPosSet(iconMdl[i], pos.x, pos.y + 60.0f, pos.z);
-        } else { /* the far corner, clear of whoever stands there */
-            mbObjPosSet(iconMdl[i], pos.x + 62.0f, pos.y + 34.0f, pos.z - 52.0f);
-        }
-        mbObjRotSet(iconMdl[i], iconMapF ? ICON_MAP_PITCH : ICON_PITCH, 0.0f, 0.0f);
-        mbObjScaleSet(iconMdl[i], s, s, s);
-        mbObjDispSet(iconMdl[i], StarIconF(i));
+        /* the far corner, clear of whoever stands there */
+        mbObjPosSet(iconMdl[i], pos.x + 62.0f, pos.y + 34.0f, pos.z - 52.0f);
+        mbObjRotSet(iconMdl[i], ICON_PITCH, 0.0f, 0.0f);
+        mbObjScaleSet(iconMdl[i], ICON_SCALE, ICON_SCALE, ICON_SCALE);
+        mbObjDispSet(iconMdl[i], !iconMapF && StarIconF(i));
     }
     StarIconsLog();
 }
@@ -2025,7 +2023,14 @@ static void StarIconsExec(OMOBJ *obj)
 
 static void StarIconsMap(BOOL enterF)
 {
+    int i;
+
     iconMapF = enterF;
+    for (i = 0; enterF && i < starListNum; i++) { /* the map has markers of its own, over the board */
+        if (StarIconF(i)) {
+            mbMapSprAdd(21, (s16)starList[i]);
+        }
+    }
     StarIconsPose();
 }
 
@@ -2063,7 +2068,6 @@ static void MapCameraFit(void)
     if (dist > 25000.0f) dist = 25000.0f; /* the map draws up to 30000 away */
     centre.z += dist * 0.268f * 0.14f; /* the board sits a little above the middle */
     mbMapCameraSet(NULL, &centre, dist);
-    iconMapScale = dist / 9000.0f;
 }
 
 u8 *BoardSaveGet(void)
