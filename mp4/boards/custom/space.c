@@ -155,7 +155,7 @@ typedef struct {
     s16 tail;
     s16 pinned[4][2];            /* space, 1 DK / 2 Bowser */
     int pinnedNum;
-    int priceZtar, priceShuttle;
+    int priceZtar, priceShuttle, priceShuttleStar; /* ...Star: the ride to the Star's area */
     s16 planet[AREA_NUM][4];     /* the scenery planets: centre x y z, radius */
     char name[MASU_MAX + 1][6];  /* design names, for the log */
 } SPACEDATA;
@@ -211,6 +211,9 @@ static u32 moverTick;
 static int moverHeld = -1; /* the shuttle, while an effect flies it */
 
 /* ---- Text ---- */
+
+#define TEXT_YELLOW "\x1E\x07" /* window colours, as 0x1E + number */
+#define TEXT_PLAIN "\x1E\x08"
 
 static u32 Mes(const char *ascii)
 {
@@ -499,11 +502,13 @@ static BOOL SidecarRead(void)
     }
     sd.priceZtar = 5; /* the sidecar's prices.ztar wins */
     sd.priceShuttle = 10;
+    sd.priceShuttleStar = 15;
     if (JsonGet(text, end, "prices", &vb, &ve)) {
         const char *pb, *pe;
 
         if (JsonGet(vb, ve, "ztar", &pb, &pe)) sd.priceZtar = atoi(pb);
         if (JsonGet(vb, ve, "shuttle", &pb, &pe)) sd.priceShuttle = atoi(pb);
+        if (JsonGet(vb, ve, "shuttle_star", &pb, &pe)) sd.priceShuttleStar = atoi(pb);
     }
     if (JsonGet(text, end, "spaces", &vb, &ve)) { /* names, for the log */
         const char *p = vb;
@@ -1886,12 +1891,20 @@ static int ComShuttleSpare(void)
     return v != NULL ? atoi(v) : COM_SHUTTLE_SPARE;
 }
 
+/* The ride to an area: more to where the Star is (user, 2027-01-01). */
+static int ShuttleFare(int dest)
+{
+    return dest == AreaOf(starMasu) ? sd.priceShuttleStar : sd.priceShuttle;
+}
+
+/* As at a shop (user, 2027-01-01): a free yes or no, then the areas with their fares, the Star's in yellow.
+ * What the player can't pay for is greyed out, and they can still back out. */
 static void ShuttleOffer(int p, int area)
 {
     int starArea = AreaOf(starMasu);
     /* pacing (user, 2026-12-19): ride whenever the Star is in another area and the fare is there */
-    BOOL comWantsF = starArea >= 0 && starArea != area && mbPlayerCoinGet(p) >= sd.priceShuttle + ComShuttleSpare();
-    char text[200];
+    BOOL comWantsF = starArea >= 0 && starArea != area && mbPlayerCoinGet(p) >= ShuttleFare(starArea) + ComShuttleSpare();
+    char text[240];
     int dests[AREA_NUM - 1], n = 0, a, choice, dest;
     int len;
 
@@ -1901,9 +1914,7 @@ static void ShuttleOffer(int p, int area)
     mp6_event_post("space.shuttle", p, "offer");
     mbMoveNumDispSet(p, FALSE);
     FaceCamera(p);
-    sprintf(text, "The shuttle is boarding!\nRide to another area\nfor %d coins?\n{Ride___|Don't ride",
-        sd.priceShuttle);
-    mbWinCreateChoice(2, Mes(text), -1, 0);
+    mbWinCreateChoice(2, Mes("The shuttle is boarding!\nRide to another area?\n{Yes___|No"), -1, 0);
     if (GwPlayer[p].comF) {
         if (comWantsF) {
             mbComChoiceLeftSet();
@@ -1919,16 +1930,27 @@ static void ShuttleOffer(int p, int area)
     len = sprintf(text, "Where to?");
     for (a = 0; a < AREA_NUM; a++) {
         if (a != area) {
-            len += sprintf(text + len, "\n%s%s", n == 0 ? "{" : "|", areaName[a]);
+            len += sprintf(text + len, a == starArea ? "\n%s" TEXT_YELLOW "%s - %d coins" TEXT_PLAIN : "\n%s%s - %d coins",
+                n == 0 ? "{" : "|", areaName[a], ShuttleFare(a));
             dests[n++] = a;
         }
     }
+    sprintf(text + len, "\n|Never mind");
     mbWinCreateChoice(2, Mes(text), -1, 0);
+    for (a = 0; a < n; a++) {
+        if (mbPlayerCoinGet(p) < ShuttleFare(dests[a])) {
+            mbWinTopChoiceDisable(a);
+        }
+    }
+    mp6_event_post("space.shuttle", starArea, "fares");
     if (GwPlayer[p].comF) {
         int want = (int)mbRandMod(n);
 
+        while (mbPlayerCoinGet(p) < ShuttleFare(dests[want])) { /* the dearer one; another is in reach */
+            want = (want + 1) % n;
+        }
         for (a = 0; a < n; a++) {
-            if (dests[a] == starArea) {
+            if (dests[a] == starArea && mbPlayerCoinGet(p) >= ShuttleFare(starArea)) {
                 want = a;
             }
         }
@@ -1941,7 +1963,8 @@ static void ShuttleOffer(int p, int area)
         return;
     }
     dest = dests[choice];
-    mbCoinAddExec(p, -sd.priceShuttle);
+    OSReport("[SPACE] shuttle: player %d pays %d of %d coins\n", p, ShuttleFare(dest), mbPlayerCoinGet(p));
+    mbCoinAddExec(p, -ShuttleFare(dest));
     Say("All aboard!#");
     moverHeld = UfoAt(area);
     if (moverHeld >= 0) {
@@ -2039,7 +2062,7 @@ static int SpaceComBranch(int p, int linkNum, s16 *linkTbl, BOOL debugF)
     if (bestLen >= 9999) {
         best = -1;
         if (!nightF && area >= 0 && starArea >= 0 && starArea != area &&
-            mbPlayerCoinGet(p) >= sd.priceShuttle + ComShuttleSpare()) {
+            mbPlayerCoinGet(p) >= ShuttleFare(starArea) + ComShuttleSpare()) {
             goal[goalNum++] = ArrowAt(area);
             why = "the shuttle";
         } else if (sd.shopNum > 0 && mbPlayerCoinGet(p) >= COM_SHOP_COINS &&
