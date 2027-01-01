@@ -19,26 +19,21 @@
 @@ -150 +164 @@
 -    s16 tagMode; /* Whether the game uses tag teams. */
 +    s16 tagMode; /* Whether the game uses tag teams. MOD: or MODE_EIGHT */
-@@ -164,0 +179,14 @@
+@@ -164,0 +179,9 @@
 +
-+/* MOD: custom boards w30-w39 from the mod folder (src/mp4/mod_board.c). Y on the board picker
-+ * opens their list; the chosen board plays on the shared custom-board overlay. */
-+extern int ModBoardFeaturedGet(void);
-+extern int mbExtActiveGet(void);
++/* MOD: custom boards. The first with a picker text has a card in the board picker. */
++#include "mp6_board_ext.h"
++static s16 modPicked = -1; /* the custom board the party being set up is for, or -1 */
++static void ModSavedMissing(void);
++void Mp4TextEncode(char *out, const char *s); /* src/mp4/mp4_board.c */
 +extern void mp6_menu_board_dress(int n, ANIMDATA **pictures); /* src/mp4/board_pictures.c */
 +extern ANIMDATA *mp6_menu_board_card(int n, ANIMDATA **cards);
-+extern void mbExtActiveSet(int n);
-+extern void ModBoardPendingSet(int n);
-+extern int ModBoardPendingGet(void);
-+extern unsigned int ModBoardPickerMes(void);
-+extern int ModBoardDataDirGet(void);
-+extern int ModBoardBaseGet(int n);
 +
-@@ -429 +457,2 @@
+@@ -429 +452,2 @@
 -    status = fn_80007F20(lbl_1_data_BFC[lbl_80265B70.boardNo]);
-+    status = HuDataDirReadAsync(mbExtActiveGet() >= 0 ? ModBoardDataDirGet() /* MOD */
++    status = HuDataDirReadAsync(mbExtActiveInfo() != NULL ? mbExtActiveInfo()->dataDir /* MOD */
 +                                                          : lbl_1_data_BFC[GwSystem.boardNo]);
-@@ -458,0 +488,10 @@
+@@ -458,0 +483,10 @@
 +/* MOD: the second characters of an eight-player party's pairs, or -1. */
 +static int mp6Mate[4] = { -1, -1, -1, -1 };
 +
@@ -49,29 +44,29 @@
 +    mp7_board_pairs_set(eight ? mp6Mate : NULL);
 +}
 +
-@@ -467 +506 @@
+@@ -467 +501 @@
 -    lbl_80265B70.tagF = lbl_1_bss_9F4.tagMode;
 +    GwSystem.tagF = lbl_1_bss_9F4.tagMode == MODE_TEAM; /* MOD */
-@@ -474 +513 @@
+@@ -474 +508 @@
 -    lbl_80265E30.confTag = lbl_1_bss_9F4.tagMode;
 +    GwCommon.confTag = lbl_1_bss_9F4.tagMode == MODE_TEAM; /* MOD */
-@@ -514,0 +554,3 @@
-+    mbExtActiveSet(ModBoardPendingGet()); /* MOD: custom board, after mbSaveInit clears boardWork */
+@@ -514,0 +549,3 @@
++    mbExtActiveSet(modPicked); /* MOD: custom board, after mbSaveInit clears boardWork */
 +    Mp6PartySet(lbl_1_bss_9F4.tagMode == MODE_EIGHT); /* MOD */
 +    mp6_eight_player_remember(lbl_1_bss_9F4.tagMode == MODE_EIGHT);
-@@ -539,0 +582 @@
+@@ -539,0 +577 @@
 +    Mp6PartySet(FALSE); /* MOD */
-@@ -571,0 +615,3 @@
-+            /* MOD: a party on a custom board goes to the custom-board overlay */
-+            OMOVL boardOvl = mbExtActiveGet() >= 0 ? DLL_modw30dll : boardDll[GwSystem.boardNo];
+@@ -571,0 +610,3 @@
++            /* MOD: a party on a custom board goes to that board's overlay */
++            OMOVL boardOvl = mbExtActiveInfo() != NULL ? mbExtActiveInfo()->overlay : boardDll[GwSystem.boardNo];
 +
-@@ -573 +619 @@
+@@ -573 +614 @@
 -                0, boardDll[lbl_80265B70.boardNo], history->evtno,
 +                0, boardOvl, history->evtno,
-@@ -575 +621 @@
+@@ -575 +616 @@
 -            omOvlGotoEx(boardDll[lbl_80265B70.boardNo], TRUE, 0, 0);
 +            omOvlGotoEx(boardOvl, TRUE, 0, 0);
-@@ -971,3 +1017,13 @@
+@@ -971,3 +1012,13 @@
 -    Hu3DCameraPerspectiveSet(1, 30.0f, 10.0f, 10000.0f, 1.2f);
 -    Hu3DCameraViewportSet(
 -        1, 0.0f, 0.0f, 640.0f, 480.0f, 0.0f, 1.0f);
@@ -88,11 +83,11 @@
 +     * and effect on this call; the live re-apply happens once per tick from
 +     * aurora_bridge.c. */
 +    mp6_widescreen_camera_widen(1, 30.0f, 10.0f, 10000.0f, 1.2f, 480.0f);
-@@ -1747,0 +1804,3 @@
+@@ -1747,0 +1799,3 @@
 +#if defined(_WIN32) && !defined(MP6_HEADLESS_BUILD)
 +    mp6_rt_scene_tag_twila(obj->mdlId[0], obj->mdlId[1]);
 +#endif
-@@ -2013 +2072,11 @@
+@@ -2013 +2067,11 @@
 -/* Creates the three menu scene models and starts their looping motions during menu setup. */
 +/* The backdrop-extrude helper (scales a model about its own authored bbox
 + * center so its visual middle stays put while its extent grows to cover a
@@ -105,7 +100,7 @@
 + * patch -- this file's own two call sites below (fn_1_861C, fn_1_9218)
 + * just call it now, comments kept. */
 +
-@@ -2025,0 +2095,57 @@
+@@ -2025,0 +2090,57 @@
 +        /* Widescreen extrusion for this board's cloud/proscenium backdrop
 +         * ("pillar", mdlId[0]) and floor ("yuka", mdlId[1]); the foreground
 +         * prop set (mdlId[2]) stays untouched.
@@ -163,7 +158,7 @@
 +        } else if (i == 1) {
 +            mp6_widescreen_floor_border_fill_dup(DATA_mdparty + i, "yuka");
 +        }
-@@ -2040,0 +2167,7 @@
+@@ -2040,0 +2162,7 @@
 +        /* Tears down the floor's own border-fill duplicate instance
 +         * (created by mp6_widescreen_floor_border_fill_dup() above,
 +         * fn_1_861C) -- companion to the Hu3DModelKill loop just above,
@@ -171,7 +166,7 @@
 +         * every other model in this function already follows. A true no-op
 +         * when widescreen was never enabled (registry stays empty). */
 +        mp6_widescreen_floor_border_fill_dup_kill_all();
-@@ -2196,0 +2330,31 @@
+@@ -2196,0 +2325,31 @@
 +        /* The golden swirl-ring backdrop ("CP") used to get the same
 +         * whole-model isotropic extrude as the pillar/floor above, but that
 +         * scale also magnifies -- and visibly softens -- the native center
@@ -203,15 +198,15 @@
 +        if (i == 0) {
 +            mp6_widescreen_extend_ring(obj->mdlId[i], "CP");
 +        }
-@@ -2426 +2590,4 @@
+@@ -2426 +2585,4 @@
 -            pos2D.x - 18.0f, (s16)(pos2D.y - 23.0f));
 +            /* MP6_NATIVE_PORT: `fctiwz` saturation for this float->s16 cast
 +             * of a projected y; see include/mp6_hwcast.h.
 +             */
 +            pos2D.x - 18.0f, (s16)MP6_FCTIWZ_S32(pos2D.y - 23.0f));
-@@ -2469,0 +2637 @@
+@@ -2469,0 +2632 @@
 +    Mp6MatesFollow(); /* MOD */
-@@ -2966,0 +3135,71 @@
+@@ -2966,0 +3130,71 @@
 +/* MOD: MP6's two modes, and the eight-player party where it can be played. */
 +static s16 Mp6ModeNum(void)
 +{
@@ -283,16 +278,16 @@
 +    }
 +}
 +
-@@ -2989 +3228 @@
+@@ -2989 +3223 @@
 -        fn_80026A44(entry->modelId, (1 << 0));
 +        Mp6CardShow(entry->modelId);
-@@ -3128 +3367,4 @@
+@@ -3128 +3362,4 @@
 -    for (i = 0; i < 25; i++) {
 +    Mp6CardsDress(1); /* MOD */
 +    Mp6MatesClear();
 +    lbl_1_bss_800[MODE_EIGHT_CARD] = mp6_eight_player_available() ? mp7_menu_card(lbl_1_bss_800[20]) : NULL;
 +    for (i = 0; i < 26; i++) { /* MOD: 25 */
-@@ -3132,0 +3375,7 @@
+@@ -3132,0 +3370,7 @@
 +#if defined(_WIN32) && !defined(MP6_HEADLESS_BUILD)
 +            /* The native HSF has its own heap block. Preserve its resource ID
 +             * here so the RT scene can recognize cards through model links. */
@@ -300,27 +295,27 @@
 +                HuMemMemoryFileSet(Hu3DData[lbl_1_bss_288[i].modelId].hsf,
 +                                   MDPARTY_DATA_CHARACTER_SELECT_MODEL);
 +#endif
-@@ -3161 +3410 @@
+@@ -3161 +3405 @@
 -        for (i = 24; i >= 0; i--) {
 +        for (i = 25; i >= 0; i--) { /* MOD: 24 */
-@@ -3177,0 +3427,2 @@
+@@ -3177,0 +3422,2 @@
 +        /* MOD: a party on a custom board shows that board's own name and picture */
 +        mp6_menu_board_dress(mbExtActiveGet(), lbl_1_bss_93C);
-@@ -3179 +3430 @@
+@@ -3179 +3425 @@
 -        fn_1_C200(21, lbl_1_bss_9F4.tagMode + 20);
 +        fn_1_C200(21, Mp6ModeCard()); /* MOD */
-@@ -3909 +4160 @@
+@@ -3909 +4155 @@
 -            fn_80026A44(entry->modelId, (1 << 0));
 +            Mp6CardShow(entry->modelId);
-@@ -4021 +4272 @@
+@@ -4021 +4267 @@
 -            fn_80026A44(entry->modelId, (1 << 0));
 +            Mp6CardShow(entry->modelId);
-@@ -4075 +4326 @@
+@@ -4075 +4321 @@
 -            fn_80026A44(entry->modelId, (1 << 0));
 +            Mp6CardShow(entry->modelId);
-@@ -4083,0 +4335,60 @@
-+/* MOD: the picker's cards are slots: MP6's six boards, then the custom board whose settings put it in the picker
-+ * (mod_board.c, "picker"), if there is one. boardNo is its base board then. */
+@@ -4083,0 +4330,60 @@
++/* MOD: the picker's cards are slots: MP6's six boards, then the custom board with a card of its own,
++ * if there is one. boardNo is its base board then. */
 +#define MOD_SLOT_CUSTOM 6
 +static s16 modSlot;  /* the card the cursor is on */
 +static s16 modBoard; /* the custom board with a card, or -1 */
@@ -360,7 +355,7 @@
 +{
 +    modSlot = slot;
 +    if (slot == MOD_SLOT_CUSTOM) {
-+        lbl_1_bss_9F4.boardNo = ModBoardBaseGet(modBoard);
++        lbl_1_bss_9F4.boardNo = mbExtInfoGet(modBoard)->base;
 +        mp6_menu_board_dress(modBoard, lbl_1_bss_93C);
 +    } else {
 +        lbl_1_bss_9F4.boardNo = slot;
@@ -371,7 +366,7 @@
 +static void ModSlotText(void)
 +{
 +    if (modSlot == MOD_SLOT_CUSTOM) {
-+        fn_1_4020(2, ModBoardPickerMes(), 0);
++        fn_1_4020(2, mbExtInfoGet(modBoard)->picker, 0);
 +    } else if (lbl_1_data_BEE[modSlot] == 1) {
 +        fn_1_4020(2, modSlot + MDPARTY_MSG_BOARD_NAME_BASE, 0);
 +    } else {
@@ -379,52 +374,53 @@
 +    }
 +}
 +
-@@ -4088 +4399 @@
+@@ -4088 +4394 @@
 -    LBL_1_BSS_288_ENTRY *modelEntry = &lbl_1_bss_288[boardIndex + 11];
 +    LBL_1_BSS_288_ENTRY *modelEntry = &lbl_1_bss_288[ModSlotModel(boardIndex)];
-@@ -4091 +4402 @@
+@@ -4091 +4397 @@
 -    fn_1_163C(&modelVector, &lbl_1_data_8A4[boardIndex + 7], 5.0f);
 +    fn_1_163C(&modelVector, ModSlotPos(boardIndex, TRUE), 5.0f);
-@@ -4111,3 +4422,3 @@
+@@ -4111,3 +4417,3 @@
 -    LBL_1_BSS_288_ENTRY *entry = &lbl_1_bss_288[boardIndex + 11];
 -
 -    fn_80026790(entry->modelId, &lbl_1_data_8A4[boardIndex + 1]);
 +    LBL_1_BSS_288_ENTRY *entry = &lbl_1_bss_288[ModSlotModel(boardIndex)];
 +
 +    Hu3DModelPosSetV(entry->modelId, ModSlotPos(boardIndex, FALSE));
-@@ -4131,4 +4442 @@
+@@ -4131,4 +4437 @@
 -            lbl_1_bss_9F4.boardNo--;
 -            if (lbl_1_bss_9F4.boardNo < 0) {
 -                lbl_1_bss_9F4.boardNo += 6;
 -            }
 +            ModSlotSet((modSlot + ModSlotNum() - 1) % ModSlotNum()); /* MOD */
-@@ -4154,4 +4462 @@
+@@ -4154,4 +4457 @@
 -            lbl_1_bss_9F4.boardNo++;
 -            if (lbl_1_bss_9F4.boardNo >= 6) {
 -                lbl_1_bss_9F4.boardNo -= 6;
 -            }
 +            ModSlotSet((modSlot + 1) % ModSlotNum()); /* MOD */
-@@ -4175,2 +4480,2 @@
+@@ -4175,2 +4475,2 @@
 -    for (i = 0; i < 6; i++) {
 -        if (i == lbl_1_bss_9F4.boardNo) {
 +    for (i = 0; i < ModSlotNum(); i++) {
 +        if (i == modSlot) {
-@@ -4189,2 +4494,2 @@
+@@ -4189,2 +4489,2 @@
 -    for (i = 0; i < 6; i++) {
 -        lbl_1_bss_288[i + 11].highlightSpinFrame = 0;
 +    for (i = 0; i < ModSlotNum(); i++) {
 +        lbl_1_bss_288[ModSlotModel(i)].highlightSpinFrame = 0;
-@@ -4208,3 +4513,3 @@
+@@ -4208,3 +4508,3 @@
 -    for (i = 0; i < 6; i++) {
 -        lbl_1_bss_288[i + 11].highlightSpinFrame = 0;
 -        fn_1_D3E0(i + 11, 0.0f, obj->work[0], 10);
 +    for (i = 0; i < ModSlotNum(); i++) {
 +        lbl_1_bss_288[ModSlotModel(i)].highlightSpinFrame = 0;
 +        fn_1_D3E0(ModSlotModel(i), 0.0f, obj->work[0], 10);
-@@ -4224 +4528,0 @@
+@@ -4224 +4523,0 @@
 -    lbl_1_bss_9F4.boardNo = 0;
-@@ -4225,0 +4530,8 @@
-+        modBoard = ModBoardFeaturedGet(); /* MOD */
+@@ -4225,0 +4525,9 @@
++        mbExtBoardsRead(); /* MOD */
++        modBoard = mbExtPickerGet();
 +        ModSlotSet(0);
 +        if (modBoard >= 0) {
 +            lbl_1_bss_800[41] = mp6_menu_board_card(modBoard, &lbl_1_bss_800[12]);
@@ -432,85 +428,104 @@
 +            fn_1_C158(25, 1, 41, 1);
 +            fn_1_C158(25, 3, 41, 1);
 +        }
-@@ -4236 +4548 @@
+@@ -4236 +4544 @@
 -    for (i = 0; i < 6; i++) {
 +    for (i = 0; i < ModSlotNum(); i++) {
-@@ -4238 +4550 @@
+@@ -4238 +4546 @@
 -            i + 11, obj->work[0], 10, &lbl_1_data_8A4[i + 1], 1.25f);
 +            ModSlotModel(i), obj->work[0], 10, ModSlotPos(i, FALSE), 1.25f);
-@@ -4275,3 +4587,3 @@
+@@ -4275,3 +4583,3 @@
 -    for (i = 0; i < 6; i++) {
 -        if (i != lbl_1_bss_9F4.boardNo) {
 -            fn_1_C698(i + 11, obj->work[0], 10);
 +    for (i = 0; i < ModSlotNum(); i++) {
 +        if (i != modSlot) {
 +            fn_1_C698(ModSlotModel(i), obj->work[0], 10);
-@@ -4282 +4594 @@
+@@ -4282 +4590 @@
 -        fn_1_CA68(lbl_1_bss_9F4.boardNo + 11, frame, 10,
 +        fn_1_CA68(ModSlotModel(modSlot), frame, 10,
-@@ -4285 +4597 @@
+@@ -4285 +4593 @@
 -            lbl_1_bss_288[lbl_1_bss_9F4.boardNo + 11].modelId, &rot);
 +            lbl_1_bss_288[ModSlotModel(modSlot)].modelId, &rot);
-@@ -4288 +4600 @@
+@@ -4288 +4596 @@
 -            lbl_1_bss_288[lbl_1_bss_9F4.boardNo + 11].modelId, &rot);
 +            lbl_1_bss_288[ModSlotModel(modSlot)].modelId, &rot);
-@@ -4296,2 +4608,2 @@
+@@ -4296,2 +4604,2 @@
 -            lbl_1_bss_288[lbl_1_bss_9F4.boardNo + 11].modelId,
 -            (1 << 0));
 +            lbl_1_bss_288[ModSlotModel(modSlot)].modelId,
 +            HU3D_ATTR_DISPOFF);
-@@ -4320 +4632 @@
+@@ -4320 +4628 @@
 -    for (i = 0; i < 6; i++) {
 +    for (i = 0; i < ModSlotNum(); i++) {
-@@ -4322 +4634 @@
+@@ -4322 +4630 @@
 -        entry = &lbl_1_bss_288[(s16)(i + 11)];
 +        entry = &lbl_1_bss_288[ModSlotModel(i)];
-@@ -4622 +4934 @@
+@@ -4622 +4930 @@
 -    if (lbl_1_bss_9F4.tagMode == 0) {
 +    if (lbl_1_bss_9F4.tagMode != MODE_TEAM) { /* MOD */
-@@ -4732 +5044 @@
+@@ -4732 +5040 @@
 -    if (lbl_1_bss_9F4.tagMode == 0) {
 +    if (lbl_1_bss_9F4.tagMode != MODE_TEAM) { /* MOD */
-@@ -5493 +5805 @@
+@@ -5493 +5801 @@
 -                        lbl_1_bss_9F4.tagMode += 2;
 +                        lbl_1_bss_9F4.tagMode += Mp6ModeNum(); /* MOD */
-@@ -5522,2 +5834,2 @@
+@@ -5522,2 +5830,2 @@
 -                    if (lbl_1_bss_9F4.tagMode >= 2) {
 -                        lbl_1_bss_9F4.tagMode -= 2;
 +                    if (lbl_1_bss_9F4.tagMode >= Mp6ModeNum()) { /* MOD */
 +                        lbl_1_bss_9F4.tagMode = 0;
-@@ -5553 +5865 @@
+@@ -5553 +5861 @@
 -                    fn_1_D058(21, lbl_1_bss_9F4.tagMode, 20,
 +                    fn_1_D058(21, Mp6ModeCard(), 0, /* MOD */
-@@ -5556 +5868 @@
+@@ -5556 +5864 @@
 -                    fn_1_D058(21, lbl_1_bss_9F4.tagMode, 20,
 +                    fn_1_D058(21, Mp6ModeCard(), 0, /* MOD */
-@@ -5632,0 +5945,3 @@
+@@ -5632,0 +5941,3 @@
 +        if (lbl_1_bss_9F4.tagMode == 0 && mp6_eight_player_remembered() && Mp6ModeNum() > MODE_EIGHT) { /* MOD */
 +            lbl_1_bss_9F4.tagMode = MODE_EIGHT;
 +        }
-@@ -5638 +5953 @@
+@@ -5638 +5949 @@
 -        fn_1_C200(21, lbl_1_bss_9F4.tagMode + 20);
 +        fn_1_C200(21, Mp6ModeCard()); /* MOD */
-@@ -5917,0 +6233,2 @@
+@@ -5917,0 +6229,2 @@
 +    /* [MP6] Quick Party: skip the hosts' welcome lines. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -5922,0 +6240 @@
+@@ -5922,0 +6236 @@
 +    }
-@@ -5948,0 +6267 @@
+@@ -5948,0 +6263 @@
 +    return 0;
-@@ -5973,0 +6293,3 @@
+@@ -5963,0 +6279,13 @@
++/* MOD: the saved party is on a custom board that is not there. It stays in the save until a new party
++ * takes its place, which nobody should do without knowing. */
++static void ModSavedMissing(void)
++{
++    static char mes[160];
++
++    Mp4TextEncode(mes, "Your saved party's board is missing.\nStarting a new party will replace it.#");
++    fn_1_2EBEC();
++    fn_1_52B0();
++    fn_1_4020(2, (int)(uintptr_t)mes, 1);
++    fn_1_3EC8();
++}
++
+@@ -5972,0 +6301,4 @@
++        if (mbExtActiveMissing()) { /* MOD */
++            ModSavedMissing();
++            return 1;
++        }
+@@ -5973,0 +6306,3 @@
 +        if (lbl_1_bss_9F4.tagMode == 0 && mp7_board_pairs_saved() && mp6_eight_player_available()) { /* MOD */
 +            lbl_1_bss_9F4.tagMode = MODE_EIGHT;
 +        }
-@@ -5990,0 +6313 @@
+@@ -5990,0 +6326 @@
 +                mp6_eight_player_party_set(lbl_1_bss_9F4.tagMode == MODE_EIGHT); /* MOD */
-@@ -6070,0 +6394,2 @@
+@@ -6070,0 +6407,2 @@
 +    /* [MP6] Quick Party: go straight to board selection. */
 +    if (!mp6_quick_play_skip_intro()) {
-@@ -6072,0 +6398 @@
+@@ -6072,0 +6411 @@
 +    }
-@@ -6294,0 +6621,118 @@
+@@ -6294,0 +6634,118 @@
 +/* MOD: a costume's own portrait on the cards of the character it borrows. */
 +static void Mp6CardsDress(int loaded)
 +{
@@ -629,61 +644,61 @@
 +    return 0;
 +}
 +
-@@ -6299,0 +6744 @@
+@@ -6299,0 +6757 @@
 +    int mate[4]; /* MOD */
-@@ -6303,0 +6749,2 @@
+@@ -6303,0 +6762,2 @@
 +    memcpy(mate, mp6Mate, sizeof(mate)); /* MOD: last time's, to start on */
 +    Mp6MatesClear();
-@@ -6304,0 +6752,3 @@
+@@ -6304,0 +6765,3 @@
 +    if (Mp6CostumeOn()) { /* MOD */
 +        result = Mp6CostumePhase(mate);
 +    } else
-@@ -6430,0 +6881 @@
+@@ -6430,0 +6894 @@
 +    int mate[4]; /* MOD */
-@@ -6434,0 +6886,2 @@
+@@ -6434,0 +6899,2 @@
 +    memcpy(mate, mp6Mate, sizeof(mate)); /* MOD: last time's, to start on */
 +    Mp6MatesClear();
-@@ -6435,0 +6889,3 @@
+@@ -6435,0 +6902,3 @@
 +    if (Mp6CostumeOn()) { /* MOD */
 +        result = Mp6CostumePhase(mate);
 +    } else
-@@ -6632,0 +7089 @@
+@@ -6632,0 +7102 @@
 +    return 0;
-@@ -6640,0 +7098 @@
-+    ModBoardPendingSet(-1); /* MOD */
-@@ -6650,5 +7108 @@
+@@ -6640,0 +7111 @@
++    modPicked = -1; /* MOD */
+@@ -6650,5 +7121 @@
 -        if (lbl_1_data_BEE[lbl_1_bss_9F4.boardNo] == 1) {
 -            fn_1_4020(2, lbl_1_bss_9F4.boardNo + MDPARTY_MSG_BOARD_NAME_BASE, 0);
 -        } else {
 -            fn_1_4020(2, MDPARTY_MSG_LOCKED_BOARD_MESSAGE, 0);
 -        }
 +        ModSlotText();
-@@ -6657,5 +7111 @@
+@@ -6657,5 +7124 @@
 -            if (lbl_1_data_BEE[lbl_1_bss_9F4.boardNo] == 1) {
 -                fn_1_4020(2, lbl_1_bss_9F4.boardNo + MDPARTY_MSG_BOARD_NAME_BASE, 0);
 -            } else {
 -                fn_1_4020(2, MDPARTY_MSG_LOCKED_BOARD_MESSAGE, 0);
 -            }
 +            ModSlotText();
-@@ -6666 +7116 @@
+@@ -6666 +7129 @@
 -                if (lbl_1_data_BEE[lbl_1_bss_9F4.boardNo] == 0) {
 +                if (!ModSlotOpen(modSlot)) {
-@@ -6670,0 +7121,3 @@
+@@ -6670,0 +7134,3 @@
 +                if (modSlot == MOD_SLOT_CUSTOM) { /* MOD */
-+                    ModBoardPendingSet(modBoard);
++                    modPicked = modBoard;
 +                }
-@@ -6859,0 +7313,3 @@
+@@ -6859,0 +7326,3 @@
 +    /* [MP6] The board is chosen: build its shaders while the departure plays
 +     * (the board overlays are fn_1_109C's boardDll[], 123 + board number). */
 +    mp6_scene_next(123 + lbl_80265B70.boardNo);
-@@ -6894 +7350 @@
+@@ -6894 +7363 @@
 -                fn_1_4020(3, lbl_1_bss_9F4.tagMode + MDPARTY_MSG_GAME_MODE_OPTION_BASE, 0);
 +                fn_1_4020(3, Mp6ModeText(), 0); /* MOD */
-@@ -6910,2 +7366 @@
+@@ -6910,2 +7379 @@
 -                    fn_1_4020(3,
 -                        lbl_1_bss_9F4.tagMode + MDPARTY_MSG_GAME_MODE_OPTION_BASE, 0);
 +                    fn_1_4020(3, Mp6ModeText(), 0); /* MOD */
-@@ -6988 +7443,7 @@
+@@ -6988 +7456,7 @@
 -                result = fn_1_30B4C();
 +                /* [MP6] Quick Party: never offer the Party Mode lesson. Backing
 +                 * out of board selection asks the usual leave/stay question. */
@@ -692,13 +707,13 @@
 +                } else {
 +                    result = fn_1_30B4C();
 +                }
-@@ -7025 +7486 @@
+@@ -7025 +7499 @@
 -                    if (lbl_1_bss_9F4.tagMode == 0) {
 +                    if (lbl_1_bss_9F4.tagMode != MODE_TEAM) { /* MOD */
-@@ -7066 +7527 @@
+@@ -7066 +7540 @@
 -                    if (lbl_1_bss_9F4.tagMode == 0) {
 +                    if (lbl_1_bss_9F4.tagMode != MODE_TEAM) { /* MOD */
-@@ -7366,2 +7827,2 @@
+@@ -7366,2 +7840,2 @@
 -ANIMDATA *lbl_1_bss_800[41];
 -LBL_1_BSS_288_ENTRY lbl_1_bss_288[25];
 +ANIMDATA *lbl_1_bss_800[43]; /* MOD: 41 is the custom board's card, 42 the eight-player one */

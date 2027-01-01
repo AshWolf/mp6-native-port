@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class BoardExt(unittest.TestCase):
     def test_answers_active_board_and_records(self):
-        with tempfile.TemporaryDirectory(prefix='board-ext-',dir=ROOT/'build') as temp:
+        with tempfile.TemporaryDirectory(prefix='board-ext-',dir=ROOT/'build',ignore_cleanup_errors=True) as temp:
             original=(Path(build.DECOMP)/'src/game/gamework.c').read_text(encoding='utf-8')
             patch=(ROOT/'compat/decomp/src__game__gamework.c.patch').read_text(encoding='utf-8')
             gamework=Path(temp)/'gamework.c'
@@ -24,7 +24,7 @@ class BoardExt(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_which_board_runs_which_script(self):
-        with tempfile.TemporaryDirectory(prefix='board-scripts-',dir=ROOT/'build') as temp:
+        with tempfile.TemporaryDirectory(prefix='board-scripts-',dir=ROOT/'build',ignore_cleanup_errors=True) as temp:
             exe=Path(temp)/'test.exe'
             result=subprocess.run([build.ZIG,'cc',*build.COMMON_FLAGS,'-O2','-UNDEBUG',
                 'tests/native/board_scripts_selftest.c','mp4/boards/custom/boards.c','-o',str(exe)],

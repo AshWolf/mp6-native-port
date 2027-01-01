@@ -1,16 +1,15 @@
 /* A custom board's own picture behind the results screen that follows a minigame, instead of MP6's scrolling checker
- * (compat/decomp/src/REL/resultDll). It is data/w3n_result_day.tex or _night.tex of the mod folder; a board without
+ * (compat/decomp/src/REL/resultDll). It is data/w3n_result_day.tex or _night.tex of the mod folder (w3n: MBEXTINFO files); a board without
  * them, and MP6's own boards, keep the checker.
  *
  * The file: "RPIC", then width and height (big-endian 16 bit, both multiples of 4, at most 1024), then the texels as
- * the GameCube lays out RGB5A3 (4x4 tiles, big-endian). porting/village/result_picture.py makes Chrismouth's. It is
+ * the GameCube lays out RGB5A3 (4x4 tiles, big-endian). It is
  * drawn centred and large enough to cover the screen, its shape kept: 16:10 covers a 16:9 window.
  */
 #include "dolphin.h"
 #include "game/memory.h"
 #include "game/sprite.h"
 
-#include "mod_board.h"
 #include "mp6_board_ext.h"
 #include "mp4_data.h" /* mod_file_read */
 #include "mp6_widescreen.h"
@@ -32,8 +31,8 @@ void mp6_result_picture_kill(void);
  * priority and draw number), 0 otherwise. */
 int mp6_result_picture_show(int nightF)
 {
-    const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* as mod_board.c: the screen alone, for w3n */
-    int board = test != NULL ? atoi(test) : mbExtActiveGet();
+    const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* the screen alone, as on that custom board */
+    const MBEXTINFO *info = mbExtInfoGet(test != NULL ? atoi(test) : mbExtActiveGet());
     unsigned char head[RP_HEAD], *file;
     char path[48];
     int size, w, h;
@@ -44,8 +43,8 @@ int mp6_result_picture_show(int nightF)
     float scale, cover;
 
     pictureGroup = HUSPR_GROUP_NONE;
-    if (board < 0 || board >= MOD_BOARD_MAX) return 0;
-    snprintf(path, sizeof(path), "data/w3%d_result_%s.tex", board, nightF ? "night" : "day");
+    if (info == NULL) return 0;
+    snprintf(path, sizeof(path), "%s_result_%s.tex", info->files, nightF ? "night" : "day");
     size = mod_file_read(path, NULL, 0);
     if (size <= 0) return 0; /* the board has none */
     if (size < RP_HEAD || size > RP_HEAD + RP_MAX_SIDE * RP_MAX_SIDE * 2 || (file = (unsigned char *)malloc((size_t)size)) == NULL) {
@@ -102,4 +101,25 @@ void mp6_result_picture_kill(void)
         HuSprGrpKill(pictureGroup);
         pictureGroup = HUSPR_GROUP_NONE;
     }
+}
+
+/* The party results screen's heading shows the board as a picture, one 136x40 plate per MP6 board,
+ * stacked in one RGB5A3 bitmap (src/gx/ui/board_banner.cpp). A custom board plays as its base
+ * board, so letter its own name over that plate. */
+void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, int boardNo)
+{
+#ifndef MP6_HEADLESS_BUILD
+    extern int mp6_board_banner_paint(void *plate, const char *name);
+    const char *test = getenv("MP6_TEST_RESULT_BOARD");
+    const MBEXTINFO *info = mbExtInfoGet(test != NULL ? atoi(test) : mbExtActiveGet());
+
+    if (info == NULL || width != 136 || (dataFmt & 0xF) != 1 || boardNo < 0 || (boardNo + 1) * 40 > height) {
+        return;
+    }
+    if (mp6_board_banner_paint((unsigned char *)bmpData + boardNo * 40 * width * 2, info->name)) {
+        OSReport("[CUSTOM] results heading: \"%s\"\n", info->name);
+    }
+#else
+    (void)bmpData; (void)width; (void)height; (void)dataFmt; (void)boardNo;
+#endif
 }

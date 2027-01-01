@@ -1951,7 +1951,7 @@ PLATFORM_SOURCES_COMMON = [
     "src/mp4/mp4_probe.c",  # MP4: MP6_TEST_MP4_PROBE data/model probe (no-op unless set)
     "src/mp4/board_pictures.c",  # custom boards: their own card, splash, sign and logo in MP6's menus
     "src/mp4/result_picture.c",  # custom boards: their own picture behind the minigame results
-    "src/board_ext/no_boards.c",  # --no-custom-boards only: MP6's own answers instead
+    "src/board_ext/no_boards.c",  # --no-custom-boards only: MP6's own answers to them
     "src/hsf/hsf_load_native.c",  # real HSF (3D scene) deserializer
     "src/hsf/mp6_hsf_dl_dump.c",  # MP6_DL_DUMP diagnostics for game/hsfdraw.c DL builds
     "src/hsf/mp6_native_mesh.c",  # native renderer: display lists -> native geometry (pure data)
@@ -2269,8 +2269,7 @@ def native_rel_sources():
     return sources
 
 
-# Compiled only with custom boards (the rest of them: tools/native_mp4.py), and what stands in without.
-CUSTOM_BOARD_SOURCES = {"src/mp4/board_pictures.c", "src/mp4/result_picture.c", "src/gx/ui/board_banner.cpp"}
+# Stands in for the custom boards (tools/native_mp4.py) in a build without them.
 NO_CUSTOM_BOARD_SOURCES = {"src/board_ext/no_boards.c"}
 
 
@@ -2362,7 +2361,7 @@ def collect_units(headless, coro_fibers=False, android=False, custom_boards=True
         tools_only.update({"src/diag/test_capsule_sweep.c", "src/audio/wav_writer.c"})
         if not headless:
             tools_only.update({"src/os/board_runtime.c", "src/os/input_script.c"})
-    left_out = NO_CUSTOM_BOARD_SOURCES if custom_boards else CUSTOM_BOARD_SOURCES
+    left_out = NO_CUSTOM_BOARD_SOURCES if custom_boards else ()
     for rel in PLATFORM_SOURCES_COMMON:
         if rel in left_out or (not diagnostics and rel in tools_only):
             continue

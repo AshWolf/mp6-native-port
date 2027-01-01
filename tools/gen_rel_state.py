@@ -331,7 +331,7 @@ def rel_sources():
 # This fork's own variables that outlive a visit on purpose: the partners picked last time (the
 # picker starts on them), and state the code sets again itself before it is read.
 KEPT = {
-    'src/REL/mdpartydll/mdparty.c': {'mp6Mate', 'modBoard', 'modSlot'},
+    'src/REL/mdpartydll/mdparty.c': {'mp6Mate', 'modBoard', 'modPicked', 'modSlot'},
     'src/REL/mgmfreedll/menu.c': {'mgmfreeStillActive', 'mgmfreeStillShown'},
 }
 

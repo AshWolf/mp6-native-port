@@ -1,5 +1,6 @@
 /* include/mp6_board_ext.h against the real src/board_ext/board_ext.c and the patched game/gamework.c:
  *   - with nothing registered, and after the core clears the table, every answer is MP6's own;
+ *   - the list of boards: read again when asked, and a party on a board that has gone is missing;
  *   - which custom board the party is on is kept in 4 bytes of GwSystem.boardWork and nowhere else;
  *   - a party on a custom board leaves MP6's records alone, one on an MP6 board does not.
  * Built and run by tests/test_board_ext.py. */
@@ -45,6 +46,37 @@ static void Defaults(void)
     CHK(mbExtLine(0x1234, &speakerNo) == 0x1234 && speakerNo == 3);
 }
 
+static const MBEXTINFO plain = { "Plain", 0, 1, 133, 0x5000000, "data/a" }, card = { "Card", 77, 3, 133, 0x5030000, "data/b" };
+static int listNum;
+static BOOL goneF;
+
+static void List(void)
+{
+    listNum++;
+    mbExtBoardAdd(1, &plain);
+    if (!goneF) mbExtBoardAdd(3, &card);
+}
+
+static void Boards(void)
+{
+    CHK(mbExtInfoGet(1) == NULL && mbExtPickerGet() == -1); /* a game without boards */
+    mbExtActiveSet(-1);
+    CHK(mbExtActiveInfo() == NULL && !mbExtActiveMissing());
+    mbExtActiveSet(3);
+    CHK(mbExtActiveInfo() == NULL && mbExtActiveMissing()); /* its saved party came from one with them */
+    mbExtBoardsSet(List);
+    mbExtBoardsRead();
+    CHK(mbExtInfoGet(1) == &plain && mbExtInfoGet(3) == &card && mbExtInfoGet(2) == NULL);
+    CHK(mbExtInfoGet(-1) == NULL && mbExtInfoGet(MBEXT_BOARD_MAX) == NULL && mbExtInfoGet(255) == NULL);
+    CHK(listNum == 1);
+    CHK(mbExtPickerGet() == 3);
+    CHK(mbExtActiveInfo() == &card && !mbExtActiveMissing());
+    goneF = TRUE;
+    mbExtBoardsRead();
+    CHK(listNum == 2 && mbExtPickerGet() == -1 && mbExtActiveMissing());
+    mbExtActiveSet(-1);
+}
+
 /* What the end of a party writes. */
 static void Records(void)
 {
@@ -83,6 +115,8 @@ int main(void)
     CHK(memcmp(work, "MOD\x09", MBEXT_WORK_OFS) == 0); /* saved parties hold it */
     for (i = MBEXT_WORK_OFS; i < (int)sizeof(GwSystem.boardWork); i++) CHK(work[i] == 0x5A);
 
+    Boards();
+    mbExtActiveSet(9);
     memset(&GwCommon, 0, sizeof(GwCommon));
     before = GwCommon;
     Records();

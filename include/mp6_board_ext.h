@@ -25,6 +25,28 @@ MBEXTBOARD *mbExtBoard(void);
 int mbExtActiveGet(void);
 void mbExtActiveSet(int no);
 
+/* What a custom board is, as the menus and the results need to know it. */
+typedef struct MbExtInfo_s {
+    const char *name;
+    u32 picker;        /* its text in Party Mode's board picker, as a window message; 0: no card there */
+    int base;          /* the MP6 board whose tables it uses, and whose pictures where it has none */
+    int overlay;       /* the overlay it plays on */
+    int dataDir;       /* its data directory, read before the board starts */
+    const char *files; /* what its picture files' names start with (src/mp4/board_pictures.c), "data/x" */
+} MBEXTINFO;
+
+/* At start-up: the function that adds every board there is. It is called again when the menu wants them
+ * afresh, and what it adds has to last until then. */
+#define MBEXT_BOARD_MAX 16
+void mbExtBoardsSet(void (*list)(void));
+void mbExtBoardAdd(int no, const MBEXTINFO *info);
+
+void mbExtBoardsRead(void);              /* asks for the boards again */
+const MBEXTINFO *mbExtInfoGet(int no);   /* NULL: there is no such board */
+const MBEXTINFO *mbExtActiveInfo(void);  /* the party's board; NULL: one of MP6's, or it is missing */
+BOOL mbExtActiveMissing(void);           /* the party is on a custom board that is not there */
+int mbExtPickerGet(void);                /* the first board with a card in the picker, or -1 */
+
 /* For the core. */
 void mbExtBoardClear(void);
 BOOL mbExtShopVisit(int playerNo, int masuId);

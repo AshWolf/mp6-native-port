@@ -15,7 +15,7 @@
 +void mp6_ceremony_cheer(void);
 +void mp6_ceremony_hide(void);
 +void mp6_ceremony_close(void);
-+/* A custom board's own name in the results heading (src/mp4/mod_board.c). */
++/* A custom board's own name in the results heading (src/mp4/result_picture.c). */
 +void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, int boardNo);
 +#include "mp6_rt_scene.h"
 @@ -640,5 +655,3 @@

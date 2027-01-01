@@ -25,6 +25,7 @@
 extern void GameMain(void); /* game/main.c's `main`, renamed via -Dmain=GameMain */
 
 void mp6_arena_init(void);
+void mp6_custom_boards_init(void); /* src/os/dll_bridge.c */
 
 /* Fail at boot unless the executable image is entirely below 4 GB: code
  * addresses are truncated to u32 in jmp_buf.lr and module prolog/epilog
@@ -73,6 +74,7 @@ int mp6_headless_main(int ticks)
 
     mp6_os_globals_init();
     mp6_arena_init();
+    mp6_custom_boards_init();
 
     printf("[BOOT] calling GameMain() (game/main.c's main(), renamed)\n");
     fflush(stdout);
@@ -534,6 +536,7 @@ int main(int argc, char **argv) /* expands to aurora_main via aurora/main.h */
 
     mp6_os_globals_init();
     mp6_arena_init();
+    mp6_custom_boards_init();
 
 
     GameMain();

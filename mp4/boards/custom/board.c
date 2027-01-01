@@ -2056,7 +2056,7 @@ static void BoardSelect(void)
         }
     }
     if (ModBoardInfoGet(n) == NULL) {
-        int first = ModBoardListBoard(0);
+        int first = ModBoardFirstGet();
 
         if (n >= 0) {
             OSReport("[CUSTOM] board w3%d not found in the mod folder\n", n);

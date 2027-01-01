@@ -102,6 +102,7 @@
  * MP6 board names: treetop, garage, faire, snowflake, castaway, clockwork. */
 #include "dolphin.h"
 #include "game/gamework.h"
+#include "game/object.h" /* DLL_modw30dll */
 #include "mp4_data.h"
 #include "mod_board.h"
 #include "mp6_board_ext.h"
@@ -125,11 +126,6 @@ static const int mp6BoardMusic[MOD_MP6_BOARD_NUM][2] = {
 };
 
 static MODBOARDINFO boardInfo[MOD_BOARD_MAX];
-static int boardPresent[MOD_BOARD_MAX];
-static int boardScanned;
-
-static int boardPending = -1;
-static char pickerText[MOD_BOARD_WELCOME_MAX * 2];
 
 
 static char *Trim(char *s)
@@ -735,133 +731,52 @@ static void IniRead(MODBOARDINFO *info)
     }
 }
 
-int ModBoardScan(void)
+/* The interface's list of boards (mbExtBoardsSet): every data/w3n.bin there is, its settings read afresh. */
+void ModBoardScan(void)
 {
+    static char files[MOD_BOARD_MAX][16];
+    static char picker[MOD_BOARD_MAX][MOD_BOARD_WELCOME_MAX * 2];
+    static MBEXTINFO ext[MOD_BOARD_MAX];
     char path[32];
     int count = 0;
     int n;
 
-    boardScanned = 1;
     for (n = 0; n < MOD_BOARD_MAX; n++) {
+        MODBOARDINFO *info = &boardInfo[n];
+
         sprintf(path, "data/w3%d.bin", n);
-        boardPresent[n] = mod_file_exists(path);
-        InfoDefaults(&boardInfo[n], n);
-        if (boardPresent[n]) {
-            IniRead(&boardInfo[n]);
-            count++;
+        InfoDefaults(info, n);
+        if (!mod_file_exists(path)) {
+            continue;
         }
+        IniRead(info);
+        sprintf(files[n], "data/%s", info->id);
+        Mp4TextEncode(picker[n], info->picker);
+        ext[n].name = info->name;
+        ext[n].picker = info->picker[0] != '\0' ? (u32)(uintptr_t)picker[n] : 0;
+        ext[n].base = info->base;
+        ext[n].overlay = DLL_modw30dll;
+        ext[n].dataDir = MOD_DATANUM(n, 0);
+        ext[n].files = files[n];
+        mbExtBoardAdd(n, &ext[n]);
+        count++;
     }
     OSReport("[CUSTOM] %d custom board(s) in the mod folder\n", count);
-    return count;
 }
 
 const MODBOARDINFO *ModBoardInfoGet(int n)
 {
-    if (!boardScanned) {
-        ModBoardScan();
-    }
-    if (n < 0 || n >= MOD_BOARD_MAX || !boardPresent[n]) {
-        return NULL;
-    }
-    return &boardInfo[n];
+    return mbExtInfoGet(n) != NULL ? &boardInfo[n] : NULL;
 }
 
-int ModBoardListIndex(int n)
-{
-    int i;
-    int listIndex = 0;
-
-    if (!boardScanned) {
-        ModBoardScan();
-    }
-    if (n < 0 || n >= MOD_BOARD_MAX || !boardPresent[n]) {
-        return -1;
-    }
-    for (i = 0; i < n; i++) {
-        listIndex += boardPresent[i];
-    }
-    return listIndex;
-}
-
-int ModBoardListBoard(int listIndex)
+int ModBoardFirstGet(void)
 {
     int n;
 
-    if (!boardScanned) {
-        ModBoardScan();
-    }
     for (n = 0; n < MOD_BOARD_MAX; n++) {
-        if (boardPresent[n] && listIndex-- == 0) {
+        if (mbExtInfoGet(n) != NULL) {
             return n;
         }
     }
     return -1;
-}
-
-void ModBoardPendingSet(int n)
-{
-    boardPending = (n >= 0 && n < MOD_BOARD_MAX) ? n : -1;
-}
-
-int ModBoardPendingGet(void)
-{
-    return boardPending;
-}
-
-int ModBoardFeaturedGet(void)
-{
-    int n;
-
-    ModBoardScan();
-    for (n = 0; n < MOD_BOARD_MAX; n++) {
-        if (boardPresent[n] && boardInfo[n].picker[0]) {
-            Mp4TextEncode(pickerText, boardInfo[n].picker);
-            return n;
-        }
-    }
-    return -1;
-}
-
-unsigned int ModBoardPickerMes(void)
-{
-    return (unsigned int)(uintptr_t)pickerText;
-}
-
-/* The party results screen's heading shows the board as a picture, one 136x40 plate per MP6 board,
- * stacked in one RGB5A3 bitmap (src/gx/ui/board_banner.cpp). A custom board plays as its base
- * board, so letter its own name over that plate. */
-void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, int boardNo)
-{
-#ifndef MP6_HEADLESS_BUILD
-    extern int mp6_board_banner_paint(void *plate, const char *name);
-    const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* as host.c: the screen alone, for w3n */
-    const MODBOARDINFO *info;
-
-    if (test != NULL && !boardScanned) {
-        ModBoardScan();
-    }
-    info = ModBoardInfoGet(test != NULL ? atoi(test) : mbExtActiveGet());
-    if (info == NULL || width != 136 || (dataFmt & 0xF) != 1 || boardNo < 0 || (boardNo + 1) * 40 > height) {
-        return;
-    }
-    if (mp6_board_banner_paint((unsigned char *)bmpData + boardNo * 40 * width * 2, info->name)) {
-        OSReport("[CUSTOM] results heading: \"%s\"\n", info->name);
-    }
-#else
-    (void)bmpData; (void)width; (void)height; (void)dataFmt; (void)boardNo;
-#endif
-}
-
-int ModBoardDataDirGet(void)
-{
-    int n = mbExtActiveGet();
-
-    return n < 0 ? -1 : MOD_DATANUM(n, 0);
-}
-
-int ModBoardBaseGet(int n)
-{
-    const MODBOARDINFO *info = ModBoardInfoGet(n);
-
-    return info != NULL ? info->base : 0;
 }

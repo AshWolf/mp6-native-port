@@ -174,33 +174,14 @@ typedef struct {
     int stationModel;                  /* station_model: the script's turning station model; -1 none */
 } MODBOARDINFO;
 
-/* Looks for data/w30.bin .. w39.bin and (re)reads their settings files. Returns how many exist. */
-int ModBoardScan(void);
+/* The list of boards for the interface (mbExtBoardsSet): looks for data/w30.bin .. w39.bin and (re)reads their
+ * settings files. */
+void ModBoardScan(void);
 
-/* Settings of board n (0-9), or NULL when data/w3n.bin was not found by the last scan. Scans
- * once on first use. */
+/* Settings of board n (0-9), or NULL when there is no data/w3n.bin. */
 const MODBOARDINFO *ModBoardInfoGet(int n);
 
-/* Board n's index in the list of existing boards, and the reverse. -1 when out of range. */
-int ModBoardListIndex(int n);
-int ModBoardListBoard(int listIndex);
-
-/* Party Mode's board picker (mdparty.c patch). The board chosen from the custom list waits here
- * until the party's save data is set up (-1 = an MP6 board). */
-void ModBoardPendingSet(int n);
-int ModBoardPendingGet(void);
-
-/* The custom board with a card in the picker, after MP6's six: the first whose settings have a "picker" line, or -1.
- * Reads the settings again. */
-int ModBoardFeaturedGet(void);
-
-/* That board's "picker" text as a window message (a pointer, as a message number). */
-unsigned int ModBoardPickerMes(void);
-
-/* MP6 board slot whose tables board n uses (its "base" setting); 0 when there is no board n. */
-int ModBoardBaseGet(int n);
-
-/* Data directory number (MOD_DATANUM(n, 0)) of the active board, or -1. */
-int ModBoardDataDirGet(void);
+/* The first board there is, or -1. */
+int ModBoardFirstGet(void);
 
 #endif

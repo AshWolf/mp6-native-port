@@ -1,5 +1,5 @@
 /* A custom board's own pictures in MP6's menus, where its base board's would be. All are files of the mod folder, and
- * a board without one keeps the base board's picture:
+ * a board without one keeps the base board's picture. w3n is what the board says they start with (MBEXTINFO files):
  *
  *   data/w3n_logo.tex         the logo that starts a party and heads the pause screen
  *   data/w3n_card.tex         its card in the board picker: day and night (the back) side by side, 512x256
@@ -8,13 +8,12 @@
  *
  * The files: "RPIC" (result_picture.c), width and height (big-endian 16 bit), RGB5A3 texels as the GameCube lays them
  * out; the logo is "CPIC", with 256 RGB5A3 colours between the size and its texels of a byte each, as MP6's logos are.
- * Sizes must be MP6's own. porting/village/menu_pictures.py makes Chrismouth's. The sign with the board's name needs
+ * Sizes must be MP6's own. The sign with the board's name needs
  * no file: it is lettered here (src/gx/ui/board_banner.cpp). */
 #include "dolphin.h"
 #include "game/animdata.h"
 #include "datadir_enum.h"
 
-#include "mod_board.h"
 #include "mp6_board_ext.h"
 #include "mp4_data.h" /* mod_file_read */
 
@@ -22,6 +21,7 @@
 #include <string.h>
 
 #define BP_HEAD 8
+#define BP_BOARD_NUM 6 /* MP6's party boards */
 #define LOGO_W 256
 #define LOGO_H 192
 #define LOGO_FIRST 68 /* board.bin: the logos of MP6's six party boards, in board order */
@@ -46,7 +46,7 @@ static int PictureRead(int board, const char *name, const char *magic, int w, in
     char path[48];
     int size;
 
-    snprintf(path, sizeof(path), "data/w3%d_%s.tex", board, name);
+    snprintf(path, sizeof(path), "%s_%s.tex", mbExtInfoGet(board)->files, name);
     size = mod_file_read(path, fileBuf, sizeof(fileBuf));
     if (size <= 0) return 0; /* the board has none */
     if (size != BP_HEAD + bytes || memcmp(fileBuf, magic, 4) || (fileBuf[4] << 8 | fileBuf[5]) != w || (fileBuf[6] << 8 | fileBuf[7]) != h) {
@@ -66,10 +66,10 @@ static u32 Be32(const unsigned char *p)
 int mp6_board_logo_has(void)
 {
     char path[48];
-    int n = mbExtActiveGet();
+    const MBEXTINFO *info = mbExtActiveInfo();
 
-    if (n < 0) return 0;
-    snprintf(path, sizeof(path), "data/w3%d_logo.tex", n);
+    if (info == NULL) return 0;
+    snprintf(path, sizeof(path), "%s_logo.tex", info->files);
     return mod_file_read(path, NULL, 0) > 0;
 }
 
@@ -78,15 +78,16 @@ int mp6_board_logo_has(void)
 void mp6_board_logo_patch(int dataNum, void *data)
 {
     unsigned char *anim = data, *bmp;
-    int dir = dataNum & ~0xFFFF, no = (dataNum & 0xFFFF) - LOGO_FIRST, n;
+    int dir = dataNum & ~0xFFFF, no = (dataNum & 0xFFFF) - LOGO_FIRST;
+    const MBEXTINFO *info;
 
-    if (no < 0 || no >= MOD_MP6_BOARD_NUM || (dir != DATA_board && dir != DATA_board_us) || anim == NULL) return;
-    n = mbExtActiveGet();
-    if (n < 0 || ModBoardBaseGet(n) != no || Be32(anim + 16) > 0x1000) return;
+    if (no < 0 || no >= BP_BOARD_NUM || (dir != DATA_board && dir != DATA_board_us) || anim == NULL) return;
+    info = mbExtActiveInfo();
+    if (info == NULL || info->base != no || Be32(anim + 16) > 0x1000) return;
     bmp = anim + Be32(anim + 16);
     /* 256 colours, and as many texels as ours: anything else is not the picture this expects */
     if ((bmp[1] & 0xF) != 3 || (((bmp[2] << 8 | bmp[3]) & 0x7FFF) != 256) || Be32(bmp + 8) != LOGO_W * LOGO_H) return;
-    if (!PictureRead(n, "logo", "CPIC", LOGO_W, LOGO_H, PAL_BYTES + LOGO_W * LOGO_H)) return;
+    if (!PictureRead(mbExtActiveGet(), "logo", "CPIC", LOGO_W, LOGO_H, PAL_BYTES + LOGO_W * LOGO_H)) return;
     memcpy(anim + Be32(bmp + 12), fileBuf + BP_HEAD, PAL_BYTES);
     memcpy(anim + Be32(bmp + 16), fileBuf + BP_HEAD + PAL_BYTES, LOGO_W * LOGO_H);
 }
@@ -104,7 +105,7 @@ ANIMDATA *mp6_menu_board_card(int n, ANIMDATA **cards)
     static ANIMBMP bmp;
     int w = pictureTbl[P_CARD].w, h = pictureTbl[P_CARD].h;
 
-    card = *cards[ModBoardBaseGet(n)];
+    card = *cards[mbExtInfoGet(n)->base];
     bmp = *card.bmp;
     card.bmp = &bmp;
     card.useNum = 0x4000; /* the models that show it count down when they go */
@@ -125,7 +126,7 @@ void mp6_menu_board_dress(int n, ANIMDATA **pictures)
     int slot, k;
 
     /* MP6's all back first: the next board may stand on another one's place */
-    for (slot = 0; slot < MOD_MP6_BOARD_NUM; slot++) {
+    for (slot = 0; slot < BP_BOARD_NUM; slot++) {
         for (k = P_DAY; k < P_NUM; k++) {
             ANIMBMP *bmp = PictureBmp(k, slot, pictures);
 
@@ -133,7 +134,7 @@ void mp6_menu_board_dress(int n, ANIMDATA **pictures)
         }
     }
     if (n >= 0) {
-        slot = ModBoardBaseGet(n);
+        slot = mbExtInfoGet(n)->base;
         for (k = P_DAY; k < P_NUM; k++) {
             ANIMBMP *bmp = PictureBmp(k, slot, pictures);
 
@@ -145,7 +146,7 @@ void mp6_menu_board_dress(int n, ANIMDATA **pictures)
 
                 if (bytes > P_BYTES) continue;
                 memcpy(own[k], bmp->data, bytes);
-                if (!mp6_board_sign_paint(own[k], bmp->sizeX, bmp->sizeY, ModBoardInfoGet(n)->name)) continue;
+                if (!mp6_board_sign_paint(own[k], bmp->sizeX, bmp->sizeY, mbExtInfoGet(n)->name)) continue;
 #else
                 continue;
 #endif

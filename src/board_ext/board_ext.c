@@ -28,6 +28,61 @@ void mbExtActiveSet(int no)
     }
 }
 
+static void (*boardList)(void);
+static const MBEXTINFO *boardInfo[MBEXT_BOARD_MAX];
+static BOOL boardReadF;
+
+void mbExtBoardsSet(void (*list)(void))
+{
+    boardList = list;
+}
+
+void mbExtBoardAdd(int no, const MBEXTINFO *info)
+{
+    boardInfo[no] = info;
+}
+
+void mbExtBoardsRead(void)
+{
+    memset(boardInfo, 0, sizeof(boardInfo));
+    boardReadF = TRUE;
+    if (boardList != NULL) {
+        boardList();
+    }
+}
+
+const MBEXTINFO *mbExtInfoGet(int no)
+{
+    if (!boardReadF) {
+        mbExtBoardsRead();
+    }
+    return no >= 0 && no < MBEXT_BOARD_MAX ? boardInfo[no] : NULL;
+}
+
+const MBEXTINFO *mbExtActiveInfo(void)
+{
+    return mbExtInfoGet(mbExtActiveGet());
+}
+
+BOOL mbExtActiveMissing(void)
+{
+    return mbExtActiveGet() >= 0 && mbExtActiveInfo() == NULL;
+}
+
+int mbExtPickerGet(void)
+{
+    int no;
+
+    for (no = 0; no < MBEXT_BOARD_MAX; no++) {
+        const MBEXTINFO *info = mbExtInfoGet(no);
+
+        if (info != NULL && info->picker != 0) {
+            return no;
+        }
+    }
+    return -1;
+}
+
 MBEXTBOARD *mbExtBoard(void)
 {
     return &board;

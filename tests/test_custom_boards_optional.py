@@ -5,12 +5,11 @@ import unittest
 from tools import build, native_mp4
 
 ROOT=Path(__file__).resolve().parents[1]
-BOARDS={*native_mp4.CUSTOM_BOARD_SOURCES,*build.CUSTOM_BOARD_SOURCES}
+BOARDS=set(native_mp4.CUSTOM_BOARD_SOURCES)
 BOARD_FILES=BOARDS|{'src/mp4/mod_board.h','src/mp4/god_face.h',*build.NO_CUSTOM_BOARD_SOURCES}
 
 # The boards' code by name, a board by name, or a board by its number.
-NAMES=re.compile(r'ModBoard\w*|MODBOARD\w*|mod_board\b|modw30\w*|mp6_ceremony_\w+|mp6_menu_board_\w+|mp6_board_logo_\w+|'
-                 r'mp6_result_picture\w*|mp6_result_board_name|GodEyes\w*|mp6_board_(?:banner|sign)_paint|boards/custom|'
+NAMES=re.compile(r'ModBoard\w*|MODBOARD\w*|mod_board\b|modw30\w*|mp6_ceremony_\w+|GodEyes\w*|boards/custom|'
                  r'(?i:aurora lane|chrismouth|backrooms)|\bw3\d\b')
 
 # What the port itself provides for them: an overlay number, and files data/w30.bin to w39.bin.
@@ -18,17 +17,9 @@ SLOT={'compat/decomp/include__ovl_table.h.patch','compat/decomp/src__game__charm
       'src/os/dll_bridge.c','compat/decomp/src__game__data.c.patch','include/mp4_data.h'}
 
 # Still to be moved to include/mp6_board_ext.h. Take a file out once it is done.
-PARTY='compat/decomp/src__REL__mdpartydll__mdparty.c.patch'
 CEREMONY='compat/decomp/src__REL__mdpresultdll__mdpresult.c.patch'
 LEFT={
-    PARTY: {'ModBoardFeaturedGet','ModBoardPendingSet','ModBoardPendingGet','ModBoardPickerMes','ModBoardDataDirGet',
-            'ModBoardBaseGet','mp6_menu_board_dress','mp6_menu_board_card','mod_board','modw30dll','w30','w39'},
-    CEREMONY: {'mp6_ceremony_'+n for n in ('open','hosted','line','bonus','star','rest','winner','cheer','hide','close')}
-              |{'mp6_result_board_name','mod_board','boards/custom'},
-    'compat/decomp/src__board__opening.c.patch': {'mp6_board_logo_has'},
-    'src/audio/costume_voice.c': {'mp6_board_logo_patch'},
-    'compat/decomp/src__REL__resultDll__player_results.c.patch': {'mp6_result_picture_show','mp6_result_picture_kill'},
-    'compat/decomp/src__REL__resultDll__team_results.c.patch': {'mp6_result_picture_show','mp6_result_picture_kill'},
+    CEREMONY: {'mp6_ceremony_'+n for n in ('open','hosted','line','bonus','star','rest','winner','cheer','hide','close')}|{'boards/custom'},
 }
 
 
