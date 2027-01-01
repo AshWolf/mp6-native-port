@@ -1712,7 +1712,7 @@ static void CurseExec(int buyer, int area)
     FxViewWide(&look, area == AREA_S ? STATION_PITCH : -38.0f, area == AREA_S ? STATION_VIEW : CURSE_VIEW, 30);
     switch (area) {
     case AREA_S:
-        Say("The Ztar's curse!\nA tornado flings rivals\noff the station!#");
+        Say("The Ztar's curse!\nA tornado flings rivals\nonto the inner ring!#");
         FxTornadoStart(&centre, STATION_TORNADO);
         for (p = 1; p <= 20; p++) {
             FxTornadoPose(p / 20.0f);
@@ -1728,10 +1728,12 @@ static void CurseExec(int buyer, int area)
         FxTornadoEnd();
         for (p = 0; p < GW_PLAYER_MAX; p++) {
             if (hitMask & (1 << p)) {
-                int to = 1 + mbRandMod(AREA_NUM - 1); /* a random other area */
+                /* The inner ring's last space (S16): 6 steps from the night road, either way round, where most
+                 * of the station is nearer. S15 is one farther, but a Star spot (user, 2027-01-01). */
+                s16 to = sd.inner[sd.innerNum - 1];
 
-                PlayerPlace(p, StopGet(to));
-                OSReport("[SPACE] curse station: player %d flung to the %s\n", p, areaName[to]);
+                PlayerPlace(p, to);
+                OSReport("[SPACE] curse station: player %d flung to %s\n", p, Name(to));
             }
         }
         FxLiftEnd(hitMask);
