@@ -3,9 +3,11 @@
 
 #include "game/gamework.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static MBEXTBOARD board;
+static MBEXTCEREMONY ceremony;
 
 static const u8 activeTag[MBEXT_WORK_OFS - 1] = { 'M', 'O', 'D' }; /* then the board's number */
 
@@ -69,6 +71,18 @@ BOOL mbExtActiveMissing(void)
     return mbExtActiveGet() >= 0 && mbExtActiveInfo() == NULL;
 }
 
+static int ResultNo(void)
+{
+    const char *test = getenv("MP6_TEST_RESULT_BOARD");
+
+    return test != NULL ? atoi(test) : mbExtActiveGet();
+}
+
+const MBEXTINFO *mbExtResultInfo(void)
+{
+    return mbExtInfoGet(ResultNo());
+}
+
 int mbExtPickerGet(void)
 {
     int no;
@@ -111,4 +125,46 @@ int mbExtNextPlayer(int playerNo)
 u32 mbExtLine(u32 mess, int *speakerNo)
 {
     return board.line != NULL ? board.line(mess, speakerNo) : mess;
+}
+
+MBEXTCEREMONY *mbExtCeremony(void)
+{
+    return &ceremony;
+}
+
+void mbExtCeremonyOpen(void *parent)
+{
+    const MBEXTINFO *info = mbExtResultInfo();
+
+    memset(&ceremony, 0, sizeof(ceremony));
+    if (info != NULL && info->ceremony != NULL) {
+        info->ceremony(ResultNo(), parent);
+    }
+}
+
+BOOL mbExtCeremonyPlainWindow(void)
+{
+    return ceremony.plainWindowF;
+}
+
+u32 mbExtCeremonyLine(u32 mess)
+{
+    return ceremony.line != NULL ? ceremony.line(mess) : mess;
+}
+
+void mbExtCeremonyMoment(int moment, int players, int num)
+{
+    if (ceremony.moment != NULL) {
+        ceremony.moment(moment, players, num);
+    }
+}
+
+void mbExtCeremonyEnd(void)
+{
+    void (*end)(void) = ceremony.end;
+
+    memset(&ceremony, 0, sizeof(ceremony));
+    if (end != NULL) {
+        end();
+    }
 }

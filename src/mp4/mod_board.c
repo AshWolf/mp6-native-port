@@ -108,6 +108,8 @@
 #include "mp6_board_ext.h"
 #include "mp4_board.h"
 #include "mp4_music.h"
+#include "../../mp4/boards/custom/awaken.h"
+#include "../../mp4/boards/custom/host.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -758,6 +760,7 @@ void ModBoardScan(void)
         ext[n].overlay = DLL_modw30dll;
         ext[n].dataDir = MOD_DATANUM(n, 0);
         ext[n].files = files[n];
+        ext[n].ceremony = AwakenHas(info) ? HostCeremony : NULL;
         mbExtBoardAdd(n, &ext[n]);
         count++;
     }

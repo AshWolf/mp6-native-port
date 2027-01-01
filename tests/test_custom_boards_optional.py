@@ -6,7 +6,7 @@ from tools import build, native_mp4
 
 ROOT=Path(__file__).resolve().parents[1]
 BOARDS=set(native_mp4.CUSTOM_BOARD_SOURCES)
-BOARD_FILES=BOARDS|{'src/mp4/mod_board.h','src/mp4/god_face.h',*build.NO_CUSTOM_BOARD_SOURCES}
+BOARD_FILES=BOARDS|{'src/mp4/mod_board.h','src/mp4/god_face.h'}
 
 # The boards' code by name, a board by name, or a board by its number.
 NAMES=re.compile(r'ModBoard\w*|MODBOARD\w*|mod_board\b|modw30\w*|mp6_ceremony_\w+|GodEyes\w*|boards/custom|'
@@ -15,12 +15,6 @@ NAMES=re.compile(r'ModBoard\w*|MODBOARD\w*|mod_board\b|modw30\w*|mp6_ceremony_\w
 # What the port itself provides for them: an overlay number, and files data/w30.bin to w39.bin.
 SLOT={'compat/decomp/include__ovl_table.h.patch','compat/decomp/src__game__charman.c.patch','src/mods/quick_play.c',
       'src/os/dll_bridge.c','compat/decomp/src__game__data.c.patch','include/mp4_data.h'}
-
-# Still to be moved to include/mp6_board_ext.h. Take a file out once it is done.
-CEREMONY='compat/decomp/src__REL__mdpresultdll__mdpresult.c.patch'
-LEFT={
-    CEREMONY: {'mp6_ceremony_'+n for n in ('open','hosted','line','bonus','star','rest','winner','cheer','hide','close')}|{'boards/custom'},
-}
 
 
 def named():
@@ -41,7 +35,7 @@ class CustomBoardsOptional(unittest.TestCase):
     maxDiff=None
 
     def test_the_core_names_no_board(self):
-        self.assertEqual(named(),LEFT,'the core asks a board through include/mp6_board_ext.h, without naming it')
+        self.assertEqual(named(),{},'the core asks a board through include/mp6_board_ext.h, without naming it')
 
     def test_left_out_of_the_build(self):
         def sources(**kw):
@@ -49,7 +43,7 @@ class CustomBoardsOptional(unittest.TestCase):
         full,without=sources(),sources(custom_boards=False)
         runtime={f'mp4/boards/custom/{n}' for n in native_mp4.BOARDS['custom']}
         self.assertEqual(full-without,BOARDS|runtime)
-        self.assertEqual(without-full,build.NO_CUSTOM_BOARD_SOURCES)
+        self.assertEqual(without-full,set())
 
 
 if __name__=='__main__':

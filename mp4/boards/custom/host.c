@@ -1,6 +1,6 @@
 /* The closing ceremony of a party on a board with somebody to wake (awaken.c): he looks in over the scenery, gives the
- * bonus Stars out in the hosts' place, and watches the winner. Called by mdpresult.c (compat/decomp patch); every
- * function does nothing after a party on another board. */
+ * bonus Stars out in the hosts' place, and watches the winner. HostCeremony is such a board's
+ * MBEXTINFO ceremony (include/mp6_board_ext.h). */
 #include "dolphin.h"
 #include "game/audio.h"
 #include "game/hu3d.h"
@@ -19,6 +19,7 @@
 #include "mp6_board_ext.h"
 #include "awaken.h"
 #include "host.h"
+#include "lines.h"
 
 #define SCALE 0.15f
 #define STAND_X -85.0f      /* both his eyes in the gap between the stage's clouds */
@@ -155,20 +156,23 @@ static void *ModelRead(const MODBOARDINFO *info, int n, int want)
     return NULL;
 }
 
-void mp6_ceremony_open(void *parent)
+static void CeremonyMoment(int moment, int players, int num);
+static void CeremonyEnd(void);
+
+void HostCeremony(int n, void *parent)
 {
-    const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* the ceremony alone, as after a party on w3n */
-    int n = test != NULL ? atoi(test) : mbExtActiveGet(), model, k;
-    const MODBOARDINFO *info = n >= 0 ? ModBoardInfoGet(n) : NULL;
+    const MODBOARDINFO *info = ModBoardInfoGet(n);
+    MBEXTCEREMONY *ceremony = mbExtCeremony();
     HU3D_MODEL *m;
     void *data;
+    int model = GodModel(info), k;
 
     mdl = eyes = HU3D_MODELID_NONE;
     proc = NULL;
     hostF = cheerF = FALSE;
     standX = STAND_X;
     standY = STAND_Y;
-    if (info == NULL || !AwakenHas(info) || (model = GodModel(info)) < 0) {
+    if (model < 0) {
         return;
     }
     data = ModelRead(info, n, model);
@@ -209,21 +213,17 @@ void mp6_ceremony_open(void *parent)
     Hu3DModelAttrSet(eyes, HU3D_ATTR_DISPOFF);
     proc = HuPrcChildCreate(HostProc, 200, 0x3000, 0, (HUPROCESS *)parent);
     OSReport("[HOST] closing ceremony: he is there (%d arms)\n", armNum);
-}
-
-int mp6_ceremony_hosted(void)
-{
-    return proc != NULL;
+    ceremony->plainWindowF = TRUE; /* he gives the Stars */
+    ceremony->moment = CeremonyMoment;
+    ceremony->end = CeremonyEnd;
+    LinesCeremony(n);
 }
 
 /* Before the bonus Stars: the hosts make room, he rises and looks at everyone. */
-void mp6_ceremony_bonus(int left, int right)
+static void Rise(void)
 {
-    if (proc == NULL) {
-        return;
-    }
-    hostMdl[0] = left;
-    hostMdl[1] = right;
+    hostMdl[0] = mdresultHostModelGet(0);
+    hostMdl[1] = mdresultHostModelGet(1);
     hostF = TRUE;
     Hu3DModelAttrReset(mdl, HU3D_ATTR_DISPOFF);
     Hu3DModelAttrReset(eyes, HU3D_ATTR_DISPOFF);
@@ -237,7 +237,7 @@ void mp6_ceremony_bonus(int left, int right)
 }
 
 /* A bonus Star is about to go to someone (mask 0), or went: mask has the players' bits, num is how many can win. */
-void mp6_ceremony_star(int goneF, int mask, int num)
+static void Star(int goneF, int mask, int num)
 {
     int i, n = 0;
 
@@ -256,44 +256,41 @@ void mp6_ceremony_star(int goneF, int mask, int num)
     }
 }
 
-void mp6_ceremony_rest(void)
+static void Rest(void)
 {
     mode = 0;
     lookTo = liftTo = smileTo = 0.0f;
 }
 
-/* The stage sinks away and they fly round before him. */
-void mp6_ceremony_winner(void)
+static void CeremonyMoment(int moment, int players, int num)
 {
-    if (proc != NULL) {
-        hostF = FALSE;
-        mode = 3;
-        smileTo = 0.0f;
+    switch (moment) {
+        case MBEXT_CEREMONY_BONUS:
+            Rise();
+            break;
+        case MBEXT_CEREMONY_STAR_ASK:
+        case MBEXT_CEREMONY_STAR_GIVE:
+            Star(moment == MBEXT_CEREMONY_STAR_GIVE, players, num);
+            break;
+        case MBEXT_CEREMONY_STAR_DONE:
+            Rest();
+            break;
+        case MBEXT_CEREMONY_SPIN: /* before him */
+            hostF = FALSE;
+            mode = 3;
+            smileTo = 0.0f;
+            break;
+        case MBEXT_CEREMONY_WINNER:
+            Rest();
+            cheerF = TRUE;
+            smileTo = 1.0f;
+            break;
     }
 }
 
-/* One is left. */
-void mp6_ceremony_cheer(void)
+static void CeremonyEnd(void)
 {
-    mp6_ceremony_rest();
-    cheerF = TRUE;
-    smileTo = 1.0f;
-}
-
-void mp6_ceremony_hide(void)
-{
-    if (proc != NULL) {
-        Hu3DModelAttrSet(mdl, HU3D_ATTR_DISPOFF);
-        Hu3DModelAttrSet(eyes, HU3D_ATTR_DISPOFF);
-    }
-}
-
-void mp6_ceremony_close(void)
-{
-    if (proc != NULL) {
-        HuPrcKill(proc);
-        Hu3DModelKill(eyes);
-        Hu3DModelKill(mdl);
-        proc = NULL;
-    }
+    HuPrcKill(proc);
+    Hu3DModelKill(eyes);
+    Hu3DModelKill(mdl);
 }

@@ -1,6 +1,7 @@
 /* include/mp6_board_ext.h against the real src/board_ext/board_ext.c and the patched game/gamework.c:
  *   - with nothing registered, and after the core clears the table, every answer is MP6's own;
  *   - the list of boards: read again when asked, and a party on a board that has gone is missing;
+ *   - the ceremony: only a board that has a part in it fills its table, and the end, which comes once, empties it;
  *   - which custom board the party is on is kept in 4 bytes of GwSystem.boardWork and nowhere else;
  *   - a party on a custom board leaves MP6's records alone, one on an MP6 board does not.
  * Built and run by tests/test_board_ext.py. */
@@ -47,6 +48,29 @@ static void Defaults(void)
 }
 
 static const MBEXTINFO plain = { "Plain", 0, 1, 133, 0x5000000, "data/a" }, card = { "Card", 77, 3, 133, 0x5030000, "data/b" };
+static int ceremonyNo, moments, ends;
+static void Moment(int moment, int players, int num) { moments += moment * 100 + players * 10 + num; }
+static void End(void) { ends++; }
+static u32 Louder(u32 mess) { return mess + 5; }
+
+static void Ceremony(int no, void *parent)
+{
+    ceremonyNo = parent == &ceremonyNo ? no : -1;
+    mbExtCeremony()->plainWindowF = TRUE;
+    mbExtCeremony()->line = Louder;
+    mbExtCeremony()->moment = Moment;
+    mbExtCeremony()->end = End;
+}
+
+static const MBEXTINFO guest = { "Guest", 0, 1, 133, 0x5060000, "data/c", Ceremony };
+
+static void CeremonyEmpty(void)
+{
+    CHK(!mbExtCeremonyPlainWindow() && mbExtCeremonyLine(7) == 7);
+    mbExtCeremonyMoment(MBEXT_CEREMONY_STAR_GIVE, 3, 4);
+    mbExtCeremonyEnd();
+}
+
 static int listNum;
 static BOOL goneF;
 
@@ -54,6 +78,7 @@ static void List(void)
 {
     listNum++;
     mbExtBoardAdd(1, &plain);
+    mbExtBoardAdd(6, &guest);
     if (!goneF) mbExtBoardAdd(3, &card);
 }
 
@@ -74,6 +99,22 @@ static void Boards(void)
     goneF = TRUE;
     mbExtBoardsRead();
     CHK(listNum == 2 && mbExtPickerGet() == -1 && mbExtActiveMissing());
+    mbExtActiveSet(-1);
+    mbExtCeremonyOpen(&ceremonyNo);
+    CeremonyEmpty(); /* an MP6 board */
+    mbExtActiveSet(1);
+    mbExtCeremonyOpen(&ceremonyNo);
+    CeremonyEmpty(); /* a custom board with no part in it */
+    CHK(ceremonyNo == 0 && moments == 0 && ends == 0);
+    mbExtActiveSet(6);
+    mbExtCeremonyOpen(&ceremonyNo);
+    CHK(ceremonyNo == 6 && mbExtCeremonyPlainWindow() && mbExtCeremonyLine(7) == 12);
+    mbExtCeremonyMoment(MBEXT_CEREMONY_STAR_GIVE, 3, 4);
+    CHK(moments == MBEXT_CEREMONY_STAR_GIVE * 100 + 34);
+    mbExtCeremonyEnd();
+    CHK(ends == 1);
+    CeremonyEmpty();
+    CHK(ends == 1 && moments == MBEXT_CEREMONY_STAR_GIVE * 100 + 34);
     mbExtActiveSet(-1);
 }
 

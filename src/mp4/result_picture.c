@@ -31,8 +31,7 @@ void mp6_result_picture_kill(void);
  * priority and draw number), 0 otherwise. */
 int mp6_result_picture_show(int nightF)
 {
-    const char *test = getenv("MP6_TEST_RESULT_BOARD"); /* the screen alone, as on that custom board */
-    const MBEXTINFO *info = mbExtInfoGet(test != NULL ? atoi(test) : mbExtActiveGet());
+    const MBEXTINFO *info = mbExtResultInfo();
     unsigned char head[RP_HEAD], *file;
     char path[48];
     int size, w, h;
@@ -110,8 +109,7 @@ void mp6_result_board_name(void *bmpData, int width, int height, int dataFmt, in
 {
 #ifndef MP6_HEADLESS_BUILD
     extern int mp6_board_banner_paint(void *plate, const char *name);
-    const char *test = getenv("MP6_TEST_RESULT_BOARD");
-    const MBEXTINFO *info = mbExtInfoGet(test != NULL ? atoi(test) : mbExtActiveGet());
+    const MBEXTINFO *info = mbExtResultInfo();
 
     if (info == NULL || width != 136 || (dataFmt & 0xF) != 1 || boardNo < 0 || (boardNo + 1) * 40 > height) {
         return;

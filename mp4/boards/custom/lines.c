@@ -29,7 +29,6 @@
 
 #include "../../../src/mp4/mod_board.h"
 #include "../../../src/mp4/mp4_board.h"
-#include "host.h"
 #include "lines.h"
 #include "shy_guy.h"
 
@@ -137,7 +136,7 @@ static void Unescape(char *s)
     *out = '\0';
 }
 
-static void LinesRead(void)
+static void LinesRead(int n)
 {
     char path[48];
     char *at, *next;
@@ -145,10 +144,7 @@ static void LinesRead(void)
 
     lineNum = 0;
     hostF = keeperF = loudF = FALSE;
-    if (mbExtActiveGet() < 0) {
-        return;
-    }
-    sprintf(path, "data/%s_lines.txt", ModBoardInfoGet(mbExtActiveGet())->id);
+    sprintf(path, "data/%s_lines.txt", ModBoardInfoGet(n)->id);
     len = mod_file_read(path, text, FILE_MAX);
     if (len < 0) {
         return;
@@ -334,19 +330,17 @@ static u32 Aloud(u32 mess)
     return (u32)(uintptr_t)buf;
 }
 
-u32 mp6_ceremony_line(u32 mess)
+static u32 CeremonyLine(u32 mess)
 {
-    static BOOL readF;
-
-    if (!mp6_ceremony_hosted()) {
-        readF = FALSE;
-        return mess;
-    }
-    if (!readF) {
-        LinesRead();
-        readF = TRUE;
-    }
     return Aloud(Replace(mess, NULL));
+}
+
+void LinesCeremony(int n)
+{
+    LinesRead(n);
+    if (lineNum > 0 || loudF) {
+        mbExtCeremony()->line = CeremonyLine;
+    }
 }
 
 /* ---- The opening's host ---- */
@@ -400,7 +394,7 @@ void LinesCreate(void)
 {
     const char *words;
 
-    LinesRead();
+    LinesRead(mbExtActiveGet());
     if (lineNum > 0) {
         mbExtBoard()->line = BoardLine;
     }
