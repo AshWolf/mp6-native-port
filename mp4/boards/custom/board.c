@@ -96,6 +96,7 @@ typedef struct {
     u8 starCount;
     u8 starOrder[CUSTOM_STAR_MAX];
     u8 script[BOARD_SCRIPT_SAVE_SIZE]; /* the board script's own bytes */
+    u8 booMet;                         /* boo.c: bit per player, met tonight */
 } CUSTOMWORK;
 typedef char CustomWorkSizeCheck[sizeof(CUSTOMWORK) <= GW_BOARD_WORK_SIZE - MOD_BOARD_WORK_OFS ? 1 : -1];
 
@@ -2186,7 +2187,7 @@ static void CustomCreate(void)
     if (!scriptF) {
         mbev_MasuHatenaSet(CustomMasuHatena); /* a script sets its own */
     }
-    BooCreate(boardInfo);
+    BooCreate(boardInfo, !scriptF, &work->booMet);
     PresentCreate(boardInfo);
     if (getenv("MP6_MOD_TEST_ORBS") != NULL) {
         OrbOddsTest();

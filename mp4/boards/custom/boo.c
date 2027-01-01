@@ -44,6 +44,8 @@ static s16 booSpace;
 static HuVecF door, at;
 static MBMODELID boo = MB_MODEL_NONE;
 static BOOL awayF; /* a meeting has it */
+static BOOL onceF; /* boo_once */
+static u8 *metMask; /* bit per player: met tonight; saved with the party */
 static float size, facing, home;
 static int tick;
 
@@ -68,6 +70,7 @@ static void WaitExec(OMOBJ *obj)
         return;
     }
     if (GwSystem.curTime == 0) {
+        *metMask = 0;
         mbObjDispSet(boo, FALSE);
         size = 0.0f;
         return;
@@ -149,17 +152,27 @@ void BooMeet(int playerNo, s16 masuId)
     mbWipeDissolveFadeIn(); /* or the still picture stays over the board while the player walks on */
 }
 
-/* mbev_MasuMoveEndSet: after each step, the last one included. */
-static int MoveEnd(int playerNo, s16 masuId)
+void BooStep(int playerNo, s16 masuId)
 {
-    if (masuId == booSpace && GwSystem.curTime != 0) {
+    if (masuId > 0 && masuId == booSpace && GwSystem.curTime != 0) {
+        if (onceF && (*metMask >> playerNo) & 1) {
+            OSReport("[BOO] player %d passes again tonight: nothing\n", playerNo);
+            return;
+        }
+        *metMask |= 1 << playerNo;
         OSReport("[BOO] player %d on space %d, turn %d\n", playerNo, masuId, GwSystem.turnNo);
         BooMeet(playerNo, masuId);
     }
+}
+
+/* mbev_MasuMoveEndSet: after each step, the last one included. */
+static int MoveEnd(int playerNo, s16 masuId)
+{
+    BooStep(playerNo, masuId);
     return 0;
 }
 
-void BooCreate(const MODBOARDINFO *info)
+void BooCreate(const MODBOARDINFO *info, BOOL hookF, u8 *met)
 {
     float best = 200.0f;
     int num = mbMasuRawNumGet(), i;
@@ -167,6 +180,8 @@ void BooCreate(const MODBOARDINFO *info)
     booSpace = 0;
     boo = MB_MODEL_NONE;
     awayF = FALSE;
+    onceF = info->booOnceF;
+    metMask = met;
     size = 0.0f;
     tick = 0;
     mp6_boo_at = NULL;
@@ -208,6 +223,8 @@ void BooCreate(const MODBOARDINFO *info)
         home = facing = Facing(pos.x - door.x, pos.z - door.z);
         at = door;
         omAddObjEx(mbObjMan, 0x100, 0, 0, -1, WaitExec);
-        mbev_MasuMoveEndSet(MoveEnd);
+        if (hookF) {
+            mbev_MasuMoveEndSet(MoveEnd);
+        }
     }
 }

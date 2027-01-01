@@ -41,6 +41,7 @@
  *   SPACE_TEST_COINS=n       every player starts with n coins
  *   SPACE_TEST_CURSE=S|R|A|M CPUs curse that planet
  *   SPACE_TEST_PLACE=<n>     every player starts on MP6 space n (1-based)
+ *   SPACE_TEST_PLACE_EVERY=1 ...and is put back there each round
  *   SPACE_TEST_STAR=<n>      the first Star is star spot n (0-7, sidecar order)
  *   SPACE_TEST_TURNED=1      the station starts half a turn round
  *   SPACE_TEST_TRAP=boble|bomhei  every road space that takes one starts with that orb on it,
@@ -73,6 +74,7 @@
 #include "../../../src/mp4/mp4_board.h"
 #include "board_script.h"
 #include "space_fx.h"
+#include "boo.h"
 
 extern void mbStarMasuNextSet(int masuId);
 extern void mbStarMasuFuncSet(void (*func)(void));
@@ -158,6 +160,7 @@ typedef struct {
     s16 pinned[4][2];            /* space, 1 DK / 2 Bowser */
     int pinnedNum;
     s16 terra; /* the terraformer's space, 0 if none */
+    s16 gadd[4]; /* who runs it, as built: x y z, yaw */
     int priceZtar, priceShuttle, priceShuttleStar; /* ...Star: the ride to the Star's area */
     s16 planet[AREA_NUM][4];     /* the scenery planets: centre x y z, radius */
     s16 travel[AREA_NUM];        /* the space whose passing offers an area's other way to travel; 0: none */
@@ -511,6 +514,7 @@ static BOOL SidecarRead(void)
         s16 v[5];
 
         sd.terra = JsonNumsKey(text, end, "terraformer", v, 5) == 5 ? v[0] + 1 : 0;
+        memcpy(sd.gadd, &v[1], sizeof(sd.gadd));
     }
     if (JsonGet(text, end, "travel", &vb, &ve)) {
         int a;
@@ -1099,6 +1103,7 @@ static void RoadDaySetup(void)
 /* mbev_TurnStartSet: each round's start. After a dawn, Lakitu's fee. */
 static void SpaceTurnStart(void)
 {
+    static BOOL placeF;
     int p;
 
     FxAmbientStart(sd.planet);
@@ -1113,13 +1118,16 @@ static void SpaceTurnStart(void)
             }
             OSReport("[SPACE] test: every player has %d coins\n", atoi(v));
         }
-        v = getenv("SPACE_TEST_PLACE");
-        if (v != NULL) {
-            for (p = 0; p < GW_PLAYER_MAX; p++) {
-                PlayerPlace(p, (s16)atoi(v));
-            }
-            OSReport("[SPACE] test: every player starts on space %d\n", atoi(v));
+        placeF = TRUE;
+    }
+    if (placeF && getenv("SPACE_TEST_PLACE") != NULL) {
+        int id = atoi(getenv("SPACE_TEST_PLACE"));
+
+        placeF = TestF("SPACE_TEST_PLACE_EVERY");
+        for (p = 0; p < GW_PLAYER_MAX; p++) {
+            PlayerPlace(p, (s16)id);
         }
+        OSReport("[SPACE] test: every player starts on space %d\n", id);
     }
 
     for (p = 0; p < GW_PLAYER_MAX; p++) {
@@ -2342,6 +2350,49 @@ static void WeatherOrbSprung(void)
     WeatherExec(owner, area, p, "A storm trap springs!");
 }
 
+/* Professor E. Gadd, who runs the shop (user, 2027-01-01): the game's own, as he comes to work in his Garage. */
+#define DATA_GADD 0x100000
+#define GADD_SCALE 1.0f
+#define GADD_FACE 14 /* his picture in the message window; words beside one start with four fixed spaces */
+#define GADD_IDLE 1
+#define GADD_BUSY 5 /* shows off the machine beside him */
+#define GADD_HAPPY 2 /* hops about, bent double */
+extern int mbBGRead(int dataNum);
+extern void mbBGReadWait(int readId);
+static s16 gaddMdl = -1;
+
+static void GaddMotion(int no)
+{
+    if (gaddMdl >= 0) {
+        mbObjMotionShiftSet(gaddMdl, no, 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+    }
+}
+
+static void GaddCreate(void)
+{
+    int mot[6] = { DATA_GADD | 1, DATA_GADD | 2, DATA_GADD | 3, DATA_GADD | 4, DATA_GADD | 5, -1 };
+    int read;
+
+    gaddMdl = -1;
+    if (sd.terra <= 0) {
+        return;
+    }
+    read = mbBGRead(DATA_GADD);
+    if (read != -1) {
+        mbBGReadWait(read);
+    }
+    gaddMdl = mbObjCreate(DATA_GADD, mot, FALSE);
+    HuDataDirClose(DATA_GADD);
+    if (gaddMdl < 0) {
+        return;
+    }
+    mbObjLayerSet(gaddMdl, 3);
+    mbObjPosSet(gaddMdl, sd.gadd[0], sd.gadd[1], sd.gadd[2]);
+    mbObjRotSet(gaddMdl, 0.0f, sd.gadd[3], 0.0f);
+    mbObjScaleSet(gaddMdl, GADD_SCALE, GADD_SCALE, GADD_SCALE);
+    mbObjMotionSet(gaddMdl, getenv("SPACE_TEST_GADD") != NULL ? atoi(getenv("SPACE_TEST_GADD")) : GADD_IDLE, HU3D_MOTATTR_LOOP);
+}
+
 static void WeatherOrbsSet(BOOL onF)
 {
     char text[160];
@@ -2390,7 +2441,8 @@ static void TerraOffer(int p)
     mbMoveNumDispSet(p, FALSE);
     FaceCamera(p);
     mbAudFXPlay(MSM_SE_BRD00_SHOP_OPEN);
-    mbWinCreateChoice(2, Mes("Storms for sale!\nI make the weather around here.\nWant to see my orbs?\n{Yes___|No"), -1, 0);
+    GaddMotion(GADD_BUSY);
+    mbWinCreateChoice(2, Mes("____Heh heh! My machines can\n____make any weather you like.\n____Want to see my storm orbs?\n____{Yes___|No"), GADD_FACE, 0);
     if (GwPlayer[p].comF) {
         if (want >= 0) {
             mbComChoiceLeftSet();
@@ -2403,10 +2455,15 @@ static void TerraOffer(int p)
         mp6_event_post("space.terra", p, "orbs");
         i = mbev_ShopSell(p, no, cost, WORB_NUM, want);
         if (i >= 0) {
-            OSReport("[SPACE] terraformer: player %d buys the %s for %d of %d coins\n", p, worb[shelf[i]].name, cost[i], coins);
+            OSReport("[SPACE] terraformer: player %d buys the %s for %d of %d coins\n", p,
+                i < WORB_NUM ? worb[shelf[i]].name : "Mushroom", coins - mbPlayerCoinGet(p), coins);
             mp6_event_post("space.terra", p, "buy");
+            GaddMotion(GADD_HAPPY);
+            mbWinCreate(2, Mes("____Splendid! Do tell me\n____how it works out!#"), GADD_FACE);
+            mbWinTopWait();
         }
     }
+    GaddMotion(GADD_IDLE);
     mbMoveNumDispSet(p, TRUE);
 }
 
@@ -2429,6 +2486,7 @@ static int SpaceMoveEnd(int playerNo, s16 id)
             return 0;
         }
     }
+    BooStep(playerNo, id);
     if (id > 0 && sd.terra == id) {
         TerraOffer(playerNo);
         return 0;
@@ -2635,6 +2693,7 @@ BOOL SpaceScriptCreate(const BOARDSCRIPTCTX *c)
     MoversCreate();
     FxInit();
     HostsCreate();
+    GaddCreate();
     PinnedApply();
     ShopsCheck();
     if (!nightF) {

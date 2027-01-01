@@ -651,6 +651,8 @@ static void IniRead(MODBOARDINFO *info)
             info->vertexLight = atoi(value) != 0;
         } else if (strcmp(key, "boo") == 0) {
             info->booF = sscanf(value, "%f %f", &info->boo[0], &info->boo[1]) == 2;
+        } else if (strcmp(key, "boo_once") == 0) {
+            info->booOnceF = atoi(value) != 0;
         } else if (strcmp(key, "present") == 0) {
             if (sscanf(value, "%f %f | %d %d", &info->present[0], &info->present[1], &info->presentFile, &info->presentFileNum) != 4) {
                 info->presentFileNum = 0;
