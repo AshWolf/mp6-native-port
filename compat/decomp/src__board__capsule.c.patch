@@ -262,7 +262,7 @@
 -        GXSetArray(GX_VA_TEX0, effP->st, sizeof(HuVec2f));
 +        mp6_gxarray_bind_span(GX_VA_TEX0, effP->st,
 +            effP->num * 4 * sizeof(HuVec2f), sizeof(HuVec2f));
-@@ -8539,0 +8649,30 @@
+@@ -8539,0 +8649,55 @@
 +
 +/* Custom boards (mp4/boards/custom): fills an empty slot of the orb table (8, 9 self; 14, 18, 19 land; 26-29 pass) with an
 + * orb like `likeNo` (its use, look on a space and colour), with its own item model, name, description and price.
@@ -292,4 +292,29 @@
 +void mbCapCustomChanceSet(int (*hook)(int capsuleNo, int playerNo))
 +{
 +    capsuleCustomChance = hook;
++}
++
++/* STARLIT: the rings that spread from the space the orb picker stands on, for a board script that picks a space too. */
++void mbCapHiliteSet(BOOL onF)
++{
++    if (!onF) {
++        CapEffHiliteKill();
++    } else if (capEffHiliteOMObj == NULL) {
++        CapEffHiliteCreate();
++    }
++}
++
++/* One ring on a space; scale 1 is the picker's own size. */
++void mbCapHiliteAdd(int masuId, float scale, GXColor color)
++{
++    HuVecF pos, rot, size = capsuleMasuSelectRotTbl[1];
++
++    mbMasuPosGet((s16)masuId, &pos);
++    mbMasuRotGet((s16)masuId, &rot);
++    pos.y += 3.0f;
++    rot.x += capsuleMasuSelectRotTbl[0].x;
++    rot.y += capsuleMasuSelectRotTbl[0].y;
++    rot.z += capsuleMasuSelectRotTbl[0].z;
++    size.z *= scale;
++    CapEffHiliteAdd(pos, rot, size, 1, 18, 1, 2, color);
 +}

@@ -40,6 +40,7 @@ extern void mbWipeDissolveFadeOut(void);
 #define DATA_CHOMP 0xDD0020        /* w04.bin: board 4's Chain Chomp */
 #define DATA_CHOMP_MOT_A 0xDD0021
 #define DATA_CHOMP_MOT_B 0xDD0022
+#define DATA_MARK 0x0C0025         /* capsule.bin: the marker on the space an orb is about to be thrown at */
 #define DATA_LAKITU 0x600039       /* m637.bin: Lakitu with his fishing rod (it has no animation) */
 #define DATA_TEX_BALL 0x0C002A     /* capsule.bin: a round ball, and a soft puff */
 #define DATA_TEX_PUFF 0x0C0031
@@ -122,15 +123,13 @@ static float hostYaw[HOST_NUM];
 static BOOL hostActF[HOST_NUM];
 static int hostTick;
 static BOOL markF;
-static HuVecF markPos;
-static int markTick;
-static float markScale;
-static s16 markMdl; /* 0: not there */
-static HuVecF markFrom;
-static BOOL markGlideF;
-static float markNow, markSpin; /* its size on the way to markScale, and how far its dots have turned */
-static int markLock = -1;      /* ticks since it was stopped */
+static int markMasu, markTick;
+static int markLock = -1;        /* ticks since it was stopped */
+static float markScale, markNow; /* its size, and where it is on the way to it */
+static s16 markMdl;              /* 0: not there */
 
+extern void mbCapHiliteSet(BOOL onF); /* capsule.c, patched in */
+extern void mbCapHiliteAdd(int masuId, float scale, GXColor color);
 static void TravelCmd(int argc, const char *const *argv);
 static void LifeTick(void);
 static void Ring(const HuVecF *at, float y, float radius, float out, u8 r, u8 g, u8 b);
@@ -537,56 +536,29 @@ static void AmbTick(void)
     }
 }
 
-/* The target: a ring round the space, open so that the space shows (the board's own model), and dots that circle outside
- * it and close in on each space it comes to. It hops to a space next door, pops up anew on one further off, and beats. */
-#define MARK_GLIDE 7     /* ticks */
-#define MARK_NEAR 620.0f /* further than this is a jump */
-#define MARK_SIZE 1.4f   /* the model is 100 to the ring's edge and open for 60; a space's disc is 75 */
-#define MARK_LOCK 22     /* ticks it takes to snap shut when it is stopped */
-#define MARK_DOTS 14     /* white and gold by turns; they live two ticks, so nothing is left behind */
+/* The target: what MP6 marks a space with when an orb is thrown (capsule.c CapEffMasuOkPosSet, CapEffHiliteAdd): the
+ * turning marker, which grows anew on each space, and rings of light that spread from it. */
+#define MARK_RING 19 /* ticks between two rings, as there */
 
 static void MarkTick(void)
 {
-    float k = markTick < MARK_GLIDE ? Ease((markTick + 1.0f) / MARK_GLIDE) : 1.0f;
-    float size, spin = 3.0f, wide = markTick < 8 ? 1.0f - markTick / 8.0f : 0.0f;
-    int i;
-    HuVecF pos = markPos;
+    static const GXColor color = { 255, 255, 192, 255 };
+    float size = markTick < 5 ? 0.2f * (markTick + 1) : 1.0f;
 
     if (markMdl <= 0) {
         return;
     }
     markNow += (markScale - markNow) * 0.15f;
-    size = MARK_SIZE * markNow;
-    if (markLock >= 0) { /* wide open, then shut, in a whirl that runs out */
-        float w = markLock < MARK_LOCK ? (float)markLock / MARK_LOCK : 1.0f;
-
-        size *= 1.0f + 0.6f * (1.0f - w) * (1.0f - w) + 0.05f * sinf(markLock * 0.3f) * w;
-        spin = 2.0f + 22.0f * (1.0f - w);
-        wide = (1.0f - w) * (1.0f - w);
+    if (markLock >= 0) { /* stopped: three rings at once, and a beat */
+        if (markLock < 18 && markLock % 6 == 0) {
+            mbCapHiliteAdd(markMasu, markNow * 1.4f, color);
+        }
+        size = markLock < 18 ? 1.0f + 0.35f * sinf(markLock * PI_F / 18.0f) : 1.0f;
         markLock++;
-    } else {
-        size *= 1.0f + 0.10f * sinf(markTick * 0.35f);
+    } else if (markTick % MARK_RING == 0) {
+        mbCapHiliteAdd(markMasu, markNow, color);
     }
-    if (markGlideF) {
-        pos.x = markFrom.x + (markPos.x - markFrom.x) * k;
-        pos.z = markFrom.z + (markPos.z - markFrom.z) * k;
-        pos.y = markFrom.y + (markPos.y - markFrom.y) * k + 110.0f * markNow * sinf(k * PI_F);
-        size *= 1.0f + 0.18f * sinf(k * PI_F);
-    } else if (k < 1.0f) {
-        size *= k * (1.0f + 0.7f * sinf(k * PI_F));
-    }
-    markSpin += spin;
-    if (markSpin >= 360.0f) {
-        markSpin -= 360.0f;
-    }
-    for (i = 0; i < MARK_DOTS; i++) {
-        float a = i * 2.0f * PI_F / MARK_DOTS + markSpin * PI_F / 180.0f;
-        float r = MARK_SIZE * markNow * 122.0f * (1.0f + 1.1f * wide);
-
-        Puff(LAYER_BALL, pos.x + r * cosf(a), pos.y + 30.0f, pos.z + r * sinf(a), 0.0f, 0.0f, 0.0f, 2, 58.0f * markNow, 0.0f,
-            255, i % 2 ? 250 : 200, i % 2 ? 240 : 30, 255);
-    }
-    mbObjPosSet(markMdl, pos.x, pos.y + 22.0f, pos.z);
+    size *= markNow;
     mbObjScaleSet(markMdl, size, size, size);
     markTick++;
 }
@@ -1616,43 +1588,41 @@ void FxHostAct(int no)
 
 /* ---- The target ---- */
 
-/* It beats until it is moved on or put away. */
-void FxTargetShow(int file, const HuVecF *pos, float scale)
+/* On a space, until it is moved on or put away. */
+void FxTargetShow(int masuId, float scale)
 {
+    HuVecF pos, rot;
+
     if (markMdl <= 0) {
-        markMdl = mbObjCreate(file, NULL, FALSE);
+        markMdl = mbObjCreate(DATA_MARK, NULL, TRUE);
         if (markMdl > 0) {
-            mbObjLayerSet(markMdl, 3);
-            mbObjScaleSet(markMdl, 0.01f, 0.01f, 0.01f);
+            mbObjAttrSet(markMdl, HU3D_MOTATTR_LOOP);
+            mbObjLayerSet(markMdl, 5);
         }
-        LayerGet(LAYER_LIGHT);
-        LayerGet(LAYER_BALL);
-        markF = FALSE;
+        mbCapHiliteSet(TRUE);
         markNow = scale;
-        markLock = -1;
     }
-    markGlideF = markF && hypotf(pos->x - markPos.x, pos->z - markPos.z) < MARK_NEAR;
-    markFrom = markPos;
-    markPos = *pos;
+    mbMasuPosGet(masuId, &pos);
+    mbMasuRotGet(masuId, &rot);
+    if (markMdl > 0) {
+        mbObjPosSet(markMdl, pos.x, pos.y + 10.0f, pos.z);
+        mbObjRotSet(markMdl, rot.x, rot.y, rot.z);
+        mbObjScaleSet(markMdl, 0.001f, 0.001f, 0.001f);
+    }
+    markMasu = masuId;
     markTick = 0;
+    markLock = -1;
     markScale = scale;
-    if (!markGlideF) {
-        Ring(pos, 30.0f, 60.0f * scale, 9.0f * scale, 255, 190, 90);
-    }
     markF = TRUE;
-    mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_TICK);
+    mbAudFXPlay(MSM_SE_BRD00_SPACE_CURSOR_VALID);
 }
 
-/* Stopped: it snaps shut on its space, and stays there at the size for a close view. */
+/* Stopped where it is, and ready for a close view. */
 void FxTargetLock(void)
 {
     markLock = 0;
-    markGlideF = FALSE;
-    markTick = MARK_GLIDE;
     markScale = 1.0f;
-    Ring(&markPos, 30.0f, 90.0f * markNow, 14.0f * markNow, 255, 120, 90);
-    Burst(LAYER_LIGHT, &markPos, 24, 20.0f * markNow, 90.0f * markNow, 0.6f, 255, 224, 120);
-    mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_STOP);
+    mbAudFXPlay(MSM_SE_BRD00_SPACE_SELECT_CONFIRM);
 }
 
 void FxTargetHide(void)
@@ -1661,6 +1631,7 @@ void FxTargetHide(void)
     if (markMdl > 0) {
         mbObjKill(markMdl);
         markMdl = 0;
+        mbCapHiliteSet(FALSE);
     }
 }
 

@@ -2081,8 +2081,7 @@ static void HostsCreate(void)
 #define AIM_DOWN 420.0f
 #define AIM_PITCH -50.0f
 #define AIM_CLOSE 2600.0f /* the space it stopped on */
-#define AIM_SIZE 1.25f
-#define AIM_FILE MOD_DATANUM(ctx.boardIndex, ctx.info->itemFile + 3) /* after the three orbs' */
+#define AIM_SIZE 1.7f
 #define AIM_HELP_X 236 /* between the station and the rings */
 #define AIM_HELP_Y 10
 #define AIM_COINS_MAX 50
@@ -2190,7 +2189,7 @@ static s16 AimRun(int p, int area, int coins)
                 at = 0;
             }
             mbMasuPosGet(route[at], &pos);
-            FxTargetShow(AIM_FILE, &pos, AIM_SIZE);
+            FxTargetShow(route[at], AIM_SIZE);
         }
         HuPrcVSleep();
         if (GwPlayer[p].comF ? at == want : t >= 10 && (HuPadBtnDown[GwPlayer[p].padNo] & PAD_BUTTON_A) != 0) {
