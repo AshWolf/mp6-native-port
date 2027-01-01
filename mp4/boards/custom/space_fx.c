@@ -40,7 +40,6 @@ extern void mbWipeDissolveFadeOut(void);
 #define DATA_CHOMP 0xDD0020        /* w04.bin: board 4's Chain Chomp */
 #define DATA_CHOMP_MOT_A 0xDD0021
 #define DATA_CHOMP_MOT_B 0xDD0022
-#define DATA_TARGET 0xDF0025       /* w05.bin: board 5's target board, 120 across, facing forwards */
 #define DATA_LAKITU 0x600039       /* m637.bin: Lakitu with his fishing rod (it has no animation) */
 #define DATA_TEX_BALL 0x0C002A     /* capsule.bin: a round ball, and a soft puff */
 #define DATA_TEX_PUFF 0x0C0031
@@ -536,20 +535,16 @@ static void AmbTick(void)
     }
 }
 
-/* The target: Castaway Bay's round target board, lying on the space. It glides to a space next door and pops up anew on
+/* The target: a ring round the space, open so that the space shows (the board's own model). It glides to a space next door and pops up anew on
  * one further off, and beats a little while it waits. */
 #define MARK_GLIDE 7     /* ticks */
 #define MARK_NEAR 620.0f /* further than this is a jump */
-#define MARK_SIZE 1.9f
-#define MARK_TILT -78.0f /* on its back, a little towards the camera */
-#define MARK_MID_Y 470.0f /* where the model has the middle of its face */
-#define MARK_MID_Z 105.0f
+#define MARK_SIZE 1.4f   /* the model is 100 to its edge and open for 60; a space's disc is 75 */
 
 static void MarkTick(void)
 {
     float k = markTick < MARK_GLIDE ? Ease((markTick + 1.0f) / MARK_GLIDE) : 1.0f;
     float size = MARK_SIZE * markScale * (1.0f + 0.05f * sinf(markTick * 0.25f));
-    float c, s;
     HuVecF pos = markPos;
 
     if (markMdl <= 0) {
@@ -562,11 +557,7 @@ static void MarkTick(void)
     } else {
         size *= k * (1.0f + 0.5f * sinf(k * PI_F));
     }
-    c = cosf(MARK_TILT * PI_F / 180.0f) * size;
-    s = sinf(MARK_TILT * PI_F / 180.0f) * size;
-    mbObjRotSet(markMdl, MARK_TILT, 0.0f, 0.0f);
-    mbObjPosSet(markMdl, pos.x, pos.y + 34.0f * markScale - (MARK_MID_Y * c - MARK_MID_Z * s),
-        pos.z - (MARK_MID_Y * s + MARK_MID_Z * c));
+    mbObjPosSet(markMdl, pos.x, pos.y + 22.0f, pos.z);
     mbObjScaleSet(markMdl, size, size, size);
     markTick++;
 }
@@ -834,7 +825,7 @@ void FxInit(void)
     markF = FALSE;
     markMdl = 0;
     mp6_console_register("travelfx",
-        "travelfx <out-tele|out-cannon|out-rock|out-ice|in-tele|in-fall|target|host|perfect|star> <player 0-3>", TravelCmd);
+        "travelfx <out-tele|out-cannon|out-rock|out-ice|in-tele|in-fall|host|perfect|star> <player 0-3>", TravelCmd);
     omAddObjEx(mbObjMan, 0x101, 0, 0, -1, FxExec);
 }
 
@@ -1597,20 +1588,12 @@ void FxHostAct(int no)
 /* ---- The target ---- */
 
 /* It beats until it is moved on or put away. */
-void FxTargetShow(const HuVecF *pos, float scale)
+void FxTargetShow(int file, const HuVecF *pos, float scale)
 {
     if (markMdl <= 0) {
-        markMdl = mbObjCreate(DATA_TARGET, NULL, FALSE);
+        markMdl = mbObjCreate(file, NULL, FALSE);
         if (markMdl > 0) {
-            HSF_DATA *hsf = Hu3DData[mbObjModelIDGet(markMdl)].hsf;
-            int i;
-
-            for (i = 0; hsf != NULL && i < hsf->materialNum; i++) {
-                hsf->material[i].vtxMode = 0; /* its own colours, as bright by night */
-            }
             mbObjLayerSet(markMdl, 3);
-            mbObjMotionTimeSet(markMdl, 0.0f); /* it can punch: held still */
-            mbObjMotionSpeedSet(markMdl, 0.0f);
             mbObjScaleSet(markMdl, 0.01f, 0.01f, 0.01f);
         }
         markF = FALSE;
@@ -2336,16 +2319,6 @@ static void TravelProc(void)
         FxTeleportIn(p);
     } else if (strcmp(travelWhat, "in-fall") == 0) {
         FxFallIn(p);
-    } else if (strcmp(travelWhat, "target") == 0) {
-        for (i = 0; i < 12; i++) {
-            mbMasuPosGet(GwPlayer[p].masuId + i % 6, &at);
-            FxTargetShow(&at, 1.0f);
-            FxWait(12);
-        }
-        mbMasuPosGet(GwPlayer[p].masuId + 2, &at);
-        FxTargetShow(&at, 1.0f);
-        FxWait(300);
-        FxTargetHide();
     } else if (strcmp(travelWhat, "perfect") == 0) {
         FxPerfect(p);
     } else if (strcmp(travelWhat, "star") == 0) {
