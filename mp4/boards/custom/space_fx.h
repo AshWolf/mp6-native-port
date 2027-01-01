@@ -51,7 +51,7 @@ void FxHostAct(int no);                                  /* a happy hop, about 3
 
 /* A bright target marker over a space: the first call makes it, later calls hop it on; never waits. ticks: how long
  * it will stay there. */
-void FxTargetShow(const HuVecF *pos, int ticks);
+void FxTargetShow(const HuVecF *pos, float scale); /* 1 for a view of one area */
 void FxTargetHide(void);
 
 /* Travel. All wait until done. After an Out the player is hidden; after an In they stand on their space. */

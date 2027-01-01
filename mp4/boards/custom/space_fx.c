@@ -124,6 +124,7 @@ static int hostTick;
 static BOOL markF;
 static HuVecF markPos;
 static int markTick;
+static float markScale;
 
 static void TravelCmd(int argc, const char *const *argv);
 static void LifeTick(void);
@@ -539,6 +540,7 @@ static void MarkTick(void)
     float k = 1.0f + 0.12f * sinf(markTick * 0.4f) + 1.2f * in;
     int i;
 
+    k *= markScale;
     for (i = 0; i < 18 + 10 + 1; i++) { /* the outer ring, the inner one, the middle */
         BOOL outerF = i < 18, middleF = i == 28;
         float a = outerF ? i * PI_F / 9.0f + markTick * 0.05f : (i - 18) * PI_F / 5.0f - markTick * 0.08f;
@@ -546,11 +548,11 @@ static void MarkTick(void)
         BOOL whiteF = !outerF && !middleF;
 
         Puff(LAYER_BALL, markPos.x + r * cosf(a), markPos.y + 30.0f, markPos.z + r * sinf(a), 0.0f, 0.0f, 0.0f, 2,
-            middleF ? 80.0f : 55.0f, 0.0f, 255, whiteF ? 250 : 45, whiteF ? 235 : 30, 255);
+            (middleF ? 80.0f : 55.0f) * markScale, 0.0f, 255, whiteF ? 250 : 45, whiteF ? 235 : 30, 255);
     }
     for (i = 0; i < 5; i++) {
-        Puff(LAYER_LIGHT, markPos.x, markPos.y + 130.0f + 120.0f * i, markPos.z, 0.0f, 0.0f, 0.0f, 2,
-            160.0f - 20.0f * i, 0.0f, 255, 220, 90, (u8)(240 - 30 * i));
+        Puff(LAYER_LIGHT, markPos.x, markPos.y + (130.0f + 120.0f * i) * markScale, markPos.z, 0.0f, 0.0f, 0.0f, 2,
+            (160.0f - 20.0f * i) * markScale, 0.0f, 255, 220, 90, (u8)(240 - 30 * i));
     }
     markTick++;
 }
@@ -1579,13 +1581,14 @@ void FxHostAct(int no)
 
 /* ---- The target ---- */
 
-void FxTargetShow(const HuVecF *pos, int ticks)
+/* It beats until it is moved on or put away. */
+void FxTargetShow(const HuVecF *pos, float scale)
 {
-    (void)ticks; /* it beats until it is moved on or put away */
     LayerGet(LAYER_LIGHT);
     LayerGet(LAYER_BALL);
     markPos = *pos;
     markTick = 0;
+    markScale = scale;
     markF = TRUE;
     mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_TICK);
 }
@@ -2301,11 +2304,11 @@ static void TravelProc(void)
     } else if (strcmp(travelWhat, "target") == 0) {
         for (i = 0; i < 12; i++) {
             mbMasuPosGet(GwPlayer[p].masuId + i % 6, &at);
-            FxTargetShow(&at, 12);
+            FxTargetShow(&at, 1.0f);
             FxWait(12);
         }
         mbMasuPosGet(GwPlayer[p].masuId + 2, &at);
-        FxTargetShow(&at, 300);
+        FxTargetShow(&at, 1.0f);
         FxWait(300);
         FxTargetHide();
     } else if (strcmp(travelWhat, "perfect") == 0) {

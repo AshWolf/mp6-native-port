@@ -223,6 +223,7 @@ static int moverHeld = -1; /* the shuttle, while an effect flies it */
 
 #define TEXT_YELLOW "\x1E\x07" /* window colours, as 0x1E + number */
 #define TEXT_PLAIN "\x1E\x08"
+#define TEXT_BUTTON_A "\x0E\x03" /* MP6's picture of the button, which follows the player's controller */
 
 static u32 Mes(const char *ascii)
 {
@@ -2071,11 +2072,18 @@ static void HostsCreate(void)
 }
 
 /* ---- Other ways to travel (user, 2027-01-01), each run by a Bob-omb and offered in passing, day and night ----
- * The station's teleporter and the airship's cannon, after Wario's Battle Canyon: pick an area, and a target runs
- * round its spaces until the player stops it. The more they pay, the slower it runs. The rings' asteroid and the
+ * The station's teleporter and the airship's cannon, after Wario's Battle Canyon: a target runs through the
+ * spaces of all the other areas until the player stops it. The more they pay, the slower it runs. The rings' asteroid and the
  * moons' ice meteor are free, and land the player on any space of any other area. The walk then goes on. */
 
-#define AIM_TIME 900 /* then it goes off by itself */
+#define AIM_TIME 900 /* then it goes off by itself, or after a round and a half if that is longer */
+#define AIM_VIEW 9500.0f /* the whole board, and how far its middle is moved up on the screen */
+#define AIM_DOWN 420.0f
+#define AIM_PITCH -50.0f
+#define AIM_CLOSE 2600.0f /* the space it stopped on */
+#define AIM_SIZE 1.7f
+#define AIM_HELP_X 166 /* between the station and the rings */
+#define AIM_HELP_Y 10
 #define AIM_COINS_MAX 50
 #define COM_STAR_COINS 20 /* what a CPU keeps for the Star it aims at */
 #define COM_AIM_COINS 5   /* the least a CPU pays for a shot, and the most */
@@ -2098,82 +2106,121 @@ static int ComAimMiss(int p, int coins)
     return (1 + (int)mbRandMod(3)) * (mbRandMod(2) ? 1 : -1);
 }
 
-/* The target runs round the area's spaces until the player presses A. The space it stopped on. */
-static s16 AimRun(int p, int dest, int coins)
+#define AIM_CLUMP_MIN 3 /* spaces in a row in one area */
+#define AIM_CLUMP_MAX 6
+#define AIM_ROUTE_MAX ((AREA_NUM - 1) * AREA_SPACE_MAX)
+
+/* A round of the target: every space of every other area once, in clumps (user, 2027-01-01). A clump is a few neighbours
+ * in walking order, so the player can see the next one coming; the clumps are cut and shuffled anew each round, and two in
+ * a row are never in the same area. from: the area the last round ended in, or -1. Returns how many spaces. */
+static int AimRoute(s16 *route, int area, int from)
 {
-    int n = sd.areaNum[dest], ticks = AimTicks(coins);
-    int at = (int)mbRandMod(n), t, want = -1;
-    HuVecF look;
+    struct { u8 area, first, num; } clump[AIM_ROUTE_MAX], c;
+    int start[AREA_NUM], num = 0, n = 0, a, i, k, tries;
 
-    AreaCentre(dest, &look);
-    FxViewSave();
-    FxViewWide(&look, dest == AREA_S ? STATION_PITCH : -50.0f, CURSE_VIEW, 30);
-    FxWait(40);
-    if (GwPlayer[p].comF) {
-        want = ListIndex(sd.area[dest], n, starMasu);
-        want = want < 0 ? (int)mbRandMod(n) : (want + ComAimMiss(p, coins) + n) % n;
+    for (a = 0; a < AREA_NUM; a++) {
+        int left = a == area ? 0 : sd.areaNum[a];
+
+        start[a] = sd.areaNum[a] > 0 ? (int)mbRandMod(sd.areaNum[a]) : 0;
+        for (i = 0; left > 0; i += k, left -= k) {
+            k = AIM_CLUMP_MIN + (int)mbRandMod(AIM_CLUMP_MAX - AIM_CLUMP_MIN + 1);
+            if (left - k < AIM_CLUMP_MIN) { /* no scrap at the end */
+                k = left <= AIM_CLUMP_MAX ? left : left - AIM_CLUMP_MIN;
+            }
+            clump[num].area = (u8)a;
+            clump[num].first = (u8)i;
+            clump[num++].num = (u8)k;
+        }
     }
-    for (t = 0; t < AIM_TIME; t++) {
-        if (t % ticks == 0) {
-            HuVecF pos;
+    for (tries = 0; tries < 200; tries++) {
+        BOOL sameF = FALSE;
 
-            at = (at + 1) % n;
-            mbMasuPosGet(sd.area[dest][at], &pos);
-            FxTargetShow(&pos, ticks);
-            mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_TICK);
+        for (i = num - 1; i > 0; i--) {
+            k = (int)mbRandMod(i + 1);
+            c = clump[i];
+            clump[i] = clump[k];
+            clump[k] = c;
+        }
+        for (i = 0; i < num; i++) {
+            sameF |= clump[i].area == (i > 0 ? clump[i - 1].area : from);
+        }
+        if (!sameF) {
+            break;
+        }
+    }
+    for (i = 0; i < num; i++) {
+        a = clump[i].area;
+        for (k = 0; k < clump[i].num; k++) {
+            route[n++] = sd.area[a][(start[a] + clump[i].first + k) % sd.areaNum[a]];
+        }
+    }
+    return n;
+}
+
+/* The target runs through every other area until the player presses A: where it stops is where they go, so the area is a
+ * matter of timing too (user, 2027-01-01). The whole board is in view, then the camera closes in on the space. */
+static s16 AimRun(int p, int area, int coins)
+{
+    s16 route[AIM_ROUTE_MAX];
+    int n = AimRoute(route, area, -1), ticks = AimTicks(coins), at = -1, t, want = -1, last, help = -1;
+    HuVecF pos = { 0.0f, 0.0f, AIM_DOWN };
+
+    if (GwPlayer[p].comF) { /* lets it run a little, so nobody waits for a whole round */
+        want = ListIndex(route, n, starMasu);
+        want = want < 0 ? (int)mbRandMod(n) : (want + ComAimMiss(p, coins) + n) % n;
+        at = (want + n - 10 - (int)mbRandMod(12)) % n;
+    }
+    last = n * ticks * 3 / 2; /* every space has had its turn */
+    last = last < AIM_TIME ? AIM_TIME : last;
+    mbStatusDispSetAll(FALSE); /* the areas are in the corners */
+    FxViewSave();
+    FxViewWide(&pos, AIM_PITCH, AIM_VIEW, 30);
+    FxWait(20);
+    if (!GwPlayer[p].comF) {
+        help = mbWinCreateHelp(Mes(TEXT_BUTTON_A " Stop the target"));
+        mbWinPosSet(help, AIM_HELP_X, AIM_HELP_Y);
+    }
+    for (t = 0; t < last; t++) {
+        if (t % ticks == 0) {
+            if (++at >= n) {
+                if (!GwPlayer[p].comF) {
+                    n = AimRoute(route, area, AreaOf(route[n - 1]));
+                }
+                at = 0;
+            }
+            mbMasuPosGet(route[at], &pos);
+            FxTargetShow(&pos, AIM_SIZE);
         }
         HuPrcVSleep();
-        if (GwPlayer[p].comF ? t >= 60 && at == want : (HuPadBtnDown[GwPlayer[p].padNo] & PAD_BUTTON_A) != 0) {
+        if (GwPlayer[p].comF ? at == want : t >= 10 && (HuPadBtnDown[GwPlayer[p].padNo] & PAD_BUTTON_A) != 0) {
             break;
         }
     }
     mbAudFXPlay(MSM_SE_BRD00_ROULETTE_CURSOR_STOP);
-    FxWait(45);
+    if (help >= 0) {
+        mbWinKill(help);
+    }
+    FxWait(20);
+    FxTargetShow(&pos, 1.0f);
+    FxViewWide(&pos, AIM_PITCH, AIM_CLOSE, 30);
+    FxWait(30);
     FxTargetHide();
     FxViewRestore(p);
-    return sd.area[dest][at];
+    mbStatusDispSetAll(TRUE);
+    return route[at];
 }
 
-/* How many coins (any number), then which area. FALSE: the player backed out. */
-static BOOL AimAsk(int p, int area, int comCoins, int *coins, int *dest)
+/* How many coins, any number. 0: the player backed out. */
+static int AimAsk(int p, int comCoins)
 {
-    int dests[AREA_NUM - 1], n = 0, a, k, want = 0, starArea = AreaOf(starMasu), most = mbPlayerCoinGet(p);
-    char text[240];
-    int len;
+    int most = mbPlayerCoinGet(p);
 
     mp6_event_post("space.travel", p, "coins");
     if (GwPlayer[p].comF) {
-        *coins = comCoins;
-    } else {
-        Say("How many coins will you pay?\nThe more you pay, the slower\nthe target moves!#");
-        *coins = BoardCoinAsk(p, most < AIM_COINS_MAX ? most : AIM_COINS_MAX);
+        return comCoins;
     }
-    if (*coins <= 0) {
-        return FALSE;
-    }
-    len = sprintf(text, "Where to?");
-    for (a = 0; a < AREA_NUM; a++) {
-        if (a != area) {
-            len += sprintf(text + len, a == starArea ? "\n%s" TEXT_YELLOW "%s" TEXT_PLAIN : "\n%s%s", n == 0 ? "{" : "|",
-                areaName[a]);
-            if (a == starArea) {
-                want = n;
-            }
-            dests[n++] = a;
-        }
-    }
-    sprintf(text + len, "\n|Never mind");
-    mbWinCreateChoice(2, Mes(text), -1, 0);
-    if (GwPlayer[p].comF) {
-        mbComChoiceListDownSet(want);
-    }
-    mbWinTopWait();
-    k = mbWinTopChoiceGet();
-    if (k < 0 || k >= n) {
-        return FALSE;
-    }
-    *dest = dests[k];
-    return TRUE;
+    Say("How many coins will you pay?\nThe more you pay, the slower\nthe target moves!#");
+    return BoardCoinAsk(p, most < AIM_COINS_MAX ? most : AIM_COINS_MAX);
 }
 
 static void TravelOffer(int p, int area)
@@ -2216,14 +2263,15 @@ static void TravelOffer(int p, int area)
         }
     }
     mbWinTopWait();
-    if (mbWinTopChoiceGet() != 0 || (aimF && !AimAsk(p, area, com, &paid, &dest))) {
+    if (mbWinTopChoiceGet() != 0 || (aimF && (paid = AimAsk(p, com)) <= 0)) {
         mbMoveNumDispSet(p, TRUE);
         return;
     }
     if (aimF) {
         mbCoinAddExec(p, -paid);
-        Say("Press A to stop the target!#");
-        to = AimRun(p, dest, paid);
+        Say("Press " TEXT_BUTTON_A " to stop the target!#");
+        to = AimRun(p, area, paid);
+        dest = AreaOf(to);
     } else {
         do {
             dest = (int)mbRandMod(AREA_NUM);
