@@ -2082,17 +2082,17 @@ static void HostsCreate(void)
 #define AIM_PITCH -50.0f
 #define AIM_CLOSE 2600.0f /* the space it stopped on */
 #define AIM_SIZE 1.7f
-#define AIM_HELP_X 166 /* between the station and the rings */
+#define AIM_HELP_X 236 /* between the station and the rings */
 #define AIM_HELP_Y 10
 #define AIM_COINS_MAX 50
 #define COM_STAR_COINS 20 /* what a CPU keeps for the Star it aims at */
 #define COM_AIM_COINS 5   /* the least a CPU pays for a shot, and the most */
 #define COM_AIM_COINS_MAX 20
 
-/* Ticks the target stays on a space, for what was paid: 1 coin 5, 10 coins 11, 20 coins 18, 50 coins 39. */
+/* Ticks the target stays on a space, for what was paid: 1 coin 8, 10 coins 22, 20 coins 38, 50 coins 59. */
 static int AimTicks(int coins)
 {
-    return 4 + (coins * 7 + 9) / 10;
+    return coins <= 20 ? 6 + coins * 8 / 5 : 38 + (coins - 20) * 7 / 10;
 }
 
 static const char *const travelName[AREA_NUM] = { "teleporter", "asteroid", "cannon", "ice meteor" };
@@ -2100,7 +2100,7 @@ static const char *const travelName[AREA_NUM] = { "teleporter", "asteroid", "can
 /* How many spaces a CPU's shot is off: a better player and a slower target miss less. */
 static int ComAimMiss(int p, int coins)
 {
-    if ((int)mbRandMod(100) < 3 * AimTicks(coins) - 5 + 10 * GwPlayer[p].comDif) {
+    if ((int)mbRandMod(100) < 3 * AimTicks(coins) / 2 + 10 * GwPlayer[p].comDif) {
         return 0;
     }
     return (1 + (int)mbRandMod(3)) * (mbRandMod(2) ? 1 : -1);
@@ -2168,7 +2168,7 @@ static s16 AimRun(int p, int area, int coins)
     if (GwPlayer[p].comF) { /* lets it run a little, so nobody waits for a whole round */
         want = ListIndex(route, n, starMasu);
         want = want < 0 ? (int)mbRandMod(n) : (want + ComAimMiss(p, coins) + n) % n;
-        at = (want + n - 10 - (int)mbRandMod(12)) % n;
+        at = (want + n - 5 - (int)mbRandMod(5)) % n;
     }
     last = n * ticks * 3 / 2; /* every space has had its turn */
     last = last < AIM_TIME ? AIM_TIME : last;
@@ -2177,7 +2177,7 @@ static s16 AimRun(int p, int area, int coins)
     FxViewWide(&pos, AIM_PITCH, AIM_VIEW, 30);
     FxWait(20);
     if (!GwPlayer[p].comF) {
-        help = mbWinCreateHelp(Mes(TEXT_BUTTON_A " Stop the target"));
+        help = mbWinCreateHelp(Mes(area == AREA_S ? TEXT_BUTTON_A " Beam!" : TEXT_BUTTON_A " Fire!"));
         mbWinPosSet(help, AIM_HELP_X, AIM_HELP_Y);
     }
     for (t = 0; t < last; t++) {
@@ -2211,7 +2211,7 @@ static s16 AimRun(int p, int area, int coins)
 }
 
 /* How many coins, any number. 0: the player backed out. */
-static int AimAsk(int p, int comCoins)
+static int AimAsk(int p, int area, int comCoins)
 {
     int most = mbPlayerCoinGet(p);
 
@@ -2219,17 +2219,18 @@ static int AimAsk(int p, int comCoins)
     if (GwPlayer[p].comF) {
         return comCoins;
     }
-    Say("How many coins will you pay?\nThe more you pay, the slower\nthe target moves!#");
+    Say(area == AREA_S ? "Ooh, lovely! How about a tip?\nThe beam gets awfully jumpy\non an empty meter.#"
+                       : "Aye aye! How about a tip?\nMe aim's a lot steadier\nwhen me pockets are full.#");
     return BoardCoinAsk(p, most < AIM_COINS_MAX ? most : AIM_COINS_MAX);
 }
 
 static void TravelOffer(int p, int area)
 {
     static const char *const offer[AREA_NUM] = {
-        "Bob-omb Teleporter!\nAim well and I can beam you\nto any space. Want to try?\n{Yes___|No",
-        "Psst! I can call down\nan asteroid for free. It'll knock\nyou somewhere random. Want it?\n{Yes___|No",
-        "Bob-omb Cannon!\nAim well and I can fire you\nat any space. Want to try?\n{Yes___|No",
-        "Brr! I can call down\nan ice meteor for free. It'll knock\nyou somewhere random. Want it?\n{Yes___|No",
+        "Bzzt! She's all warmed up!\nCare to be beamed off\nsomewhere far, far away?\n{Yes___|No",
+        "Psst! See that big rock up there?\nOne whistle and down it comes.\nFancy a free trip?\n{Yes___|No",
+        "Ahoy! The cannon's loaded,\nand my fuse is getting itchy!\nNeed a lift?\n{Yes___|No",
+        "Brrr! There's a chunk of ice\nup there with your name on it.\nFancy a free trip?\n{Yes___|No",
     };
     BOOL aimF = area == AREA_S || area == AREA_A;
     int starArea = AreaOf(starMasu), coins = mbPlayerCoinGet(p), paid = 0, dest = area, com;
@@ -2263,13 +2264,12 @@ static void TravelOffer(int p, int area)
         }
     }
     mbWinTopWait();
-    if (mbWinTopChoiceGet() != 0 || (aimF && (paid = AimAsk(p, com)) <= 0)) {
+    if (mbWinTopChoiceGet() != 0 || (aimF && (paid = AimAsk(p, area, com)) <= 0)) {
         mbMoveNumDispSet(p, TRUE);
         return;
     }
     if (aimF) {
         mbCoinAddExec(p, -paid);
-        Say("Press " TEXT_BUTTON_A " to stop the target!#");
         to = AimRun(p, area, paid);
         dest = AreaOf(to);
     } else {

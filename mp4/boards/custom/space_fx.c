@@ -40,6 +40,7 @@ extern void mbWipeDissolveFadeOut(void);
 #define DATA_CHOMP 0xDD0020        /* w04.bin: board 4's Chain Chomp */
 #define DATA_CHOMP_MOT_A 0xDD0021
 #define DATA_CHOMP_MOT_B 0xDD0022
+#define DATA_TARGET 0xDF0025       /* w05.bin: board 5's target board, 120 across, facing forwards */
 #define DATA_LAKITU 0x600039       /* m637.bin: Lakitu with his fishing rod (it has no animation) */
 #define DATA_TEX_BALL 0x0C002A     /* capsule.bin: a round ball, and a soft puff */
 #define DATA_TEX_PUFF 0x0C0031
@@ -125,6 +126,9 @@ static BOOL markF;
 static HuVecF markPos;
 static int markTick;
 static float markScale;
+static s16 markMdl; /* 0: not there */
+static HuVecF markFrom;
+static BOOL markGlideF;
 
 static void TravelCmd(int argc, const char *const *argv);
 static void LifeTick(void);
@@ -532,28 +536,38 @@ static void AmbTick(void)
     }
 }
 
-/* The target: a red and white bull's eye lying on the space, beating, with a column of light over it. It closes in
- * on each space it hops to. The lights live two ticks, so nothing is left behind. */
+/* The target: Castaway Bay's round target board, lying on the space. It glides to a space next door and pops up anew on
+ * one further off, and beats a little while it waits. */
+#define MARK_GLIDE 7     /* ticks */
+#define MARK_NEAR 620.0f /* further than this is a jump */
+#define MARK_SIZE 1.9f
+#define MARK_TILT -78.0f /* on its back, a little towards the camera */
+#define MARK_MID_Y 470.0f /* where the model has the middle of its face */
+#define MARK_MID_Z 105.0f
+
 static void MarkTick(void)
 {
-    float in = markTick < 5 ? 1.0f - markTick / 5.0f : 0.0f;
-    float k = 1.0f + 0.12f * sinf(markTick * 0.4f) + 1.2f * in;
-    int i;
+    float k = markTick < MARK_GLIDE ? Ease((markTick + 1.0f) / MARK_GLIDE) : 1.0f;
+    float size = MARK_SIZE * markScale * (1.0f + 0.05f * sinf(markTick * 0.25f));
+    float c, s;
+    HuVecF pos = markPos;
 
-    k *= markScale;
-    for (i = 0; i < 18 + 10 + 1; i++) { /* the outer ring, the inner one, the middle */
-        BOOL outerF = i < 18, middleF = i == 28;
-        float a = outerF ? i * PI_F / 9.0f + markTick * 0.05f : (i - 18) * PI_F / 5.0f - markTick * 0.08f;
-        float r = (outerF ? 130.0f : middleF ? 0.0f : 72.0f) * k;
-        BOOL whiteF = !outerF && !middleF;
-
-        Puff(LAYER_BALL, markPos.x + r * cosf(a), markPos.y + 30.0f, markPos.z + r * sinf(a), 0.0f, 0.0f, 0.0f, 2,
-            (middleF ? 80.0f : 55.0f) * markScale, 0.0f, 255, whiteF ? 250 : 45, whiteF ? 235 : 30, 255);
+    if (markMdl <= 0) {
+        return;
     }
-    for (i = 0; i < 5; i++) {
-        Puff(LAYER_LIGHT, markPos.x, markPos.y + (130.0f + 120.0f * i) * markScale, markPos.z, 0.0f, 0.0f, 0.0f, 2,
-            (160.0f - 20.0f * i) * markScale, 0.0f, 255, 220, 90, (u8)(240 - 30 * i));
+    if (markGlideF) {
+        pos.x = markFrom.x + (markPos.x - markFrom.x) * k;
+        pos.z = markFrom.z + (markPos.z - markFrom.z) * k;
+        pos.y = markFrom.y + (markPos.y - markFrom.y) * k + 70.0f * markScale * sinf(k * PI_F);
+    } else {
+        size *= k * (1.0f + 0.5f * sinf(k * PI_F));
     }
+    c = cosf(MARK_TILT * PI_F / 180.0f) * size;
+    s = sinf(MARK_TILT * PI_F / 180.0f) * size;
+    mbObjRotSet(markMdl, MARK_TILT, 0.0f, 0.0f);
+    mbObjPosSet(markMdl, pos.x, pos.y + 34.0f * markScale - (MARK_MID_Y * c - MARK_MID_Z * s),
+        pos.z - (MARK_MID_Y * s + MARK_MID_Z * c));
+    mbObjScaleSet(markMdl, size, size, size);
     markTick++;
 }
 
@@ -818,6 +832,7 @@ void FxInit(void)
     memset(hostPart, 0, sizeof(hostPart));
     memset(hostActF, 0, sizeof(hostActF));
     markF = FALSE;
+    markMdl = 0;
     mp6_console_register("travelfx",
         "travelfx <out-tele|out-cannon|out-rock|out-ice|in-tele|in-fall|target|host|perfect|star> <player 0-3>", TravelCmd);
     omAddObjEx(mbObjMan, 0x101, 0, 0, -1, FxExec);
@@ -839,7 +854,7 @@ void FxKill(void)
         }
         hostMdl[i] = hostPart[i] = 0;
     }
-    markF = FALSE;
+    FxTargetHide();
 }
 
 void FxStop(void)
@@ -1584,8 +1599,24 @@ void FxHostAct(int no)
 /* It beats until it is moved on or put away. */
 void FxTargetShow(const HuVecF *pos, float scale)
 {
-    LayerGet(LAYER_LIGHT);
-    LayerGet(LAYER_BALL);
+    if (markMdl <= 0) {
+        markMdl = mbObjCreate(DATA_TARGET, NULL, FALSE);
+        if (markMdl > 0) {
+            HSF_DATA *hsf = Hu3DData[mbObjModelIDGet(markMdl)].hsf;
+            int i;
+
+            for (i = 0; hsf != NULL && i < hsf->materialNum; i++) {
+                hsf->material[i].vtxMode = 0; /* its own colours, as bright by night */
+            }
+            mbObjLayerSet(markMdl, 3);
+            mbObjMotionTimeSet(markMdl, 0.0f); /* it can punch: held still */
+            mbObjMotionSpeedSet(markMdl, 0.0f);
+            mbObjScaleSet(markMdl, 0.01f, 0.01f, 0.01f);
+        }
+        markF = FALSE;
+    }
+    markGlideF = markF && hypotf(pos->x - markPos.x, pos->z - markPos.z) < MARK_NEAR;
+    markFrom = markPos;
     markPos = *pos;
     markTick = 0;
     markScale = scale;
@@ -1596,6 +1627,10 @@ void FxTargetShow(const HuVecF *pos, float scale)
 void FxTargetHide(void)
 {
     markF = FALSE;
+    if (markMdl > 0) {
+        mbObjKill(markMdl);
+        markMdl = 0;
+    }
 }
 
 /* ---- Travel ---- */
