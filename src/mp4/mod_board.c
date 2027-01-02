@@ -444,7 +444,8 @@ static void OrbRead(MODBOARDINFO *info, char *value)
         { "warp_pipe", 5 }, { "flutter", 6 }, { "spiny", 10 }, { "goomba", 11 }, { "piranha", 12 },
         { "klepto", 13 }, { "toady", 15 }, { "kamek", 16 }, { "blizzard", 17 }, { "podoboo", 20 },
         { "zap", 21 }, { "tweester", 22 }, { "thwomp", 23 }, { "bob_omb", 24 }, { "koopa", 25 },
-        { "snack", 30 }, { "boo_away", 31 }
+        { "snack", 30 }, { "boo_away", 31 },
+        { "storm_trap", 18 }, { "storm_gate", 26 } /* only on a board with a terraformer (boards/custom/space.c) */
     };
     MODBOARDORB *orb = &info->orb[info->orbNum];
     char *bar = strchr(value, '|');
