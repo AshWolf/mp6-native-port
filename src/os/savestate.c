@@ -249,7 +249,7 @@ static int mp6_ss_collect_regions(Mp6SavestateRegion *out, int maxOut, uint64_t 
         n++;
     }
 
-    /* 2b. The fake ARAM: 16 MB of host heap whose contents matter (game/armem.c's
+    /* 2b. The fake ARAM: 32 MB of host heap whose contents matter (game/armem.c's
          * restored residency table would otherwise claim assets are cached). The
          * recorded address is advisory; restore copies into the live buffer. */
     {

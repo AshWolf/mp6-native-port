@@ -582,7 +582,10 @@ BOOL THPInit(void)
 
 /* AR/ARQ: ARAM as a synchronous DMA into a host buffer; the callback fires at
  * once. The init and size calls are bookkeeping only. */
-#define MP6_FAKE_ARAM_SIZE (16u * 1024u * 1024u)
+/* Twice the GameCube's 16 MB: armem.c only has what is above 0x808000, and an MP4 minigame with the four
+ * characters' motion sets can need more than those 8 MB (Mario Medley: "Can't ARAM Allocated", then a fatal
+ * sprite load). Savestates record this size, so older ones don't load. */
+#define MP6_FAKE_ARAM_SIZE (32u * 1024u * 1024u)
 
 BOOL ARCheckInit(void)
 {
