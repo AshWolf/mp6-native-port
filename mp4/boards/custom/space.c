@@ -2223,10 +2223,14 @@ static void HostsCreate(void)
 #define COM_AIM_COINS 5   /* the least a CPU pays for a shot, and the most */
 #define COM_AIM_COINS_MAX 20
 
-/* Ticks the target stays on a space, for what was paid: 1 coin 8, 10 coins 22, 20 coins 38, 50 coins 59. */
+/* Ticks the target stays on a space, for what was paid: aim_ticks in the board's settings file gives them for 1, 20 and
+ * 50 coins, with a straight line between. At 5 it only just grows to its full size (space_fx.c). */
 static int AimTicks(int coins)
 {
-    return coins <= 20 ? 6 + coins * 8 / 5 : 38 + (coins - 20) * 7 / 10;
+    static const int own[3] = { 5, 24, 38 };
+    const int *t = ctx.info->aimTicks[0] > 0 ? ctx.info->aimTicks : own;
+
+    return coins <= 20 ? t[0] + (coins - 1) * (t[1] - t[0]) / 19 : t[1] + (coins - 20) * (t[2] - t[1]) / 30;
 }
 
 static const char *const travelName[AREA_NUM] = { "teleporter", "asteroid", "cannon", "ice meteor" };

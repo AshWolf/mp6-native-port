@@ -672,6 +672,14 @@ static void IniRead(MODBOARDINFO *info)
             if (sscanf(value, "%d %d", &info->itemFile, &info->itemFileNum) != 2) {
                 info->itemFileNum = 0;
             }
+        } else if (strcmp(key, "aim_ticks") == 0) {
+            int t[3];
+            if (sscanf(value, "%d %d %d", &t[0], &t[1], &t[2]) == 3 && t[0] >= 1 && t[0] <= 600 && t[1] >= 1 &&
+                t[1] <= 600 && t[2] >= 1 && t[2] <= 600) {
+                memcpy(info->aimTicks, t, sizeof(t));
+            } else {
+                OSReport("[CUSTOM] %s.ini: aim_ticks needs three numbers from 1 to 600\n", info->id);
+            }
         } else if (strcmp(key, "bowl") == 0) {
             info->bowlF = sscanf(value, "%f %f", &info->bowl[0], &info->bowl[1]) == 2;
         } else if (strcmp(key, "island_gap") == 0) {

@@ -160,6 +160,7 @@ typedef struct {
     int booOnceF;                      /* boo_once = 1: each player meets it once a night, however often they pass */
     float present[2];                  /* present = x y | file num: the present shop is the shop space nearest here (Blender) */
     int itemFile, itemFileNum;         /* item_files: models of the .bin a board script loads itself, never part of the scene */
+    int aimTicks[3];                   /* aim_ticks: ticks the "space" script's travel target stays on a space for 1, 20 and 50 coins; 0 = its own */
     int presentFile, presentFileNum;   /* files of the .bin with its presents and, last, its coal; 0: no such shop */
     MODBOARDARM arm[MOD_BOARD_ARM_MAX]; /* arm lines */
     int armNum;
